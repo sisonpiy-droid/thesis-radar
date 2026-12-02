@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Radar,
+  Scale,
   Globe,
   Kanban,
   Webhook,
@@ -25,6 +26,7 @@ import {
 import {
   DEFAULT_DIGEST_SCHEDULE,
   DEFAULT_FIRM_BRANDING,
+  DEFAULT_MANDATE,
   DEFAULT_TEAM_ROSTER,
   DEFAULT_WEBHOOK_CONFIG,
   MANDATE_TEMPLATES,
@@ -87,10 +89,29 @@ import { IntegrationsView } from './IntegrationsView';
 import { ResearchEvalsView } from './ResearchEvalsView';
 import { ArchitectureView } from './ArchitectureView';
 import { SettingsView } from './SettingsView';
+import { AscensionSourcingStudio } from './AscensionSourcingStudio';
+import {
+  AscensionPlatformDock,
+  type PlatformTheme,
+} from './platform/AscensionPlatformDock';
+import type { UxLayer } from '@/lib/platform/types';
 
 interface ThesisRadarAppProps {
   evalReport: EvalReport;
+  initialDiscovery?: DiscoveryRunResult | null;
 }
+
+const ESPRESSO_COPPER_THEME: PlatformTheme = {
+  mode: 'dark',
+  accentBg: 'bg-[#E07A5F]',
+  accentText: 'text-[#0E0C0A]',
+  accentBorder: 'border-[#E07A5F]',
+  panelBg: 'bg-[#171411]/95',
+  cardBg: 'bg-[#211C17]',
+  borderColor: 'border-[#332B23]',
+  primaryText: 'text-[#F5EFE6]',
+  mutedText: 'text-[#B8ADA0]',
+};
 
 const NAV_ITEMS: Array<{
   id: ActiveView;
@@ -100,6 +121,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'guide', label: 'How to Use', shortLabel: 'How to Use', icon: BookOpen },
   { id: 'radar', label: 'Discovery Radar', shortLabel: 'Radar', icon: Radar },
+  { id: 'studio', label: 'Thesis & Compare', shortLabel: 'Studio', icon: Scale },
   { id: 'scout', label: 'Live Scout & CSV', shortLabel: 'Live Scout', icon: Globe },
   { id: 'pipeline', label: 'Pipeline CRM', shortLabel: 'Pipeline', icon: Kanban },
   { id: 'integrations', label: 'Integrations', shortLabel: 'Integrations', icon: Webhook },
@@ -127,7 +149,7 @@ const DEFAULT_CHECKLIST: LaunchChecklistProgress = {
   movedDeal: false,
 };
 
-export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
+export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRadarAppProps) {
   // Default landing view is 'guide' ("How to Use") until user works on/uploads/runs something
   const [activeView, setActiveView] = useState<ActiveView>('guide');
 
@@ -147,7 +169,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
     model: '',
   });
 
-  const [runResult, setRunResult] = useState<DiscoveryRunResult | null>(null);
+  const [runResult, setRunResult] = useState<DiscoveryRunResult | null>(initialDiscovery);
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
   const [lastScoutResult, setLastScoutResult] = useState<LiveScoutResponse | null>(null);
 
@@ -156,6 +178,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
   const [isDispatchingWebhook, setIsDispatchingWebhook] = useState(false);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [uxLayer, setUxLayer] = useState<UxLayer>('executive');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
@@ -287,31 +310,39 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
     const currentWs =
       savedWorkspaces.find((w) => w.id === savedActiveId) ?? savedWorkspaces[0];
 
-    // Hydrate live telemetry strip silently without activating onboarding
-    void (async () => {
-      setIsScanning(true);
-      try {
-        const res = await fetch('/api/discover', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mandate: currentWs.mandate,
-            candidates: currentWs.candidates,
-            pipelineStatuses: currentWs.pipelineStatuses,
-            enableLiveHarvest: false,
-            llmConfig: savedLlm,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as DiscoveryRunResult;
-          setRunResult(data);
+    // Only run silent mount scan if user customized workspaces away from SSR default
+    const isDefaultInitial =
+      Boolean(initialDiscovery) &&
+      currentWs.id === 'ws-copperline-ai' &&
+      currentWs.candidates.length === STARTER_CANDIDATES.length &&
+      currentWs.mandate.mandateTitle === DEFAULT_MANDATE.mandateTitle;
+
+    if (!isDefaultInitial) {
+      void (async () => {
+        setIsScanning(true);
+        try {
+          const res = await fetch('/api/discover', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mandate: currentWs.mandate,
+              candidates: currentWs.candidates,
+              pipelineStatuses: currentWs.pipelineStatuses,
+              enableLiveHarvest: false,
+              llmConfig: savedLlm,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as DiscoveryRunResult;
+            setRunResult(data);
+          }
+        } catch {
+          // Silent initial hydrate fallback
+        } finally {
+          setIsScanning(false);
         }
-      } catch {
-        // Silent initial hydrate fallback
-      } finally {
-        setIsScanning(false);
-      }
-    })();
+      })();
+    }
   }, []);
 
   // Close workspace dropdown on outside click or Escape
@@ -1342,7 +1373,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       </header>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 py-5 pb-12">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 py-5 pb-24">
         {activeView === 'guide' && (
           <HowToUseView
             workspace={activeWorkspace}
@@ -1380,6 +1411,18 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
             onDownloadDigest={handleDownloadDigest}
             onExportCsv={handleExportCsv}
             onCopySlackAlert={handleCopySlackAlert}
+          />
+        )}
+
+        {activeView === 'studio' && (
+          <AscensionSourcingStudio
+            mandate={mandate}
+            dossiers={runResult?.rankedDossiers ?? []}
+            candidates={candidates}
+            uxLayer={uxLayer}
+            onAddCandidatesToWorkspace={(rows) => void handleImportCsvCandidates(rows)}
+            onSelectDossier={(d) => setSelectedDossierId(d.id)}
+            onShowToast={showToast}
           />
         )}
 
@@ -1738,11 +1781,23 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         onExportCsv={handleExportCsv}
       />
 
+      {/* Project Ascension — Persistent Autonomous Platform Dock */}
+      <AscensionPlatformDock
+        appName="ThesisRadar"
+        theme={ESPRESSO_COPPER_THEME}
+        activeEntityId={selectedDossier?.id}
+        activeEntityName={selectedDossier?.candidate.companyName ?? activeWorkspace.name}
+        activeView={activeView}
+        contextSummary={`Workspace "${activeWorkspace.name}" · Mandate: ${mandate.mandateTitle} (${mandate.stageFocus}, ${mandate.geographyFocus}) · ${candidates.length} tracked startups · ${tier1Count} Tier-1 gems · ${hypeCount} hype traps filtered.`}
+        uxLayer={uxLayer}
+        onUxLayerChange={setUxLayer}
+      />
+
       {/* Toast Banner */}
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md ${
+          className={`fixed bottom-20 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md ${
             toast.tone === 'ok'
               ? 'bg-[#171411]/95 border-[#2EC4B6]/50 text-[#F5EFE6]'
               : 'bg-[#1E1314]/95 border-[#E63946]/60 text-[#F5EFE6]'

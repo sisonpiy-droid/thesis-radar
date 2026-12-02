@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T07:02:21.551Z",
+  "generatedAt": "2026-12-02T10:43:53.228Z",
   "engineVersion": "1.0.0",
   "totalCases": 24,
   "passedCases": 24,
@@ -14,7 +14,7 @@
       "hypeRejectionPct": 0,
       "antiThesisCatchPct": 0,
       "citationGroundingPct": 0,
-      "avgLatencyMs": 0.03
+      "avgLatencyMs": 0.04
     },
     {
       "id": "velocity-no-skeptic",
@@ -25,7 +25,7 @@
       "hypeRejectionPct": 0,
       "antiThesisCatchPct": 0,
       "citationGroundingPct": 75,
-      "avgLatencyMs": 0.06
+      "avgLatencyMs": 0.05
     },
     {
       "id": "thesis-radar-7node",
@@ -36,7 +36,7 @@
       "hypeRejectionPct": 100,
       "antiThesisCatchPct": 100,
       "citationGroundingPct": 100,
-      "avgLatencyMs": 2.64
+      "avgLatencyMs": 3.3
     }
   ],
   "cases": [
@@ -83,7 +83,7 @@
       "passed": true,
       "expected": "TIER_1_MEET_NOW under India Consumer mandate (0 GitHub stars fair scoring)",
       "observed": "TIER_1_MEET_NOW, score=96, vel=91",
-      "latencyMs": 2.02
+      "latencyMs": 2.76
     },
     {
       "id": "TC-06",
@@ -92,7 +92,7 @@
       "passed": true,
       "expected": "TIER_1_MEET_NOW + OSS_COMMUNITY warm intro",
       "observed": "TIER_1_MEET_NOW, score=90, path=OSS_COMMUNITY",
-      "latencyMs": 0.61
+      "latencyMs": 0.8
     },
     {
       "id": "TC-07",
@@ -146,7 +146,7 @@
       "passed": true,
       "expected": "Crowded Consensus flag + CROWDED_CONSENSUS window + not Tier 1",
       "observed": "FILTERED_ANTI_THESIS, window=CROWDED_CONSENSUS, flags=[Crowded Consensus]",
-      "latencyMs": 0.87
+      "latencyMs": 0.76
     },
     {
       "id": "TC-13",
@@ -191,7 +191,7 @@
       "passed": true,
       "expected": "FILTERED_ANTI_THESIS catching dropshipping + white-label + paid-ads-only",
       "observed": "FILTERED_ANTI_THESIS, hits=[dropshipping, white-label, paid-ads-only]",
-      "latencyMs": 0.55
+      "latencyMs": 0.42
     },
     {
       "id": "TC-18",
@@ -200,7 +200,7 @@
       "passed": true,
       "expected": ">= 5 structured traction signals parsed from raw HTML",
       "observed": "title=\"GridAgent AI\", signals=6",
-      "latencyMs": 2.38
+      "latencyMs": 2.03
     },
     {
       "id": "TC-19",
@@ -209,7 +209,7 @@
       "passed": true,
       "expected": "Normalizes URL to vercel/ai and extracts stars/forks/language",
       "observed": "slug=vercel/ai, stars=15200, lang=TypeScript",
-      "latencyMs": 0.46
+      "latencyMs": 0.38
     },
     {
       "id": "TC-20",
@@ -218,7 +218,7 @@
       "passed": true,
       "expected": "Blocks 169.254.169.254 and 127.0.0.1 with websiteFetched=false",
       "observed": "metaOk=false, loopOk=false, note=\"Website blocked by SSRF guard: Blocked private, loop\"",
-      "latencyMs": 1.74
+      "latencyMs": 1.4
     },
     {
       "id": "TC-21",
@@ -254,7 +254,7 @@
       "passed": true,
       "expected": "Valid print-CSS HTML digest + 17-line Affinity CRM CSV (header + 16 rows)",
       "observed": "htmlBytes=31678, csvLines=17",
-      "latencyMs": 0.73
+      "latencyMs": 0.55
     }
   ]
 }

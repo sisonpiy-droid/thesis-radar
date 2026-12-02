@@ -7,3 +7,6 @@ node_modules/
 *.log
 
 .vercel
+
+# Project Ascension local server store
+.ascension-data/

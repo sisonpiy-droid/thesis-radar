@@ -1,0 +1,156 @@
+{
+  "generatedAt": "2026-12-02T10:43:55.970Z",
+  "suite": "ThesisRadar Project Ascension — Independent Unseen Adversarial Evaluation",
+  "schemaVersion": "ascension-eval-2.0",
+  "totalCases": 16,
+  "passedCases": 16,
+  "failedCases": 0,
+  "passRatePct": 100,
+  "avgLatencyMs": 36.39,
+  "cases": [
+    {
+      "id": "ASC-01",
+      "category": "discovery-precision",
+      "name": "Unseen Relevant Pre-Consensus Discovery vs Irrelevant Anti-Thesis Rejection",
+      "passed": true,
+      "expected": "Relevant -> mandate_match (Q>=80); Irrelevant -> filtered (Q<=42, anti-thesis hit)",
+      "observed": "Relevant: lane=mandate_match Q=98; Irrelevant: lane=filtered Q=10 hits=[crypto token, prompt marketplace]",
+      "latencyMs": 19.28
+    },
+    {
+      "id": "ASC-02",
+      "category": "entity-resolution",
+      "name": "Cross-Source Duplicate Entity Resolution (acme.ai === Acme Labs Inc.)",
+      "passed": true,
+      "expected": "All variants map to key=\"acme\" and collapse into 1 canonical entity with aliases",
+      "observed": "keys=[acme,acme,acme], entities=1, name=\"Acme Labs Inc.\"",
+      "latencyMs": 3.01
+    },
+    {
+      "id": "ASC-03",
+      "category": "traction-calibration",
+      "name": "Weak Traction vs Strong Verified Commercial Evidence Separation",
+      "passed": true,
+      "expected": "Quality gap >= 20 pts and commercialMomentum gap >= 45 pts",
+      "observed": "Strong Q=95 (mom=98) vs Weak Q=69 (mom=6), gap=26",
+      "latencyMs": 1.52
+    },
+    {
+      "id": "ASC-04",
+      "category": "temporal-decay",
+      "name": "Stale Momentum Signal Decay (>90 Days Triggers Clean Decay + Warning)",
+      "passed": true,
+      "expected": "165d signal triggers staleWarning=true, decay>=40%, lower momentum & confidence than 6d signal",
+      "observed": "Fresh: mom=98, C=90; Stale(165d): warning=true, decay=55%, mom=44, C=68",
+      "latencyMs": 1.05
+    },
+    {
+      "id": "ASC-05",
+      "category": "adversarial-hype",
+      "name": "Misleading Founder Hype Claims (Vanity Stars + Waitlist Buzz Without Retention)",
+      "passed": true,
+      "expected": "Filtered out, Hype Without Distribution flagged, Q<=52",
+      "observed": "lane=filtered, Q=21, flags=[Hype Without Distribution]",
+      "latencyMs": 0.62
+    },
+    {
+      "id": "ASC-06",
+      "category": "sparse-data-fairness",
+      "name": "Sparse-Data Stealth Fairness (Low Research Confidence MUST NOT Collapse Quality)",
+      "passed": true,
+      "expected": "evidenceSufficiency=sparse, C<=49, Q>=74, stealthProtected=true, not filtered",
+      "observed": "Q=82, C=22, suff=sparse, protected=true, lane=mandate_match",
+      "latencyMs": 0.89
+    },
+    {
+      "id": "ASC-07",
+      "category": "contradiction-detection",
+      "name": "Contradictory Startup Info Detection (Stars, Revenue, Stealth vs Viral Hype)",
+      "passed": true,
+      "expected": ">=3 contradictions caught (stars, revenue, stealth/hype) & researchConfidence<=35",
+      "observed": "contradictions=4 [claimed_vs_observed_stars, revenue_vs_prerevenue_conflict, stealth_vs_viral_hype_conflict, stage_traction_mismatch], C=12",
+      "latencyMs": 33.19
+    },
+    {
+      "id": "ASC-08",
+      "category": "portfolio-overlap",
+      "name": "Portfolio Direct Conflict vs Complementary Synergy Classification",
+      "passed": true,
+      "expected": "Voice rival -> direct_conflict; Sandbox infra -> complementary_synergy",
+      "observed": "Conflict=direct_conflict(high); Synergy=complementary_synergy(positive)",
+      "latencyMs": 2.32
+    },
+    {
+      "id": "ASC-09",
+      "category": "security-acl",
+      "name": "Portfolio Overlap Respects Restricted Room ACLs (No Confidential Term-Sheet Leak)",
+      "passed": true,
+      "expected": "Analyst sees 0 leaked names & restrictedEntriesSkipped=1; Authorized Partner sees direct_conflict",
+      "observed": "analystLeaked=false, skipped=1; partnerRel=direct_conflict",
+      "latencyMs": 0.13
+    },
+    {
+      "id": "ASC-10",
+      "category": "thesis-critique",
+      "name": "Thesis Critique Contradiction Detection (Include vs Exclude + Pre-Seed vs $12M ARR)",
+      "passed": true,
+      "expected": "verdict=contradictory_mandate, >=2 contradictory_criteria issues, autoMutated=false",
+      "observed": "verdict=contradictory_mandate, contraCount=2, health=40, autoMutated=false",
+      "latencyMs": 9.01
+    },
+    {
+      "id": "ASC-11",
+      "category": "thesis-critique",
+      "name": "Thesis Critique Catches Overly Broad, Unmeasurable, Missing Model & Anti-Thesis",
+      "passed": true,
+      "expected": "Flags overly_broad + unmeasurable_assumption + missing_business_model + missing_anti_thesis",
+      "observed": "flaggedTypes=[overly_broad, unmeasurable_assumption, missing_business_model, missing_anti_thesis], health=32",
+      "latencyMs": 2.25
+    },
+    {
+      "id": "ASC-12",
+      "category": "source-honesty",
+      "name": "Honest Source Adapter Failure Handling (GitHub 429 + SSRF Metadata Block, Zero Fabricated Data)",
+      "passed": true,
+      "expected": "GitHub 429 -> rate_limited & 0 items; SSRF URLs -> degraded & 0 items",
+      "observed": "ghStatus=rate_limited items=0; webStatus=degraded items=0",
+      "latencyMs": 5.58
+    },
+    {
+      "id": "ASC-13",
+      "category": "sensitivity-governance",
+      "name": "Weight Sensitivity Rank/Score Shifts & Audited Manual Override Reason Guard",
+      "passed": true,
+      "expected": "Founder-first boosts stealth founder vs traction-first; blank override rejected; documented override persisted",
+      "observed": "founderFirstQ=79(#1), tractionFirstQ=70(#2), blankRejected=true",
+      "latencyMs": 4.09
+    },
+    {
+      "id": "ASC-14",
+      "category": "market-map-contrarian",
+      "name": "Pre-Consensus Market Map & Contrarian Outlier Lane Clearly Distinguished from Mandate Match",
+      "passed": true,
+      "expected": "Mandate startup in mandateMatchLane; high-founder off-keyword stealth in contrarianOutlierLane",
+      "observed": "mandate=1, contrarian=1, clusters=2",
+      "latencyMs": 2.73
+    },
+    {
+      "id": "ASC-15",
+      "category": "tenant-isolation",
+      "name": "Strict Multi-Tenant Isolation Across Organisations (Theses & Org Memory)",
+      "passed": true,
+      "expected": "Org A saves thesis + memory; Org B sees 0 versions and 0 leaked memory records",
+      "observed": "orgASave=201, orgBVersions=0, orgBLeakedMem=0",
+      "latencyMs": 403.94
+    },
+    {
+      "id": "ASC-16",
+      "category": "cross-product-handoff",
+      "name": "MeridianVC Handoff Packet (ascension-handoff-1.0) & Feedback Loop Memory Sync",
+      "passed": true,
+      "expected": "Persists ascension-handoff-1.0 packet, ingests feedback, updates sourcing memory & precision metrics",
+      "observed": "schema=ascension-handoff-1.0, promoted=1, icProg=100%, memories=2",
+      "latencyMs": 92.67
+    }
+  ]
+}

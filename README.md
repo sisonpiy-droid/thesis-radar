@@ -1,63 +1,54 @@
-# ThesisRadar — Autonomous VC Sourcing & Stealth Discovery Engine
+# ThesisRadar — Project Ascension Autonomous B2B AI SaaS
 
-**ThesisRadar** is a production-grade autonomous venture capital deal-sourcing engine built with **Next.js 15 + TypeScript**. It ingests a fund's investment mandate, harvests live GitHub and website signals, scores startups across four institutional diligence axes, filters out keyword-stuffed hype traps and anti-thesis pitches via an explicit **Skeptic Guard Loop**, drafts signal-cited buzzword-free partner outreach, and exports print-ready Partner Digests, Affinity/Airtable CRM CSVs, and signed Slack Block Kit webhooks.
+**Live Production Deployment:** https://thesis-radar-sand.vercel.app  
+**Repository:** https://github.com/sisonpiy-droid/thesis-radar  
+**Portfolio Priority Allocation:** 30% (Flagship One — Autonomous VC Sourcing & Stealth Discovery)  
+**Last Verified:** 2026-12-02
 
----
+## Overview
+An autonomous venture sourcing and discovery operating system that compiles and critiques fund investment theses, continuously harvests permitted public startup signals (GitHub, Hacker News Show HN, startup websites, structured cohorts), maintains longitudinal Startup Digital Twins, separates opportunity quality from sparse-data research confidence, flags portfolio conflicts, and hands qualified opportunities into MeridianVC with closed-loop feedback.
 
-## Core Architecture (7-Node Agentic Loop)
-
-See the interactive dark-themed SVG blueprint in [`docs/architecture.html`](docs/architecture.html).
-
-1. **Node 1 · Thesis Deconstructor (`deconstructMandate`)** — Extracts structured positive thesis vectors, target stage/geography, and hard anti-thesis exclusion guards from the fund mandate.
-2. **Node 2 · Multi-Channel Signal Harvester (`harvestLiveSignals`)** — Pulls real live GitHub REST API telemetry (stars, forks, open issues, primary language, `pushed_at`) and SSRF-hardened website HTML signals (title, meta description, enterprise/pricing/hiring/SOC2/HIPAA/API cues) with 4s timeouts and graceful offline/rate-limit fallback. Builds cited evidence records `S1..S5`.
-3. **Node 3 · 4-Axis Momentum & Fit Scorer** — Evaluates **Founder Pedigree**, **Product Velocity** (GitHub commits/stars or non-OSS operational/hiring velocity for consumer & closed-source B2B), **Market Pull** (paid pilots, ARR/NRR, GMV, dark stores, gross margin), and **Thesis Alignment** → produces `thesisFitScore`, `momentumVelocityScore`, `compositeConvictionScore`, `timingWindow` (`PRE_CONSENSUS_STEALTH` / `INFLECTION_POINT` / `CROWDED_CONSENSUS`), and a 6-month `sparkline6m`.
-4. **Node 4 · Anti-Thesis & Hype-Trap Skeptic Loop** — Independently detects **"Hype Without Distribution"** (viral waitlists/Twitter buzz with <2% conversion or zero enterprise retention), **"Thin Wrapper / Generic Chatbot"**, **"Crowded Consensus"**, and exact `mandate.antiThesisExclusions` hits (plus synonyms) → demotes false-positive hype out of Tier 1 and sets `reRankedBySkeptic = true`.
-5. **Node 5 · Warm-Intro Path & Grounded Outreach Strategist** — Routes each startup to the highest-signal bridge (`OSS_COMMUNITY`, `ALUMNI_OPERATOR`, `ANGEL_COINVESTOR`, or `DIRECT_PARTNER_NOTE`) and drafts crisp Partner Cold Notes strictly citing `[S1..S4]` inline with programmatic zero-buzzword verification (`buzzwordCheckPassed = true`).
-6. **Node 6 · Conviction Tier Ranker** — Buckets targets into `TIER_1_MEET_NOW`, `TIER_2_WATCHLIST`, or `FILTERED_ANTI_THESIS` while preserving partner CRM `pipelineStatuses`.
-7. **Node 7 · Sourcing Deliverables & OpenTelemetry Telemetry** — Emits `weeklyDigestMarkdown`, XSS-escaped print-CSS `weeklyDigestHtml`, formula-safe `affinityCrmCsv`, `slackAlertMarkdown`, and 7 OpenTelemetry-style `TraceSpan` records.
-
----
-
-## Reproducible 24-Case Benchmark & 3-Arm Ablation Study
-
-Executed via `npm run eval` (full details in [`docs/EVALUATION_REPORT.md`](docs/EVALUATION_REPORT.md) and [`src/data/eval-results.json`](src/data/eval-results.json)):
-
-| Evaluation Arm | Precision@5 | Hype Rejection % | Anti-Thesis Catch % | Citation Grounding % | Avg Latency / Target |
-|---|---:|---:|---:|---:|---:|
-| **Arm 1 · Keyword Match Baseline** | 20% | 0% | 0% | 0% | 0.05 ms |
-| **Arm 2 · Single-Score Velocity Ranker** | 40% | 0% | 0% | 75% | 0.06 ms |
-| **Arm 3 · ThesisRadar 7-Node Sourcing Loop** | **100%** | **100%** | **100%** | **100%** | **3.14 ms** |
-
-- **24/24 verification cases passing (100%)** across `pre-consensus-gem`, `hype-trap`, `anti-thesis`, `live-harvest`, and `outreach-grounding`.
-
----
-
-## Security & Dual-Mode LLM Design
-
-- **SSRF & DNS Rebinding Protection (`src/lib/radar/security.ts`)**: All outbound website fetches and webhook dispatches block non-HTTP(S) schemes, embedded credentials, localhost/internal suffixes, RFC 1918 private networks, link-local / cloud metadata (`169.254.169.254`, `metadata.google.internal`), IPv6 loopback/ULA/IPv4-mapped addresses, and DNS responses resolving to private ranges.
-- **HMAC-SHA256 Signed Webhooks**: Every Slack, Affinity, and Airtable webhook dispatch includes `X-ThesisRadar-Signature: sha256=<hex>` plus a safe Dry-Run validator.
-- **XSS & Formula-Injection Safe Exports**: Printable HTML digests escape all candidate fields; Affinity CRM CSV neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
-- **Dual-Mode Execution (`src/lib/radar/llm.ts`)**: Works out-of-the-box with zero API keys via the deterministic Local Signal Engine, and optionally supports BYOK live inference (`gemini-2.5-flash`, `gpt-4o-mini`, `claude-3-5-haiku-latest`) with automatic fallback on timeout or upstream error.
-
----
-
-## API Routes
-
-| Method & Route | Description |
-|---|---|
-| `POST /api/discover` | Runs the full 7-node sourcing loop over a mandate & candidate batch (`DiscoveryRunResult`). |
-| `POST /api/scout` | Live single-target scout: fetches real GitHub REST + website HTML signals and returns `{ candidate, dossier, harvest }`. |
-| `POST /api/webhook` | SSRF-hardened Slack Block Kit / Affinity / Airtable webhook dispatcher + HMAC-signed dry-run validator. |
-| `POST /api/test-model` | Tests Gemini, OpenAI, Anthropic, or Local Signal Engine connectivity. |
-| `GET /api/health` | Service health & capability metadata. |
-
----
+## Verified Engineering Status (2026-12-02)
+- **Unit & Security Test Suite:** 20/20 PASS (test/thesisradar.test.mjs + test/ascension-platform.test.mjs)
+- **Core Ablation Benchmark (`npm run eval`):** 24/24 (100%) — Arm 1 Keyword P@5 20% -> Arm 2 Velocity 40% -> Arm 3 ThesisRadar 7-Node 100% (100% Hype & Anti-Thesis rejection)
+- **Unseen Adversarial Evaluation (`npm run eval:ascension`):** 16/16 (100%) | Avg case latency: 36.39ms
+- **Database Migrations (`npm run db:migrate`):** `db/migrations/0001_ascension_core.sql` verified (PostgreSQL 15+ when `DATABASE_URL` is set; atomic durable local JSON-WAL fallback otherwise).
+- **API Endpoints Implemented:** 22 server-side App Router endpoints.
 
 ## Quickstart
-
 ```bash
 npm install
-npm test          # Runs 14 unit & API integration tests
-npm run eval      # Executes 24-case 3-arm ablation benchmark -> src/data/eval-results.json
-npm run dev       # Starts Next.js development server on http://localhost:3000
+npm run db:migrate        # Applies PostgreSQL migrations if DATABASE_URL set
+npm test                  # Runs full unit, RBAC, tenant-isolation & domain tests
+npm run eval              # Runs reproducible 3-arm ablation benchmark
+npm run eval:ascension    # Runs independent unseen adversarial evaluation suite
+npm run build             # Production Next.js 15 build
+npm run dev               # Local development server on http://localhost:3000
 ```
+
+## Architecture Snapshot
+```mermaid
+flowchart LR
+  UI["Next.js 15 Workspace + AscensionPlatformDock (Exec / Ops / Adv)"] --> API["App Router API Layer (22 Routes)"]
+  API --> Auth["HMAC HttpOnly Auth + RBAC + Restricted Rooms"]
+  API --> CP["Agent Control Plane (Bounded Loops A-G, Pause/Approve/DLQ)"]
+  API --> Domain["ThesisRadar Domain Engines (Deterministic Math + Specialist Agents)"]
+  CP --> Mem["4-Layer Org Memory + Hybrid TF-IDF Entity Graph"]
+  Domain --> Ev["Evidence & Provenance Ledger (9 Epistemic Classes)"]
+  Mem --> Store["Dual-Mode Store: PostgreSQL (DATABASE_URL) / Atomic JSON-WAL"]
+  Ev --> Store
+```
+
+## Capability Matrix
+| Feature | Business Problem | Impl Status | Backend | Frontend | Integration | Agent Workflow | Test Status | Dependencies | Known Limitations |
+|---|---|---|---|---|---|---|---|---|---|
+| Versioned Thesis Studio & Critique Agent | Prevent vague or contradictory fund mandates from polluting sourcing | Implemented | GET/POST /api/thesis/critique | AscensionSourcingStudio (Thesis Studio tab) | Persisted version history per org | Loop B (Thesis Critique) | Unit A5 + ASC-10/11 PASS | None | Explicit user confirmation required to save new mandate versions (by design) |
+| Live Multi-Source Public Discovery (GitHub + HN + Web + CSV) | Continuously discover technical & stealth startups without manual entry | Implemented | GET/POST /api/sources/harvest | Live Discovery & Source Health Console | Live GitHub REST + HN Algolia + SSRF Web + CSV/JSON | Loop A + Loop F | ASC-02/12 PASS | Optional GITHUB_TOKEN to raise 60 req/hr unauthenticated cap | LinkedIn/Crunchbase/PitchBook require licensed enterprise API keys (not scraped) |
+| Quality vs Research Confidence Separation + Stealth Fairness | Avoid penalizing stealth technical founders for sparse public marketing | Implemented | src/lib/radar/opportunityEngine.ts | Side-by-Side Comparison Workspace | Pure deterministic scoring + sensitivity engine | Loop G (Calibration) | Unit A5 + ASC-03/04/06/13 PASS | None | Commercial ARR remains explicitly unknown unless disclosed in verified sources |
+| Pre-Consensus Market Map & Contrarian Outlier Lane | Surface non-consensus category clusters separately from strict mandate matches | Implemented | src/lib/radar/opportunityEngine.ts | Market Map & Contrarian Lane tab | Auto-clustered from evaluated twins | Loop A (Discovery) | ASC-14 PASS | None | Category taxonomy uses deterministic clustering; embedding clustering scales with pgvector |
+| Portfolio-Aware Conflict & Synergy Engine (ACL-Safe) | Prevent pitching competitors of existing portfolio or leaking secret term sheets | Implemented | GET/POST /api/portfolio-overlap | Portfolio Conflict Importer & Matrix | CSV/JSON portfolio import + room ACL check | Permission-scoped check | Unit A5 + ASC-08/09 PASS | None | Live automatic sync from external fund accounting requires API key |
+| MeridianVC Bidirectional Handoff & Feedback Loop | Promote qualified startups to IC with zero re-work and learn from IC outcomes | Implemented | POST /api/handoff/promote & /feedback | MeridianVC Handoff & Feedback Sync tab | ascension-handoff-1.0 JSON + SSRF webhook | Loop D + Loop E | Unit A6 + ASC-16 PASS | Target MeridianVC URL for live cross-host push | Manual JSON transfer supported when cross-host URL not set |
+
+
+## Documentation Index (`docs/`)
+See [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md), [`docs/COMPETITIVE_RESEARCH.md`](docs/COMPETITIVE_RESEARCH.md), [`docs/CURRENT_STATE_AUDIT.md`](docs/CURRENT_STATE_AUDIT.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/AGENT_ARCHITECTURE.md`](docs/AGENT_ARCHITECTURE.md), [`docs/AGENTIC_LOOPS.md`](docs/AGENTIC_LOOPS.md), [`docs/MEMORY_ARCHITECTURE.md`](docs/MEMORY_ARCHITECTURE.md), [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md), [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/EVALUATION_REPORT.md`](docs/EVALUATION_REPORT.md), and [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).

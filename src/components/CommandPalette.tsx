@@ -5,6 +5,7 @@ import {
   Search,
   BookOpen,
   Radar,
+  Scale,
   Globe,
   Kanban,
   Webhook,
@@ -26,6 +27,7 @@ import type { FundWorkspace, RankedStartupDossier, SourcingMandate } from '@/lib
 export type ActiveView =
   | 'guide'
   | 'radar'
+  | 'studio'
   | 'scout'
   | 'pipeline'
   | 'integrations'
@@ -155,6 +157,15 @@ export function CommandPalette({
         keywords: 'radar discovery matrix scatter dossiers',
         icon: Radar,
         onSelect: () => onNavigate('radar'),
+      },
+      {
+        id: 'nav-studio',
+        group: 'Navigation',
+        title: 'Thesis & Compare Studio',
+        subtitle: 'Thesis compiler & critique, real GitHub/HN harvest, side-by-side compare, portfolio conflicts & MeridianVC sync',
+        keywords: 'thesis critique compare studio weights sensitivity portfolio overlap meridian handoff github hn',
+        icon: Scale,
+        onSelect: () => onNavigate('studio'),
       },
       {
         id: 'nav-scout',

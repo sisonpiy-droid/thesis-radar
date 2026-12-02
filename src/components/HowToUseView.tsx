@@ -244,6 +244,176 @@ export function HowToUseView({
 
   return (
     <div ref={containerRef} className="space-y-6">
+      {/* 2. Executive Espresso-Copper Hero + Universal Smart Sourcing Bar */}
+      <div
+        data-gsap-card
+        className="espresso-card rounded-2xl p-5 sm:p-7 relative overflow-hidden"
+      >
+        <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#E07A5F]/10 blur-3xl pointer-events-none" />
+        <div className="absolute -left-20 -bottom-24 h-56 w-56 rounded-full bg-[#2EC4B6]/8 blur-3xl pointer-events-none" />
+
+        <div className="relative space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7 space-y-3.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[11px] font-mono uppercase tracking-wider">
+                <Radar className="h-3.5 w-3.5" />
+                {firmBranding.tagline} · {workspace.name}
+              </div>
+
+              <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#F5EFE6] leading-[1.14] tracking-tight">
+                One Sourcing Operating System for{' '}
+                <span className="text-[#E07A5F]">Every Fund Mandate &amp; Partner Desk.</span>
+              </h1>
+
+              <p className="text-sm sm:text-[15px] text-[#B8ADA0] leading-relaxed max-w-2xl">
+                ThesisRadar harvests live GitHub velocity, website pricing/hiring diffs, and
+                founder pedigree across isolated fund workspaces—running an adversarial{' '}
+                <strong className="text-[#F5EFE6] font-medium">Skeptic Hype-Filter</strong> so
+                your partnership spends Monday mornings on pre-consensus gems, not wrappers.
+              </p>
+            </div>
+
+            {/* Active Workspace Quick Snapshot Card */}
+            <div className="lg:col-span-5 p-4 rounded-2xl bg-[#120F0D] border border-[#2F2821] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                  Active Fund Workspace
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[#D4A373]/15 text-[#D4A373] font-mono text-[10px]">
+                  {workspace.badge}
+                </span>
+              </div>
+              <div>
+                <div className="font-display text-base font-bold text-[#F5EFE6]">
+                  {workspace.name}
+                </div>
+                <div className="text-xs text-[#B8ADA0] mt-0.5 line-clamp-2">
+                  {mandate.mandateTitle} · Check {mandate.targetCheckRange}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-center">
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#F5EFE6] tabular-nums">{candidateCount}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">Pool</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#E07A5F] tabular-nums">{tier1Count}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">Tier-1 Gems</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#2EC4B6] tabular-nums">{teamCount}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">VC Team</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isScanning}
+                  onClick={() => void onRunFullScan()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-xs transition"
+                >
+                  {isScanning ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  )}
+                  Run Full Radar Scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('settings')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] transition"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4A373]" />
+                  Tune Mandate
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Universal Smart Sourcing Bar */}
+          <div className="rounded-2xl bg-[#120F0D] border border-[#362D25] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#2EC4B6] animate-pulse" />
+                <h2 className="font-display text-sm sm:text-base font-semibold text-[#F5EFE6]">
+                  Universal Smart Sourcing Bar
+                </h2>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold ${modeBadge.className}`}
+              >
+                <ModeIcon className="h-3 w-3" />
+                {modeBadge.text}
+              </span>
+            </div>
+
+            <form onSubmit={handleSmartBarSubmit} className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-[#857A6D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={smartQuery}
+                  onChange={(e) => {
+                    setSmartQuery(e.target.value);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  placeholder="Type any startup URL (linear.app), GitHub repo (vercel/ai), or thesis query (e.g. voice agents for Indian insurance)..."
+                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#1B1713] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6] transition"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shrink-0 shadow-[0_6px_22px_rgba(46,196,182,0.22)]"
+              >
+                {isBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Running...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    {modeBadge.buttonLabel}
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            {errorMsg && <p className="text-xs text-[#E63946] font-medium">{errorMsg}</p>}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#857A6D] mr-1">1-click examples:</span>
+              {SMART_EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  onClick={() => {
+                    setSmartQuery(ex.value);
+                    setErrorMsg(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1C1814] hover:bg-[#26201A] border border-[#2A241E] text-[11px] text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      ex.kind === 'github'
+                        ? 'bg-[#2EC4B6]'
+                        : ex.kind === 'url'
+                          ? 'bg-[#E07A5F]'
+                          : 'bg-[#D4A373]'
+                    }`}
+                  />
+                  <span className={ex.kind !== 'thesis' ? 'font-mono' : ''}>{ex.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* 1. Interactive 3-Step Firm Launch Checklist (Top Onboarding Bar) */}
       <div
         data-gsap-card
@@ -421,176 +591,6 @@ export function HowToUseView({
               <span className="text-[10px] font-mono text-[#857A6D]">
                 {teamCount} team members
               </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Executive Espresso-Copper Hero + Universal Smart Sourcing Bar */}
-      <div
-        data-gsap-card
-        className="espresso-card rounded-2xl p-5 sm:p-7 relative overflow-hidden"
-      >
-        <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#E07A5F]/10 blur-3xl pointer-events-none" />
-        <div className="absolute -left-20 -bottom-24 h-56 w-56 rounded-full bg-[#2EC4B6]/8 blur-3xl pointer-events-none" />
-
-        <div className="relative space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 space-y-3.5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[11px] font-mono uppercase tracking-wider">
-                <Radar className="h-3.5 w-3.5" />
-                {firmBranding.tagline} · {workspace.name}
-              </div>
-
-              <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#F5EFE6] leading-[1.14] tracking-tight">
-                One Sourcing Operating System for{' '}
-                <span className="text-[#E07A5F]">Every Fund Mandate &amp; Partner Desk.</span>
-              </h1>
-
-              <p className="text-sm sm:text-[15px] text-[#B8ADA0] leading-relaxed max-w-2xl">
-                ThesisRadar harvests live GitHub velocity, website pricing/hiring diffs, and
-                founder pedigree across isolated fund workspaces—running an adversarial{' '}
-                <strong className="text-[#F5EFE6] font-medium">Skeptic Hype-Filter</strong> so
-                your partnership spends Monday mornings on pre-consensus gems, not wrappers.
-              </p>
-            </div>
-
-            {/* Active Workspace Quick Snapshot Card */}
-            <div className="lg:col-span-5 p-4 rounded-2xl bg-[#120F0D] border border-[#2F2821] space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
-                  Active Fund Workspace
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-[#D4A373]/15 text-[#D4A373] font-mono text-[10px]">
-                  {workspace.badge}
-                </span>
-              </div>
-              <div>
-                <div className="font-display text-base font-bold text-[#F5EFE6]">
-                  {workspace.name}
-                </div>
-                <div className="text-xs text-[#B8ADA0] mt-0.5 line-clamp-2">
-                  {mandate.mandateTitle} · Check {mandate.targetCheckRange}
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-center">
-                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
-                  <div className="text-sm font-bold text-[#F5EFE6] tabular-nums">{candidateCount}</div>
-                  <div className="text-[9px] text-[#857A6D] uppercase">Pool</div>
-                </div>
-                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
-                  <div className="text-sm font-bold text-[#E07A5F] tabular-nums">{tier1Count}</div>
-                  <div className="text-[9px] text-[#857A6D] uppercase">Tier-1 Gems</div>
-                </div>
-                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
-                  <div className="text-sm font-bold text-[#2EC4B6] tabular-nums">{teamCount}</div>
-                  <div className="text-[9px] text-[#857A6D] uppercase">VC Team</div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isScanning}
-                  onClick={() => void onRunFullScan()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-xs transition"
-                >
-                  {isScanning ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                  )}
-                  Run Full Radar Scan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('settings')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] transition"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4A373]" />
-                  Tune Mandate
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Universal Smart Sourcing Bar */}
-          <div className="rounded-2xl bg-[#120F0D] border border-[#362D25] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#2EC4B6] animate-pulse" />
-                <h2 className="font-display text-sm sm:text-base font-semibold text-[#F5EFE6]">
-                  Universal Smart Sourcing Bar
-                </h2>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold ${modeBadge.className}`}
-              >
-                <ModeIcon className="h-3 w-3" />
-                {modeBadge.text}
-              </span>
-            </div>
-
-            <form onSubmit={handleSmartBarSubmit} className="flex flex-col sm:flex-row gap-2.5">
-              <div className="relative flex-1">
-                <Search className="h-4 w-4 text-[#857A6D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={smartQuery}
-                  onChange={(e) => {
-                    setSmartQuery(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  placeholder="Type any startup URL (linear.app), GitHub repo (vercel/ai), or thesis query (e.g. voice agents for Indian insurance)..."
-                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#1B1713] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6] transition"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isBusy}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shrink-0 shadow-[0_6px_22px_rgba(46,196,182,0.22)]"
-              >
-                {isBusy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Running...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4" />
-                    {modeBadge.buttonLabel}
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {errorMsg && <p className="text-xs text-[#E63946] font-medium">{errorMsg}</p>}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-[#857A6D] mr-1">1-click examples:</span>
-              {SMART_EXAMPLES.map((ex) => (
-                <button
-                  key={ex.label}
-                  type="button"
-                  onClick={() => {
-                    setSmartQuery(ex.value);
-                    setErrorMsg(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1C1814] hover:bg-[#26201A] border border-[#2A241E] text-[11px] text-[#B8ADA0] hover:text-[#F5EFE6] transition"
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      ex.kind === 'github'
-                        ? 'bg-[#2EC4B6]'
-                        : ex.kind === 'url'
-                          ? 'bg-[#E07A5F]'
-                          : 'bg-[#D4A373]'
-                    }`}
-                  />
-                  <span className={ex.kind !== 'thesis' ? 'font-mono' : ''}>{ex.label}</span>
-                </button>
-              ))}
             </div>
           </div>
         </div>
