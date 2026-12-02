@@ -1374,7 +1374,7 @@ export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRa
       </header>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 py-5 pb-24">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 pt-5 pb-24">
         {activeView === 'guide' && (
           <HowToUseView
             workspace={activeWorkspace}

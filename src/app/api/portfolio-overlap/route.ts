@@ -29,6 +29,26 @@ import type { SourcingMandate, SourcingStage } from '@/lib/radar/types';
 
 export const runtime = 'nodejs';
 
+const DEFAULT_STEALTH_BENCHMARK_CANDIDATE: OpportunityCandidateInput = {
+  id: 'ent_stealth_bio_sparse',
+  companyName: 'Helion Protein Compiler (Stealth)',
+  sector: 'Deep Tech / Computational Bio',
+  stage: 'Pre-Seed',
+  geography: 'US & India',
+  foundedYear: 2026,
+  founderSummary:
+    'Ex-DeepMind Staff Research Scientist + Stanford PhD Principal Systems Architect (published in Nature).',
+  priorCompanies: ['DeepMind', 'Stanford'],
+  pitchDescription:
+    'Unannounced stealth deterministic protein compiler and workflow verification runtime for regulated bio-pharma enterprise agents; incorporated Delaware C-Corp.',
+  isStealth: true,
+  sourceChannel: 'stealth-departure',
+  knownUnknowns: [
+    'Public product website and pricing page are not yet indexed.',
+    'Design-partner pilot count and commercial ARR are currently unobserved (pre-launch stealth).',
+  ],
+};
+
 function readOrgPortfolio(
   domainData: Record<string, Record<string, unknown>>,
   orgId: string
@@ -360,10 +380,19 @@ export async function POST(req: NextRequest) {
   // ---- 4. Full Multidimensional Opportunity Scoring + Sensitivity + Market Map + Portfolio Overlap ----
   const state = await loadPlatformState();
   const mandate = body.mandate ?? DEFAULT_MANDATE;
-  const candidates: OpportunityCandidateInput[] =
+  const baseCandidates: OpportunityCandidateInput[] =
     Array.isArray(body.candidates) && body.candidates.length > 0
       ? body.candidates
       : STARTER_CANDIDATES;
+  const hasStealthBenchmark = baseCandidates.some(
+    (c) =>
+      c.id === DEFAULT_STEALTH_BENCHMARK_CANDIDATE.id ||
+      Boolean(c.isStealth) ||
+      c.companyName.toLowerCase().includes('helion protein compiler')
+  );
+  const candidates: OpportunityCandidateInput[] = hasStealthBenchmark
+    ? baseCandidates
+    : [...baseCandidates, DEFAULT_STEALTH_BENCHMARK_CANDIDATE];
 
   const normalizedWeights = normalizeWeights(body.weights ?? DEFAULT_WEIGHT_PROFILES[0].weights);
   const allPortfolio = readOrgPortfolio(state.domainData, principal.orgId);
