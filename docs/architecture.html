@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ThesisRadar — System Architecture Diagram</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: #020617;
+      min-height: 100vh;
+      padding: 2rem;
+      color: #f8fafc;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+    }
+
+    .header {
+      margin-bottom: 1.75rem;
+    }
+
+    .header-row {
+      display: flex;
+      align-items: center;
+      gap: 0.875rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .pulse-dot {
+      width: 12px;
+      height: 12px;
+      background: #34d399;
+      border-radius: 50%;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.7);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.92); }
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .subtitle {
+      color: #94a3b8;
+      font-size: 0.85rem;
+      margin-left: 1.65rem;
+    }
+
+    .diagram-container {
+      background: rgba(15, 23, 42, 0.55);
+      border-radius: 1rem;
+      border: 1px solid #1e293b;
+      padding: 1.5rem;
+      overflow-x: auto;
+    }
+
+    svg {
+      width: 100%;
+      min-width: 960px;
+      display: block;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+      margin-top: 1.75rem;
+    }
+
+    .card {
+      background: rgba(15, 23, 42, 0.55);
+      border-radius: 0.75rem;
+      border: 1px solid #1e293b;
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .card-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .card-dot.cyan { background: #22d3ee; }
+    .card-dot.emerald { background: #34d399; }
+    .card-dot.rose { background: #fb7185; }
+    .card-dot.amber { background: #fbbf24; }
+    .card-dot.violet { background: #a78bfa; }
+
+    .card h3 {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+
+    .card ul {
+      list-style: none;
+      color: #94a3b8;
+      font-size: 0.75rem;
+      line-height: 1.55;
+    }
+
+    .card li {
+      margin-bottom: 0.35rem;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 1.5rem;
+      color: #475569;
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-row">
+        <div class="pulse-dot"></div>
+        <h1>ThesisRadar — Autonomous VC Sourcing &amp; Stealth Discovery Architecture</h1>
+      </div>
+      <p class="subtitle">7-Node Hype-Filtered Agentic Sourcing Loop · Live GitHub/HTML Harvester · SSRF &amp; HMAC Security Boundary · 24-Case 3-Arm Eval Harness</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1120 790" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow-cyan" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#22d3ee" />
+          </marker>
+          <marker id="arrow-emerald" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#34d399" />
+          </marker>
+          <marker id="arrow-rose" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#fb7185" />
+          </marker>
+          <marker id="arrow-amber" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#fbbf24" />
+          </marker>
+          <marker id="arrow-violet" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#a78bfa" />
+          </marker>
+          <marker id="arrow-orange" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 9 3.5, 0 7" fill="#fb923c" />
+          </marker>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5" />
+          </pattern>
+        </defs>
+
+        <!-- Background Grid -->
+        <rect width="100%" height="100%" fill="#020617" />
+        <rect width="100%" height="100%" fill="url(#grid)" />
+
+        <!-- ================================================================
+             LAYER 1: BOUNDARIES (Rendered before arrows & components)
+             ================================================================ -->
+        <!-- API & Security Boundary -->
+        <rect x="30" y="160" width="1060" height="114" rx="10" fill="rgba(136, 19, 55, 0.06)" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4" />
+        <text x="44" y="178" fill="#fb7185" font-size="9" font-weight="600">NEXT.JS 15 API BOUNDARY &amp; SSRF / HMAC SECURITY LAYER (src/app/api/* · src/lib/radar/security.ts)</text>
+
+        <!-- 7-Node Agentic Sourcing Loop Boundary -->
+        <rect x="30" y="310" width="1060" height="252" rx="12" fill="rgba(251, 191, 36, 0.04)" stroke="#fbbf24" stroke-width="1" stroke-dasharray="8,4" />
+        <text x="44" y="330" fill="#fbbf24" font-size="9" font-weight="600">7-NODE AUTONOMOUS THESIS-SOURCING AGENTIC LOOP (src/lib/radar/engine.ts · Zero-Key Deterministic + Optional BYOK LLM)</text>
+
+        <!-- ================================================================
+             LAYER 2: ARROWS & CONNECTORS (Rendered behind component boxes)
+             ================================================================ -->
+        <!-- Partner Desk -> /api/discover & /api/scout -->
+        <line x1="138" y1="124" x2="138" y2="192" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arrow-cyan)" />
+        <text x="145" y="150" fill="#94a3b8" font-size="8">POST JSON</text>
+        <path d="M 215 124 L 215 144 L 332 144 L 332 192" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arrow-cyan)" />
+
+        <!-- /api/scout & Harvester <-> SSRF Guard <-> Live Sources -->
+        <line x1="420" y1="226" x2="438" y2="226" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-rose)" />
+        <path d="M 542 195 L 542 146 L 425 146 L 425 126" fill="none" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-rose)" />
+        <text x="442" y="140" fill="#fb7185" font-size="8">SSRF + DNS Guard (4s)</text>
+
+        <!-- /api/webhook -> SSRF Guard & Outbound CRM/Slack -->
+        <line x1="665" y1="226" x2="647" y2="226" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-rose)" />
+        <path d="M 760 195 L 760 144 L 980 144 L 980 126" fill="none" stroke="#fb923c" stroke-width="1.5" marker-end="url(#arrow-orange)" />
+        <text x="845" y="138" fill="#fb923c" font-size="8">HMAC-SHA256 Signed</text>
+
+        <!-- /api/test-model -> BYOK LLM Providers -->
+        <path d="M 972 195 L 972 152 L 705 152 L 705 126" fill="none" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrow-amber)" />
+        <text x="720" y="147" fill="#fbbf24" font-size="8">BYOK Ping / Synthesis</text>
+
+        <!-- API Layer -> Node 1 & Node 2 -->
+        <line x1="138" y1="257" x2="138" y2="348" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrow-emerald)" />
+        <line x1="332" y1="257" x2="332" y2="348" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrow-emerald)" />
+
+        <!-- Node 1 -> Node 2 -> Node 3 -> Node 4 -->
+        <line x1="280" y1="384" x2="312" y2="384" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrow-emerald)" />
+        <line x1="540" y1="384" x2="572" y2="384" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrow-emerald)" />
+        <line x1="800" y1="384" x2="832" y2="384" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)" />
+
+        <!-- Node 4 -> Node 5 (Down) -->
+        <line x1="950" y1="418" x2="950" y2="462" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)" />
+        <text x="958" y="444" fill="#fb7185" font-size="8">Skeptic Penalties</text>
+
+        <!-- Node 5 -> Node 6 -> Node 7 (Right-to-Left flow) -->
+        <line x1="835" y1="499" x2="778" y2="499" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrow-emerald)" />
+        <line x1="455" y1="499" x2="398" y2="499" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arrow-violet)" />
+
+        <!-- Node 7 -> Deliverables & Browser Storage -->
+        <line x1="195" y1="533" x2="195" y2="592" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arrow-violet)" />
+        <text x="203" y="578" fill="#a78bfa" font-size="8">HTML / CSV / MD</text>
+        <path d="M 355 533 L 355 574 L 560 574 L 560 592" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arrow-cyan)" />
+
+        <!-- Eval Harness -> Engine (dotted verification arrow) -->
+        <line x1="925" y1="595" x2="925" y2="564" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-amber)" />
+        <text x="933" y="582" fill="#fbbf24" font-size="8">3-Arm Eval</text>
+
+        <!-- ================================================================
+             LAYER 3: TOP ROW — EXTERNAL / CLIENT LAYER (Double-Rect Masked)
+             ================================================================ -->
+        <!-- Frontend Partner Desk -->
+        <rect x="30" y="50" width="230" height="74" rx="6" fill="#0f172a" />
+        <rect x="30" y="50" width="230" height="74" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5" />
+        <text x="145" y="74" fill="#ffffff" font-size="12" font-weight="600" text-anchor="middle">Partner Sourcing UI</text>
+        <text x="145" y="91" fill="#94a3b8" font-size="9" text-anchor="middle">Next.js 15 App Router · React 19</text>
+        <text x="145" y="108" fill="#22d3ee" font-size="8" text-anchor="middle">Mandate · Radar · Live Scout · OTel Trace</text>
+
+        <!-- Live External Data Sources -->
+        <rect x="310" y="50" width="230" height="74" rx="6" fill="#0f172a" />
+        <rect x="310" y="50" width="230" height="74" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5" />
+        <text x="425" y="74" fill="#ffffff" font-size="12" font-weight="600" text-anchor="middle">Live Signal Sources</text>
+        <text x="425" y="91" fill="#94a3b8" font-size="9" text-anchor="middle">GitHub REST API v3 · Startup HTML</text>
+        <text x="425" y="108" fill="#cbd5e1" font-size="8" text-anchor="middle">Stars · Forks · Push Recency · SOC2/Pricing</text>
+
+        <!-- BYOK LLM Providers -->
+        <rect x="590" y="50" width="230" height="74" rx="6" fill="#0f172a" />
+        <rect x="590" y="50" width="230" height="74" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5" />
+        <text x="705" y="74" fill="#ffffff" font-size="12" font-weight="600" text-anchor="middle">BYOK LLM Providers</text>
+        <text x="705" y="91" fill="#94a3b8" font-size="9" text-anchor="middle">Gemini 2.5 · GPT-4o-mini · Claude 3.5</text>
+        <text x="705" y="108" fill="#fbbf24" font-size="8" text-anchor="middle">Auto-Fallback to Local Signal Engine</text>
+
+        <!-- Outbound Webhook Targets -->
+        <rect x="870" y="50" width="220" height="74" rx="6" fill="#0f172a" />
+        <rect x="870" y="50" width="220" height="74" rx="6" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1.5" />
+        <text x="980" y="74" fill="#ffffff" font-size="12" font-weight="600" text-anchor="middle">CRM &amp; Partner Alerts</text>
+        <text x="980" y="91" fill="#94a3b8" font-size="9" text-anchor="middle">Slack Block Kit · Affinity · Airtable</text>
+        <text x="980" y="108" fill="#fb923c" font-size="8" text-anchor="middle">X-ThesisRadar-Signature: sha256=...</text>
+
+        <!-- ================================================================
+             LAYER 4: API & SECURITY GATEWAY (Double-Rect Masked)
+             ================================================================ -->
+        <rect x="50" y="195" width="175" height="62" rx="6" fill="#0f172a" />
+        <rect x="50" y="195" width="175" height="62" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="137" y="219" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">POST /api/discover</text>
+        <text x="137" y="236" fill="#94a3b8" font-size="8.5" text-anchor="middle">Batch 7-Node Pipeline</text>
+        <text x="137" y="249" fill="#34d399" font-size="7.5" text-anchor="middle">Mandate + Candidates</text>
+
+        <rect x="245" y="195" width="175" height="62" rx="6" fill="#0f172a" />
+        <rect x="245" y="195" width="175" height="62" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="332" y="219" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">POST /api/scout</text>
+        <text x="332" y="236" fill="#94a3b8" font-size="8.5" text-anchor="middle">Live Single-Target Scout</text>
+        <text x="332" y="249" fill="#34d399" font-size="7.5" text-anchor="middle">GitHub + HTML Harvest</text>
+
+        <rect x="440" y="195" width="205" height="62" rx="6" fill="#0f172a" />
+        <rect x="440" y="195" width="205" height="62" rx="6" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1.5" />
+        <text x="542" y="219" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">SSRF &amp; DNS Rebind Guard</text>
+        <text x="542" y="236" fill="#94a3b8" font-size="8.5" text-anchor="middle">Blocks RFC1918 / ::1 / 169.254</text>
+        <text x="542" y="249" fill="#fb7185" font-size="7.5" text-anchor="middle">security.ts · Redirect Check</text>
+
+        <rect x="665" y="195" width="190" height="62" rx="6" fill="#0f172a" />
+        <rect x="665" y="195" width="190" height="62" rx="6" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1.5" />
+        <text x="760" y="219" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">POST /api/webhook</text>
+        <text x="760" y="236" fill="#94a3b8" font-size="8.5" text-anchor="middle">HMAC-SHA256 + Dry-Run</text>
+        <text x="760" y="249" fill="#fb7185" font-size="7.5" text-anchor="middle">Slack / Affinity / Airtable</text>
+
+        <rect x="875" y="195" width="195" height="62" rx="6" fill="#0f172a" />
+        <rect x="875" y="195" width="195" height="62" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="972" y="219" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">/api/test-model · /health</text>
+        <text x="972" y="236" fill="#94a3b8" font-size="8.5" text-anchor="middle">Provider Ping &amp; Liveness</text>
+        <text x="972" y="249" fill="#34d399" font-size="7.5" text-anchor="middle">llm.ts · Sanitized Errors</text>
+
+        <!-- ================================================================
+             LAYER 5: 7-NODE AGENTIC SOURCING ENGINE (Double-Rect Masked)
+             ================================================================ -->
+        <!-- Node 1 -->
+        <rect x="55" y="350" width="225" height="68" rx="6" fill="#0f172a" />
+        <rect x="55" y="350" width="225" height="68" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="167" y="373" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 1 · Thesis Deconstructor</text>
+        <text x="167" y="390" fill="#94a3b8" font-size="8.5" text-anchor="middle">Positive Vectors + Hard Exclusions</text>
+        <text x="167" y="405" fill="#34d399" font-size="7.5" text-anchor="middle">Stage · Geo · Min Fit/Velocity</text>
+
+        <!-- Node 2 -->
+        <rect x="315" y="350" width="225" height="68" rx="6" fill="#0f172a" />
+        <rect x="315" y="350" width="225" height="68" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="427" y="373" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 2 · Signal Harvester</text>
+        <text x="427" y="390" fill="#94a3b8" font-size="8.5" text-anchor="middle">GitHub API · HTML · Founder Graph</text>
+        <text x="427" y="405" fill="#34d399" font-size="7.5" text-anchor="middle">Cited Citations [S1..S5]</text>
+
+        <!-- Node 3 -->
+        <rect x="575" y="350" width="225" height="68" rx="6" fill="#0f172a" />
+        <rect x="575" y="350" width="225" height="68" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="687" y="373" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 3 · 4-Axis Scorer</text>
+        <text x="687" y="390" fill="#94a3b8" font-size="8.5" text-anchor="middle">Pedigree · Velocity · Pull · Fit</text>
+        <text x="687" y="405" fill="#34d399" font-size="7.5" text-anchor="middle">Timing Window + Sparkline6m</text>
+
+        <!-- Node 4 (Security / Skeptic Rose) -->
+        <rect x="835" y="350" width="230" height="68" rx="6" fill="#0f172a" />
+        <rect x="835" y="350" width="230" height="68" rx="6" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1.5" />
+        <text x="950" y="373" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 4 · Skeptic Guard Loop</text>
+        <text x="950" y="390" fill="#94a3b8" font-size="8.5" text-anchor="middle">Hype-Without-Dist · Thin Wrapper</text>
+        <text x="950" y="405" fill="#fb7185" font-size="7.5" text-anchor="middle">Anti-Thesis Demotion + Re-Rank</text>
+
+        <!-- Node 5 -->
+        <rect x="835" y="465" width="230" height="68" rx="6" fill="#0f172a" />
+        <rect x="835" y="465" width="230" height="68" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="950" y="488" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 5 · Warm-Intro Strategist</text>
+        <text x="950" y="505" fill="#94a3b8" font-size="8.5" text-anchor="middle">OSS / Alumni / Angel Bridge Map</text>
+        <text x="950" y="520" fill="#34d399" font-size="7.5" text-anchor="middle">Inline [S1..S4] · Zero Buzzwords</text>
+
+        <!-- Node 6 -->
+        <rect x="455" y="465" width="320" height="68" rx="6" fill="#0f172a" />
+        <rect x="455" y="465" width="320" height="68" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5" />
+        <text x="615" y="488" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 6 · Conviction Tier Ranker</text>
+        <text x="615" y="505" fill="#94a3b8" font-size="8.5" text-anchor="middle">TIER_1_MEET_NOW · TIER_2_WATCHLIST · FILTERED</text>
+        <text x="615" y="520" fill="#34d399" font-size="7.5" text-anchor="middle">Preserves Partner Pipeline Statuses</text>
+
+        <!-- Node 7 -->
+        <rect x="55" y="465" width="340" height="68" rx="6" fill="#0f172a" />
+        <rect x="55" y="465" width="340" height="68" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5" />
+        <text x="225" y="488" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Node 7 · Deliverables &amp; OTel Telemetry</text>
+        <text x="225" y="505" fill="#94a3b8" font-size="8.5" text-anchor="middle">Weekly HTML/MD Digest · Affinity CSV · Slack Alert</text>
+        <text x="225" y="520" fill="#a78bfa" font-size="7.5" text-anchor="middle">7 OpenTelemetry TraceSpans + Cost/Latency Ledger</text>
+
+        <!-- ================================================================
+             LAYER 6: OUTPUTS, STORAGE & EVAL HARNESS (Double-Rect Masked)
+             ================================================================ -->
+        <rect x="30" y="595" width="330" height="70" rx="6" fill="#0f172a" />
+        <rect x="30" y="595" width="330" height="70" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5" />
+        <text x="195" y="618" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Partner Exports (exporter.ts)</text>
+        <text x="195" y="635" fill="#94a3b8" font-size="8.5" text-anchor="middle">XSS-Safe Printable HTML · Formula-Safe CSV</text>
+        <text x="195" y="651" fill="#a78bfa" font-size="7.5" text-anchor="middle">@media print IC Memo · RFC-4180 Affinity CRM</text>
+
+        <rect x="395" y="595" width="330" height="70" rx="6" fill="#0f172a" />
+        <rect x="395" y="595" width="330" height="70" rx="6" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5" />
+        <text x="560" y="618" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">Client State &amp; Workspace Bundle</text>
+        <text x="560" y="635" fill="#94a3b8" font-size="8.5" text-anchor="middle">localStorage Mandate/Pipeline · sessionStorage Key</text>
+        <text x="560" y="651" fill="#22d3ee" font-size="7.5" text-anchor="middle">JSON Workspace Export / Import · CSV Importer</text>
+
+        <rect x="760" y="595" width="330" height="70" rx="6" fill="#0f172a" />
+        <rect x="760" y="595" width="330" height="70" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5" />
+        <text x="925" y="618" fill="#ffffff" font-size="11" font-weight="600" text-anchor="middle">24-Case 3-Arm Ablation Eval</text>
+        <text x="925" y="635" fill="#94a3b8" font-size="8.5" text-anchor="middle">Arm 1 Keyword · Arm 2 Velocity · Arm 3 7-Node</text>
+        <text x="925" y="651" fill="#fbbf24" font-size="7.5" text-anchor="middle">eval/run-eval.mjs -> eval-results.json (100% P@5)</text>
+
+        <!-- ================================================================
+             LAYER 7: LEGEND (Strictly BELOW all boundaries & boxes: y >= 705)
+             ================================================================ -->
+        <rect x="30" y="705" width="1060" height="60" rx="8" fill="rgba(15, 23, 42, 0.85)" stroke="#1e293b" stroke-width="1" />
+        <text x="48" y="726" fill="#f8fafc" font-size="10" font-weight="700">LEGEND</text>
+
+        <rect x="48" y="738" width="14" height="10" rx="2" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.2" />
+        <text x="68" y="747" fill="#94a3b8" font-size="8.5">Frontend / Client</text>
+
+        <rect x="195" y="738" width="14" height="10" rx="2" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.2" />
+        <text x="215" y="747" fill="#94a3b8" font-size="8.5">Backend / Agent Node</text>
+
+        <rect x="360" y="738" width="14" height="10" rx="2" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1.2" />
+        <text x="380" y="747" fill="#94a3b8" font-size="8.5">Security / Skeptic Guard</text>
+
+        <rect x="540" y="738" width="14" height="10" rx="2" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.2" />
+        <text x="560" y="747" fill="#94a3b8" font-size="8.5">Deliverables / Telemetry</text>
+
+        <rect x="715" y="738" width="14" height="10" rx="2" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.2" />
+        <text x="735" y="747" fill="#94a3b8" font-size="8.5">LLM / Eval Harness</text>
+
+        <rect x="865" y="738" width="14" height="10" rx="2" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1.2" />
+        <text x="885" y="747" fill="#94a3b8" font-size="8.5">Webhook Bus</text>
+
+        <line x1="975" y1="743" x2="995" y2="743" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="4,3" />
+        <text x="1001" y="747" fill="#94a3b8" font-size="8.5">SSRF Flow</text>
+      </svg>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>7-Node Autonomous Sourcing Loop</h3>
+        </div>
+        <ul>
+          <li>• Deconstructs fund thesis into positive vectors &amp; hard exclusion guards</li>
+          <li>• Scores Founder Pedigree, Product Velocity, Market Pull, and Thesis Alignment</li>
+          <li>• Fairly weights non-OSS consumer/B2B operational velocity alongside GitHub traction</li>
+          <li>• Emits 7 OpenTelemetry-style TraceSpans with per-node duration, tokens &amp; cost</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>Anti-Hype Skepticism &amp; SSRF Hardening</h3>
+        </div>
+        <ul>
+          <li>• Catches Hype-Without-Distribution, Thin Wrappers, Crowded Consensus &amp; Exclusions</li>
+          <li>• Re-ranks &amp; demotes keyword-stuffed hype traps out of Tier 1 Meet Now (100% catch rate)</li>
+          <li>• Blocks loopback, RFC1918, IPv6 ULA/link-local, cloud metadata &amp; DNS rebinding</li>
+          <li>• Signs Slack/Affinity/Airtable webhooks via HMAC-SHA256 &amp; escapes HTML/CSV exports</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>Grounded Outreach &amp; Measured Ablation</h3>
+        </div>
+        <ul>
+          <li>• Maps OSS Community, Alumni Operator, Angel &amp; Direct warm-intro bridges</li>
+          <li>• Enforces inline [S1..S4] signal citations + programmatic zero-buzzword check</li>
+          <li>• 3-Arm Ablation jumps Precision@5 from 20% (Keyword) &amp; 40% (Velocity) to 100%</li>
+          <li>• Dual-mode execution: instant zero-key Local Signal Engine + optional BYOK LLM</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="footer">
+      ThesisRadar v1.0.0 • Autonomous VC Sourcing &amp; Stealth Discovery Engine • docs/architecture.html
+    </p>
+  </div>
+</body>
+</html>

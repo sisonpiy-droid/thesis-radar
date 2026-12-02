@@ -1,0 +1,387 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Search,
+  Compass,
+  Radar,
+  Globe,
+  Kanban,
+  Webhook,
+  FlaskConical,
+  Cpu,
+  SlidersHorizontal,
+  Play,
+  Download,
+  FileSpreadsheet,
+  Sparkles,
+  CornerDownLeft,
+  X,
+} from 'lucide-react';
+import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
+import type { RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
+
+export type ActiveView =
+  | 'guide'
+  | 'radar'
+  | 'scout'
+  | 'pipeline'
+  | 'integrations'
+  | 'evals'
+  | 'architecture'
+  | 'settings';
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  dossiers: RankedStartupDossier[];
+  onNavigate: (view: ActiveView) => void;
+  onSelectDossier: (dossier: RankedStartupDossier) => void;
+  onRunScan: () => void;
+  onApplyMandate: (mandate: SourcingMandate) => void;
+  onDownloadDigest: () => void;
+  onExportCsv: () => void;
+}
+
+interface PaletteItem {
+  id: string;
+  group: 'Actions' | 'Navigation' | 'Ranked Startups' | 'Starter Mandates';
+  title: string;
+  subtitle: string;
+  keywords: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent?: string;
+  onSelect: () => void;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  dossiers,
+  onNavigate,
+  onSelectDossier,
+  onRunScan,
+  onApplyMandate,
+  onDownloadDigest,
+  onExportCsv,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const actions: PaletteItem[] = [
+      {
+        id: 'act-scan',
+        group: 'Actions',
+        title: 'Run Full 7-Node Sourcing Discovery Scan',
+        subtitle: 'Re-score all workspace startups against your active mandate',
+        keywords: 'scan run discover refresh thesis radar',
+        icon: Play,
+        accent: '#E07A5F',
+        onSelect: () => {
+          onRunScan();
+          onNavigate('radar');
+        },
+      },
+      {
+        id: 'act-digest',
+        group: 'Actions',
+        title: 'Download Printable Weekly Partner Digest (HTML)',
+        subtitle: 'Formatted Monday Partner Meeting sourcing briefing',
+        keywords: 'download html digest partner report print',
+        icon: Download,
+        accent: '#D4A373',
+        onSelect: onDownloadDigest,
+      },
+      {
+        id: 'act-csv',
+        group: 'Actions',
+        title: 'Export Affinity CRM CSV',
+        subtitle: 'Structured deal pipeline sheet ready for Affinity import',
+        keywords: 'csv export affinity crm spreadsheet',
+        icon: FileSpreadsheet,
+        accent: '#2EC4B6',
+        onSelect: onExportCsv,
+      },
+    ];
+
+    const nav: PaletteItem[] = [
+      {
+        id: 'nav-guide',
+        group: 'Navigation',
+        title: 'Home & Quick-Start Guide',
+        subtitle: 'Inline live URL/GitHub scout launcher & 5-step workflow',
+        keywords: 'home guide onboarding how to use',
+        icon: Compass,
+        onSelect: () => onNavigate('guide'),
+      },
+      {
+        id: 'nav-radar',
+        group: 'Navigation',
+        title: 'Discovery Radar',
+        subtitle: '4-quadrant matrix, ranked dossiers, skeptic audit & OTel trace',
+        keywords: 'radar discovery matrix scatter dossiers',
+        icon: Radar,
+        onSelect: () => onNavigate('radar'),
+      },
+      {
+        id: 'nav-scout',
+        group: 'Navigation',
+        title: 'Live Scout & CSV Importer',
+        subtitle: 'Harvest any live URL/GitHub repo or batch import sourcing CSV',
+        keywords: 'live scout github scrape url csv import',
+        icon: Globe,
+        onSelect: () => onNavigate('scout'),
+      },
+      {
+        id: 'nav-pipeline',
+        group: 'Navigation',
+        title: 'Pipeline CRM',
+        subtitle: 'Advance Tier-1 gems from Discovered to Partner Meeting & IC',
+        keywords: 'pipeline crm kanban deal flow status',
+        icon: Kanban,
+        onSelect: () => onNavigate('pipeline'),
+      },
+      {
+        id: 'nav-integrations',
+        group: 'Navigation',
+        title: 'Integrations & Webhooks',
+        subtitle: 'SSRF-safe Slack, Affinity & Airtable sourcing alerts',
+        keywords: 'slack webhook affinity airtable integration',
+        icon: Webhook,
+        onSelect: () => onNavigate('integrations'),
+      },
+      {
+        id: 'nav-evals',
+        group: 'Navigation',
+        title: 'Research & Evals',
+        subtitle: '3-arm ablation study & 24-case hype-filter audit suite',
+        keywords: 'research evals ablation benchmark accuracy',
+        icon: FlaskConical,
+        onSelect: () => onNavigate('evals'),
+      },
+      {
+        id: 'nav-architecture',
+        group: 'Navigation',
+        title: 'Architecture Topology',
+        subtitle: '7-node ThesisRadar sourcing & skeptic hype-filter schematic',
+        keywords: 'architecture diagram pipeline topology',
+        icon: Cpu,
+        onSelect: () => onNavigate('architecture'),
+      },
+      {
+        id: 'nav-settings',
+        group: 'Navigation',
+        title: 'Settings & Mandate Customization',
+        subtitle: 'Edit VC mandate, anti-thesis guards, workspace JSON & BYOK LLM',
+        keywords: 'settings mandate thesis keywords byok gemini openai anthropic',
+        icon: SlidersHorizontal,
+        onSelect: () => onNavigate('settings'),
+      },
+    ];
+
+    const startups: PaletteItem[] = dossiers.map((d) => ({
+      id: `startup-${d.id}`,
+      group: 'Ranked Startups',
+      title: d.candidate.companyName,
+      subtitle: `${d.candidate.sector} · Fit ${d.thesisFitScore} · Vel ${d.momentumVelocityScore} · ${d.convictionTier.replaceAll('_', ' ')}`,
+      keywords: `${d.candidate.companyName} ${d.candidate.sector} ${d.candidate.geography} ${d.candidate.githubRepo ?? ''}`,
+      icon: Sparkles,
+      accent:
+        d.convictionTier === 'TIER_1_MEET_NOW'
+          ? '#E07A5F'
+          : d.convictionTier === 'TIER_2_WATCHLIST'
+            ? '#D4A373'
+            : '#E63946',
+      onSelect: () => {
+        onNavigate('radar');
+        onSelectDossier(d);
+      },
+    }));
+
+    const templates: PaletteItem[] = MANDATE_TEMPLATES.map((tpl) => ({
+      id: `tpl-${tpl.id}`,
+      group: 'Starter Mandates',
+      title: `Switch Mandate: ${tpl.label}`,
+      subtitle: `${tpl.mandate.fundName} · ${tpl.badge} · ${tpl.mandate.targetCheckRange}`,
+      keywords: `mandate template preset ${tpl.label} ${tpl.mandate.fundName}`,
+      icon: SlidersHorizontal,
+      accent: '#D4A373',
+      onSelect: () => {
+        onApplyMandate(tpl.mandate);
+        onNavigate('radar');
+      },
+    }));
+
+    return [...actions, ...nav, ...startups, ...templates];
+  }, [
+    dossiers,
+    onNavigate,
+    onSelectDossier,
+    onRunScan,
+    onApplyMandate,
+    onDownloadDigest,
+    onExportCsv,
+  ]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (i) =>
+        i.title.toLowerCase().includes(q) ||
+        i.subtitle.toLowerCase().includes(q) ||
+        i.keywords.toLowerCase().includes(q) ||
+        i.group.toLowerCase().includes(q)
+    );
+  }, [items, query]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((prev) =>
+          filtered.length ? (prev - 1 + filtered.length) % filtered.length : 0
+        );
+      } else if (e.key === 'Enter' && filtered[activeIndex]) {
+        e.preventDefault();
+        filtered[activeIndex].onSelect();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, filtered, activeIndex, onClose]);
+
+  if (!open) return null;
+
+  const groupedOrder: PaletteItem['group'][] = [
+    'Actions',
+    'Ranked Startups',
+    'Navigation',
+    'Starter Mandates',
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-black/75 backdrop-blur-sm"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="ThesisRadar Command Palette"
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#2A241E]">
+          <Search className="h-[18px] w-[18px] text-[#E07A5F] shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Jump to view, inspect a startup dossier, switch mandate, or export..."
+            className="w-full bg-transparent text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg text-[#857A6D] hover:text-[#F5EFE6] hover:bg-[#211C17]"
+            aria-label="Close command palette"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[58vh] overflow-y-auto p-2 space-y-3">
+          {filtered.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[#857A6D]">
+              No commands or startups match &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            groupedOrder.map((group) => {
+              const groupItems = filtered.filter((i) => i.group === group);
+              if (!groupItems.length) return null;
+              return (
+                <div key={group}>
+                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                    {group}
+                  </div>
+                  <div className="space-y-0.5">
+                    {groupItems.map((item) => {
+                      const flatIdx = filtered.indexOf(item);
+                      const isActive = flatIdx === activeIndex;
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(flatIdx)}
+                          onClick={() => {
+                            item.onSelect();
+                            onClose();
+                          }}
+                          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition ${
+                            isActive
+                              ? 'bg-[#26201A] border border-[#E07A5F]/45'
+                              : 'border border-transparent hover:bg-[#211C17]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-[#211C17] border border-[#2A241E]"
+                              style={{ color: item.accent ?? '#B8ADA0' }}
+                            >
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-medium text-[#F5EFE6] truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] text-[#857A6D] truncate">
+                                {item.subtitle}
+                              </div>
+                            </div>
+                          </div>
+                          {isActive && (
+                            <CornerDownLeft className="h-3.5 w-3.5 text-[#E07A5F] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#2A241E] bg-[#13100E] text-[11px] font-mono text-[#857A6D]">
+          <span>↑↓ Navigate · ↵ Select · Esc Close</span>
+          <span>ThesisRadar Terminal</span>
+        </div>
+      </div>
+    </div>
+  );
+}

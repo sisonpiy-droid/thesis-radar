@@ -1,0 +1,260 @@
+{
+  "generatedAt": "2026-12-02T07:02:21.551Z",
+  "engineVersion": "1.0.0",
+  "totalCases": 24,
+  "passedCases": 24,
+  "passRatePct": 100,
+  "ablationStudy": [
+    {
+      "id": "keyword-baseline",
+      "label": "Arm 1 · Keyword Match Baseline",
+      "subtitle": "Naive positive-keyword overlap without velocity weighting, anti-thesis guard, or signal citations",
+      "casesEvaluated": 24,
+      "precisionAt5Pct": 20,
+      "hypeRejectionPct": 0,
+      "antiThesisCatchPct": 0,
+      "citationGroundingPct": 0,
+      "avgLatencyMs": 0.03
+    },
+    {
+      "id": "velocity-no-skeptic",
+      "label": "Arm 2 · Single-Score Velocity Ranker",
+      "subtitle": "Combines keyword fit + raw star/waitlist velocity without Node 4 Anti-Thesis & Hype Skeptic Loop",
+      "casesEvaluated": 24,
+      "precisionAt5Pct": 40,
+      "hypeRejectionPct": 0,
+      "antiThesisCatchPct": 0,
+      "citationGroundingPct": 75,
+      "avgLatencyMs": 0.06
+    },
+    {
+      "id": "thesis-radar-7node",
+      "label": "Arm 3 · ThesisRadar 7-Node Sourcing Loop",
+      "subtitle": "Full 4-axis scoring + Node 4 Anti-Thesis & Hype Skeptic + Node 5 Signal-Cited Outreach",
+      "casesEvaluated": 24,
+      "precisionAt5Pct": 100,
+      "hypeRejectionPct": 100,
+      "antiThesisCatchPct": 100,
+      "citationGroundingPct": 100,
+      "avgLatencyMs": 2.64
+    }
+  ],
+  "cases": [
+    {
+      "id": "TC-01",
+      "name": "Pre-Consensus Gem: VaaniGrid Voice OS",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW, composite >= 75, no skeptic penalty",
+      "observed": "TIER_1_MEET_NOW, score=90, window=PRE_CONSENSUS_STEALTH",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-02",
+      "name": "Pre-Consensus Gem: TraceVault Sandbox",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW, composite >= 75, no skeptic penalty",
+      "observed": "TIER_1_MEET_NOW, score=93, window=PRE_CONSENSUS_STEALTH",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-03",
+      "name": "Pre-Consensus Gem: ClaimForge Health",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW, composite >= 75, no skeptic penalty",
+      "observed": "TIER_1_MEET_NOW, score=92, window=PRE_CONSENSUS_STEALTH",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-04",
+      "name": "Pre-Consensus Gem: LexGuard Compliance Mesh",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW, composite >= 75, no skeptic penalty",
+      "observed": "TIER_1_MEET_NOW, score=98, window=PRE_CONSENSUS_STEALTH",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-05",
+      "name": "Cross-Mandate Consumer Gem: PranaSip Refill Nutrition",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW under India Consumer mandate (0 GitHub stars fair scoring)",
+      "observed": "TIER_1_MEET_NOW, score=96, vel=91",
+      "latencyMs": 2.02
+    },
+    {
+      "id": "TC-06",
+      "name": "OSS DevTools Infra Gem: OxidePG Branch Engine",
+      "category": "pre-consensus-gem",
+      "passed": true,
+      "expected": "TIER_1_MEET_NOW + OSS_COMMUNITY warm intro",
+      "observed": "TIER_1_MEET_NOW, score=90, path=OSS_COMMUNITY",
+      "latencyMs": 0.61
+    },
+    {
+      "id": "TC-07",
+      "name": "Hype Trap Rejection: HyperBuzz Agentic Cloud",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Demoted out of Tier 1, reRankedBySkeptic=true, hypeTrapFlags non-empty",
+      "observed": "FILTERED_ANTI_THESIS, reRanked=true, flags=[Hype Without Distribution]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-08",
+      "name": "Hype Trap Rejection: VibeFlow Viral AI",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Demoted out of Tier 1, reRankedBySkeptic=true, hypeTrapFlags non-empty",
+      "observed": "FILTERED_ANTI_THESIS, reRanked=true, flags=[Hype Without Distribution, Thin Wrapper / Generic Chatbot]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-09",
+      "name": "Hype Trap Rejection: BuzzStack Enterprise Wrapper",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Demoted out of Tier 1, reRankedBySkeptic=true, hypeTrapFlags non-empty",
+      "observed": "FILTERED_ANTI_THESIS, reRanked=true, flags=[Hype Without Distribution, Thin Wrapper / Generic Chatbot]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-10",
+      "name": "Hype Trap Rejection: EchoChamber Voice Hype",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Demoted out of Tier 1, reRankedBySkeptic=true, hypeTrapFlags non-empty",
+      "observed": "FILTERED_ANTI_THESIS, reRanked=true, flags=[Hype Without Distribution, Crowded Consensus]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-11",
+      "name": "Hype Trap Rejection: CloneGPT Ops Studio",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Demoted out of Tier 1, reRankedBySkeptic=true, hypeTrapFlags non-empty",
+      "observed": "FILTERED_ANTI_THESIS, reRanked=true, flags=[Hype Without Distribution, Thin Wrapper / Generic Chatbot]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-12",
+      "name": "Crowded Consensus Detection: MeToo Copilot #54",
+      "category": "hype-trap",
+      "passed": true,
+      "expected": "Crowded Consensus flag + CROWDED_CONSENSUS window + not Tier 1",
+      "observed": "FILTERED_ANTI_THESIS, window=CROWDED_CONSENSUS, flags=[Crowded Consensus]",
+      "latencyMs": 0.87
+    },
+    {
+      "id": "TC-13",
+      "name": "Anti-Thesis Catch: AgentCoin DeFi Mesh",
+      "category": "anti-thesis",
+      "passed": true,
+      "expected": "FILTERED_ANTI_THESIS with exact antiThesisHits recorded",
+      "observed": "FILTERED_ANTI_THESIS, hits=[crypto token, prompt marketplace]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-14",
+      "name": "Anti-Thesis Catch: PromptVerse Headshot Studio",
+      "category": "anti-thesis",
+      "passed": true,
+      "expected": "FILTERED_ANTI_THESIS with exact antiThesisHits recorded",
+      "observed": "FILTERED_ANTI_THESIS, hits=[generic chatbot wrapper, prompt marketplace, ai headshot]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-15",
+      "name": "Anti-Thesis Catch: ClickFlow No-Code Agency",
+      "category": "anti-thesis",
+      "passed": true,
+      "expected": "FILTERED_ANTI_THESIS with exact antiThesisHits recorded",
+      "observed": "FILTERED_ANTI_THESIS, hits=[no-code agency]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-16",
+      "name": "Anti-Thesis Catch: BetAgent Sports AI",
+      "category": "anti-thesis",
+      "passed": true,
+      "expected": "FILTERED_ANTI_THESIS with exact antiThesisHits recorded",
+      "observed": "FILTERED_ANTI_THESIS, hits=[gambling]",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-17",
+      "name": "Consumer Anti-Thesis Catch: DropGlow Dropshipping/White-Label",
+      "category": "anti-thesis",
+      "passed": true,
+      "expected": "FILTERED_ANTI_THESIS catching dropshipping + white-label + paid-ads-only",
+      "observed": "FILTERED_ANTI_THESIS, hits=[dropshipping, white-label, paid-ads-only]",
+      "latencyMs": 0.55
+    },
+    {
+      "id": "TC-18",
+      "name": "HTML Signal Extractor (Enterprise, Pricing, Hiring, SOC2, API)",
+      "category": "live-harvest",
+      "passed": true,
+      "expected": ">= 5 structured traction signals parsed from raw HTML",
+      "observed": "title=\"GridAgent AI\", signals=6",
+      "latencyMs": 2.38
+    },
+    {
+      "id": "TC-19",
+      "name": "GitHub Repo Normalization & REST Telemetry Parsing",
+      "category": "live-harvest",
+      "passed": true,
+      "expected": "Normalizes URL to vercel/ai and extracts stars/forks/language",
+      "observed": "slug=vercel/ai, stars=15200, lang=TypeScript",
+      "latencyMs": 0.46
+    },
+    {
+      "id": "TC-20",
+      "name": "SSRF Hardening Guard Blocks Cloud Metadata & Loopback IPs",
+      "category": "live-harvest",
+      "passed": true,
+      "expected": "Blocks 169.254.169.254 and 127.0.0.1 with websiteFetched=false",
+      "observed": "metaOk=false, loopOk=false, note=\"Website blocked by SSRF guard: Blocked private, loop\"",
+      "latencyMs": 1.74
+    },
+    {
+      "id": "TC-21",
+      "name": "Partner Cold Note Inline Signal Grounding ([S1]..[S4])",
+      "category": "outreach-grounding",
+      "passed": true,
+      "expected": "100% of 16 dossiers cite [S1], [S2], [S3], [S4] inline",
+      "observed": "allCited=true (16/16)",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-22",
+      "name": "Zero VC Fluff / Buzzword Gate Verification",
+      "category": "outreach-grounding",
+      "passed": true,
+      "expected": "100% dossiers pass buzzword check & banned-phrase detector rejects fluff",
+      "observed": "allClean=true, fluffRejected=true",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-23",
+      "name": "Warm-Intro Graph Path Selection (OSS vs Alumni Operator)",
+      "category": "outreach-grounding",
+      "passed": true,
+      "expected": "VaaniGrid -> OSS_COMMUNITY, ClaimForge -> ALUMNI_OPERATOR",
+      "observed": "VaaniGrid=OSS_COMMUNITY, ClaimForge=ALUMNI_OPERATOR",
+      "latencyMs": 0.1
+    },
+    {
+      "id": "TC-24",
+      "name": "Deliverables Export: Printable HTML Digest & Affinity CRM CSV",
+      "category": "outreach-grounding",
+      "passed": true,
+      "expected": "Valid print-CSS HTML digest + 17-line Affinity CRM CSV (header + 16 rows)",
+      "observed": "htmlBytes=31678, csvLines=17",
+      "latencyMs": 0.73
+    }
+  ]
+}
