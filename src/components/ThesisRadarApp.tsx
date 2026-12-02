@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Compass,
+  BookOpen,
   Radar,
   Globe,
   Kanban,
@@ -16,41 +16,63 @@ import {
   Sparkles,
   ShieldAlert,
   Loader2,
+  ChevronDown,
+  Check,
+  Plus,
+  Building2,
+  Trash2,
 } from 'lucide-react';
 import {
-  DEFAULT_MANDATE,
+  DEFAULT_DIGEST_SCHEDULE,
+  DEFAULT_FIRM_BRANDING,
+  DEFAULT_TEAM_ROSTER,
   DEFAULT_WEBHOOK_CONFIG,
+  MANDATE_TEMPLATES,
+  SAFFRON_CONSUMER_CANDIDATES,
   STARTER_CANDIDATES,
+  createInitialWorkspaces,
 } from '@/lib/radar/presets';
+import { buildMeridianIcHandoffPacket } from '@/lib/radar/exporter';
+import { parseUniversalInput } from '@/lib/radar/smartInput';
 import {
   exportRadarWorkspace,
   importRadarWorkspace,
-  loadCandidates,
+  loadActiveWorkspaceId,
+  loadChecklistProgress,
+  loadDigestSchedule,
+  loadFirmBranding,
   loadHasWorked,
-  loadMandate,
-  loadPipelineStatuses,
   loadSessionLlmConfig,
-  loadWebhookConfig,
-  loadWebhookLogs,
+  loadTeamRoster,
+  loadWorkspaces,
   resetAllRadarData,
-  saveCandidates,
+  saveActiveWorkspaceId,
+  saveChecklistProgress,
+  saveDigestSchedule,
+  saveFirmBranding,
   saveHasWorked,
-  saveMandate,
-  savePipelineStatuses,
   saveSessionLlmConfig,
-  saveWebhookConfig,
-  saveWebhookLogs,
+  saveTeamRoster,
+  saveWorkspaces,
 } from '@/lib/storage';
 import type {
   DiscoveryRunResult,
   EvalReport,
+  FirmBranding,
+  FundWorkspace,
+  LaunchChecklistProgress,
   LlmConfig,
+  OutreachNote,
+  OutreachNoteKind,
   PipelineStatus,
   RankedStartupDossier,
   SourcingMandate,
+  SourcingStage,
   StartupCandidateInput,
+  TeamMember,
   WebhookConfig,
   WebhookDeliveryLog,
+  WeeklyDigestSchedule,
 } from '@/lib/radar/types';
 import { CommandPalette, type ActiveView } from './CommandPalette';
 import { HowToUseView } from './HowToUseView';
@@ -76,59 +98,15 @@ const NAV_ITEMS: Array<{
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'guide', label: 'Home', shortLabel: 'Home', icon: Compass },
+  { id: 'guide', label: 'How to Use', shortLabel: 'How to Use', icon: BookOpen },
   { id: 'radar', label: 'Discovery Radar', shortLabel: 'Radar', icon: Radar },
   { id: 'scout', label: 'Live Scout & CSV', shortLabel: 'Live Scout', icon: Globe },
   { id: 'pipeline', label: 'Pipeline CRM', shortLabel: 'Pipeline', icon: Kanban },
   { id: 'integrations', label: 'Integrations', shortLabel: 'Integrations', icon: Webhook },
-  { id: 'evals', label: 'Research & Evals', shortLabel: 'Evals', icon: FlaskConical },
+  { id: 'evals', label: 'AI Trust & Evals', shortLabel: 'AI Trust', icon: FlaskConical },
   { id: 'architecture', label: 'Architecture', shortLabel: 'Arch', icon: Cpu },
-  { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: SlidersHorizontal },
+  { id: 'settings', label: 'Settings & Team', shortLabel: 'Settings', icon: SlidersHorizontal },
 ];
-
-function inferTargetFromQuickInput(raw: string, explicitName?: string): LiveScoutPayload {
-  const trimmed = raw.trim();
-  const isGithubShorthand =
-    /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(trimmed) ||
-    trimmed.toLowerCase().includes('github.com/');
-
-  let githubRepo: string | undefined;
-  let websiteUrl: string | undefined;
-  let inferredName = explicitName?.trim() || '';
-
-  if (isGithubShorthand) {
-    const cleaned = trimmed
-      .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
-      .replace(/\.git$/i, '')
-      .replace(/\/+$/, '');
-    const parts = cleaned.split('/').filter(Boolean);
-    githubRepo = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : cleaned;
-    if (!inferredName) {
-      inferredName = parts
-        .slice(0, 2)
-        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-        .join(' ');
-    }
-  } else {
-    websiteUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    if (!inferredName) {
-      try {
-        const host = new URL(websiteUrl).hostname.replace(/^www\./i, '');
-        const base = host.split('.')[0] || host;
-        inferredName = base.charAt(0).toUpperCase() + base.slice(1);
-      } catch {
-        inferredName = trimmed;
-      }
-    }
-  }
-
-  return {
-    companyName: inferredName || 'Scouted Startup',
-    websiteUrl,
-    githubRepo,
-    stage: 'Seed',
-  };
-}
 
 function triggerFileDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -142,14 +120,27 @@ function triggerFileDownload(filename: string, content: string, mimeType: string
   URL.revokeObjectURL(url);
 }
 
+const DEFAULT_CHECKLIST: LaunchChecklistProgress = {
+  configuredMandate: false,
+  scoutedOrScanned: false,
+  assignedOwner: false,
+  movedDeal: false,
+};
+
 export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
-  // Default home view is 'guide' until user activates via real work
+  // Default landing view is 'guide' ("How to Use") until user works on/uploads/runs something
   const [activeView, setActiveView] = useState<ActiveView>('guide');
-  const [mandate, setMandate] = useState<SourcingMandate>(DEFAULT_MANDATE);
-  const [candidates, setCandidates] = useState<StartupCandidateInput[]>(STARTER_CANDIDATES);
-  const [pipelineStatuses, setPipelineStatuses] = useState<Record<string, PipelineStatus>>({});
-  const [webhookConfig, setWebhookConfig] = useState<WebhookConfig>(DEFAULT_WEBHOOK_CONFIG);
-  const [webhookLogs, setWebhookLogs] = useState<WebhookDeliveryLog[]>([]);
+
+  // Multi-Fund isolated workspaces + firm-level SaaS settings
+  const [workspaces, setWorkspaces] = useState<FundWorkspace[]>(() => createInitialWorkspaces());
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('ws-copperline-ai');
+  const [teamRoster, setTeamRoster] = useState<TeamMember[]>(DEFAULT_TEAM_ROSTER);
+  const [digestSchedule, setDigestSchedule] = useState<WeeklyDigestSchedule>(
+    DEFAULT_DIGEST_SCHEDULE
+  );
+  const [firmBranding, setFirmBranding] = useState<FirmBranding>(DEFAULT_FIRM_BRANDING);
+  const [checklist, setChecklist] = useState<LaunchChecklistProgress>(DEFAULT_CHECKLIST);
+
   const [llmConfig, setLlmConfig] = useState<LlmConfig>({
     provider: 'local',
     apiKey: '',
@@ -166,7 +157,36 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const [newWsModalOpen, setNewWsModalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
+  // New Workspace Modal form state
+  const [newWsName, setNewWsName] = useState('');
+  const [newWsTemplateId, setNewWsTemplateId] = useState<string>(MANDATE_TEMPLATES[2].id);
+  const [newWsFundName, setNewWsFundName] = useState('');
+  const [newWsStage, setNewWsStage] = useState<SourcingStage>('Seed');
+  const [newWsGeo, setNewWsGeo] = useState('US & India');
+  const [newWsCheck, setNewWsCheck] = useState('$1.5M – $4.0M');
+  const [newWsThesis, setNewWsThesis] = useState('');
+
+  const wsDropdownRef = useRef<HTMLDivElement>(null);
+
+  const activeWorkspace = useMemo<FundWorkspace>(() => {
+    return (
+      workspaces.find((w) => w.id === activeWorkspaceId) ??
+      workspaces[0] ??
+      createInitialWorkspaces()[0]
+    );
+  }, [workspaces, activeWorkspaceId]);
+
+  const mandate = activeWorkspace.mandate;
+  const candidates = activeWorkspace.candidates;
+  const pipelineStatuses = activeWorkspace.pipelineStatuses;
+  const dealOwners = activeWorkspace.dealOwners;
+  const dealNotes = activeWorkspace.dealNotes;
+  const webhookConfig = activeWorkspace.webhookConfig;
+  const webhookLogs = activeWorkspace.webhookLogs;
 
   const showToast = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ text, tone });
@@ -174,6 +194,25 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 3400);
   }, []);
+
+  const updateChecklist = useCallback((patch: Partial<LaunchChecklistProgress>) => {
+    setChecklist((prev) => {
+      const next = { ...prev, ...patch };
+      saveChecklistProgress(next);
+      return next;
+    });
+  }, []);
+
+  const updateActiveWorkspace = useCallback(
+    (updater: (ws: FundWorkspace) => FundWorkspace) => {
+      setWorkspaces((prev) => {
+        const next = prev.map((ws) => (ws.id === activeWorkspace.id ? updater(ws) : ws));
+        saveWorkspaces(next);
+        return next;
+      });
+    },
+    [activeWorkspace.id]
+  );
 
   const executeDiscoveryScan = useCallback(
     async (opts?: {
@@ -222,19 +261,21 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
 
   // Hydrate persisted state & run initial silent scan (does NOT set hasWorked)
   useEffect(() => {
-    const savedMandate = loadMandate();
-    const savedCandidates = loadCandidates();
-    const savedStatuses = loadPipelineStatuses();
-    const savedWhCfg = loadWebhookConfig();
-    const savedWhLogs = loadWebhookLogs();
+    const savedWorkspaces = loadWorkspaces();
+    const savedActiveId = loadActiveWorkspaceId(savedWorkspaces);
+    const savedRoster = loadTeamRoster();
+    const savedDigest = loadDigestSchedule();
+    const savedBranding = loadFirmBranding();
+    const savedChecklist = loadChecklistProgress();
     const savedLlm = loadSessionLlmConfig();
     const hasWorked = loadHasWorked();
 
-    setMandate(savedMandate);
-    setCandidates(savedCandidates);
-    setPipelineStatuses(savedStatuses);
-    setWebhookConfig(savedWhCfg);
-    setWebhookLogs(savedWhLogs);
+    setWorkspaces(savedWorkspaces);
+    setActiveWorkspaceId(savedActiveId);
+    setTeamRoster(savedRoster);
+    setDigestSchedule(savedDigest);
+    setFirmBranding(savedBranding);
+    setChecklist(savedChecklist);
     setLlmConfig(savedLlm);
 
     if (hasWorked) {
@@ -242,6 +283,9 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
     } else {
       setActiveView('guide');
     }
+
+    const currentWs =
+      savedWorkspaces.find((w) => w.id === savedActiveId) ?? savedWorkspaces[0];
 
     // Hydrate live telemetry strip silently without activating onboarding
     void (async () => {
@@ -251,9 +295,9 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            mandate: savedMandate,
-            candidates: savedCandidates,
-            pipelineStatuses: savedStatuses,
+            mandate: currentWs.mandate,
+            candidates: currentWs.candidates,
+            pipelineStatuses: currentWs.pipelineStatuses,
             enableLiveHarvest: false,
             llmConfig: savedLlm,
           }),
@@ -269,6 +313,25 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       }
     })();
   }, []);
+
+  // Close workspace dropdown on outside click or Escape
+  useEffect(() => {
+    if (!wsDropdownOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (wsDropdownRef.current && !wsDropdownRef.current.contains(e.target as Node)) {
+        setWsDropdownOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWsDropdownOpen(false);
+    };
+    window.addEventListener('mousedown', onClickOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onClickOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [wsDropdownOpen]);
 
   // Global Cmd+K / Ctrl+K listener
   useEffect(() => {
@@ -295,29 +358,179 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
     saveHasWorked(true);
   }, []);
 
-  const handleUpdateMandate = useCallback((next: SourcingMandate) => {
-    setMandate(next);
-    saveMandate(next);
+  const handleSwitchWorkspace = useCallback(
+    async (workspaceId: string) => {
+      const target = workspaces.find((w) => w.id === workspaceId);
+      if (!target) return;
+      setActiveWorkspaceId(target.id);
+      saveActiveWorkspaceId(target.id);
+      setWsDropdownOpen(false);
+      setSelectedDossierId(null);
+      setLastScoutResult(null);
+      updateChecklist({ configuredMandate: true });
+      await executeDiscoveryScan({
+        mandateOverride: target.mandate,
+        candidatesOverride: target.candidates,
+        statusesOverride: target.pipelineStatuses,
+        silent: true,
+      });
+      showToast(`Switched workspace → ${target.name}`);
+    },
+    [workspaces, updateChecklist, executeDiscoveryScan, showToast]
+  );
+
+  const openNewWorkspaceCreator = useCallback(() => {
+    const tpl = MANDATE_TEMPLATES[2];
+    setNewWsName('');
+    setNewWsTemplateId(tpl.id);
+    setNewWsFundName(tpl.mandate.fundName);
+    setNewWsStage(tpl.mandate.stageFocus);
+    setNewWsGeo(tpl.mandate.geographyFocus);
+    setNewWsCheck(tpl.mandate.targetCheckRange);
+    setNewWsThesis(tpl.mandate.thesisStatement);
+    setWsDropdownOpen(false);
+    setNewWsModalOpen(true);
   }, []);
+
+  const handleCreateWorkspace = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const tpl = MANDATE_TEMPLATES.find((t) => t.id === newWsTemplateId) ?? MANDATE_TEMPLATES[0];
+      const wsName = newWsName.trim() || `${newWsFundName.trim() || tpl.mandate.fundName} (${newWsStage})`;
+      const fundName = newWsFundName.trim() || tpl.mandate.fundName;
+
+      const createdMandate: SourcingMandate = {
+        ...tpl.mandate,
+        fundName,
+        mandateTitle: wsName,
+        stageFocus: newWsStage,
+        geographyFocus: newWsGeo.trim() || tpl.mandate.geographyFocus,
+        targetCheckRange: newWsCheck.trim() || tpl.mandate.targetCheckRange,
+        thesisStatement: newWsThesis.trim() || tpl.mandate.thesisStatement,
+      };
+
+      const seedCandidates =
+        tpl.id === 'india-consumer-repeat'
+          ? SAFFRON_CONSUMER_CANDIDATES.map((c) => ({ ...c }))
+          : STARTER_CANDIDATES.map((c) => ({ ...c }));
+
+      const newWs: FundWorkspace = {
+        id: `ws-${Date.now().toString(36)}`,
+        name: wsName,
+        badge: `${createdMandate.geographyFocus} · ${createdMandate.stageFocus}`,
+        createdAt: new Date().toISOString(),
+        mandate: createdMandate,
+        candidates: seedCandidates,
+        pipelineStatuses: {},
+        dealOwners: {},
+        dealNotes: {},
+        webhookConfig: {
+          ...DEFAULT_WEBHOOK_CONFIG,
+          label: `${fundName} Sourcing Desk`,
+        },
+        webhookLogs: [],
+      };
+
+      const nextWorkspaces = [...workspaces, newWs];
+      setWorkspaces(nextWorkspaces);
+      saveWorkspaces(nextWorkspaces);
+      setActiveWorkspaceId(newWs.id);
+      saveActiveWorkspaceId(newWs.id);
+      setNewWsModalOpen(false);
+      setSelectedDossierId(null);
+      markWorked();
+      updateChecklist({ configuredMandate: true });
+
+      await executeDiscoveryScan({
+        mandateOverride: newWs.mandate,
+        candidatesOverride: newWs.candidates,
+        statusesOverride: {},
+        silent: true,
+      });
+      setActiveView('radar');
+      showToast(`Created isolated workspace: ${newWs.name}`);
+    },
+    [
+      newWsTemplateId,
+      newWsName,
+      newWsFundName,
+      newWsStage,
+      newWsGeo,
+      newWsCheck,
+      newWsThesis,
+      workspaces,
+      markWorked,
+      updateChecklist,
+      executeDiscoveryScan,
+      showToast,
+    ]
+  );
+
+  const handleDeleteWorkspace = useCallback(
+    async (workspaceId: string) => {
+      if (workspaces.length <= 1) {
+        showToast('At least one fund workspace must remain active.', 'err');
+        return;
+      }
+      const next = workspaces.filter((w) => w.id !== workspaceId);
+      setWorkspaces(next);
+      saveWorkspaces(next);
+      if (activeWorkspace.id === workspaceId) {
+        const fallback = next[0];
+        setActiveWorkspaceId(fallback.id);
+        saveActiveWorkspaceId(fallback.id);
+        setSelectedDossierId(null);
+        await executeDiscoveryScan({
+          mandateOverride: fallback.mandate,
+          candidatesOverride: fallback.candidates,
+          statusesOverride: fallback.pipelineStatuses,
+          silent: true,
+        });
+      }
+      showToast('Removed fund workspace');
+    },
+    [workspaces, activeWorkspace.id, executeDiscoveryScan, showToast]
+  );
+
+  const handleUpdateWorkspaceMeta = useCallback(
+    (patch: { name?: string; badge?: string }) => {
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        name: patch.name !== undefined ? patch.name : ws.name,
+        badge: patch.badge !== undefined ? patch.badge : ws.badge,
+      }));
+      updateChecklist({ configuredMandate: true });
+    },
+    [updateActiveWorkspace, updateChecklist]
+  );
+
+  const handleUpdateMandate = useCallback(
+    (next: SourcingMandate) => {
+      updateActiveWorkspace((ws) => ({ ...ws, mandate: next }));
+      updateChecklist({ configuredMandate: true });
+    },
+    [updateActiveWorkspace, updateChecklist]
+  );
 
   const handleApplyMandateAndScan = useCallback(
     async (next: SourcingMandate) => {
-      setMandate(next);
-      saveMandate(next);
+      updateActiveWorkspace((ws) => ({ ...ws, mandate: next }));
       markWorked();
+      updateChecklist({ configuredMandate: true, scoutedOrScanned: true });
       await executeDiscoveryScan({ mandateOverride: next });
       setActiveView('radar');
     },
-    [executeDiscoveryScan, markWorked]
+    [updateActiveWorkspace, markWorked, updateChecklist, executeDiscoveryScan]
   );
 
   const handleRunFullScanFromUser = useCallback(
     async (enableLiveHarvest = false) => {
       markWorked();
+      updateChecklist({ scoutedOrScanned: true });
       await executeDiscoveryScan({ enableLiveHarvest });
       setActiveView('radar');
     },
-    [executeDiscoveryScan, markWorked]
+    [executeDiscoveryScan, markWorked, updateChecklist]
   );
 
   const handleScoutTarget = useCallback(
@@ -341,8 +554,9 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         const scoutRes = data as LiveScoutResponse;
         setLastScoutResult(scoutRes);
         markWorked();
+        updateChecklist({ scoutedOrScanned: true });
 
-        // Add/replace candidate in workspace list & re-rank
+        // Add/replace candidate in active workspace list & re-rank
         const nextCandidates = [
           scoutRes.candidate,
           ...candidates.filter(
@@ -351,15 +565,13 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
               c.companyName.toLowerCase() !== scoutRes.candidate.companyName.toLowerCase()
           ),
         ];
-        setCandidates(nextCandidates);
-        saveCandidates(nextCandidates);
+        updateActiveWorkspace((ws) => ({ ...ws, candidates: nextCandidates }));
 
         const updatedRun = await executeDiscoveryScan({
           candidatesOverride: nextCandidates,
           silent: true,
         });
 
-        // Patch full live-scouted dossier telemetry onto matching dossier in runResult
         if (updatedRun) {
           const patched: DiscoveryRunResult = {
             ...updatedRun,
@@ -394,53 +606,107 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         setIsScouting(false);
       }
     },
-    [mandate, llmConfig, candidates, markWorked, executeDiscoveryScan, showToast]
+    [
+      mandate,
+      llmConfig,
+      candidates,
+      markWorked,
+      updateChecklist,
+      updateActiveWorkspace,
+      executeDiscoveryScan,
+      showToast,
+    ]
   );
 
-  const handleQuickScout = useCallback(
-    async ({ target, companyName }: { target: string; companyName?: string }) => {
-      const payload = inferTargetFromQuickInput(target, companyName);
-      await handleScoutTarget(payload, true);
+  // Universal Smart Sourcing Bar handler (auto-detects URL, GitHub repo, or Natural-Language Thesis Query)
+  const handleUniversalSmartSubmit = useCallback(
+    async (rawInput: string) => {
+      const parsed = parseUniversalInput(rawInput);
+
+      if (parsed.sourcingMode === 'github' || parsed.sourcingMode === 'url') {
+        await handleScoutTarget(
+          {
+            companyName: parsed.companyName,
+            websiteUrl: parsed.websiteUrl,
+            githubRepo: parsed.githubRepo,
+            stage: mandate.stageFocus,
+            geography: mandate.geographyFocus,
+          },
+          true
+        );
+        return;
+      }
+
+      // Natural-language thesis query: extract signal keywords, enrich mandate & run Discovery Radar
+      const extracted = parsed.extractedKeywords;
+      const mergedKeywords = Array.from(
+        new Set([...extracted, ...mandate.positiveKeywords])
+      ).slice(0, 22);
+
+      const queryMandate: SourcingMandate = {
+        ...mandate,
+        thesisStatement: `${parsed.raw} — ${mandate.thesisStatement}`.slice(0, 420),
+        positiveKeywords: mergedKeywords.length > 0 ? mergedKeywords : mandate.positiveKeywords,
+      };
+
+      updateActiveWorkspace((ws) => ({ ...ws, mandate: queryMandate }));
+      markWorked();
+      updateChecklist({ configuredMandate: true, scoutedOrScanned: true });
+      await executeDiscoveryScan({ mandateOverride: queryMandate, silent: true });
+      setActiveView('radar');
+      showToast(
+        `Thesis query applied (${extracted.length} vector${extracted.length === 1 ? '' : 's'}) — Radar re-ranked`
+      );
     },
-    [handleScoutTarget]
+    [
+      mandate,
+      handleScoutTarget,
+      updateActiveWorkspace,
+      markWorked,
+      updateChecklist,
+      executeDiscoveryScan,
+      showToast,
+    ]
   );
 
   const handleImportCsvCandidates = useCallback(
     async (rows: StartupCandidateInput[]) => {
       if (!rows.length) return;
       const merged = [...rows, ...candidates];
-      setCandidates(merged);
-      saveCandidates(merged);
+      updateActiveWorkspace((ws) => ({ ...ws, candidates: merged }));
       markWorked();
+      updateChecklist({ scoutedOrScanned: true });
       await executeDiscoveryScan({ candidatesOverride: merged });
       setActiveView('radar');
     },
-    [candidates, markWorked, executeDiscoveryScan]
+    [candidates, updateActiveWorkspace, markWorked, updateChecklist, executeDiscoveryScan]
   );
 
   const handleRemoveCandidate = useCallback(
     (id: string) => {
       const next = candidates.filter((c) => c.id !== id);
       const safeNext = next.length > 0 ? next : STARTER_CANDIDATES;
-      setCandidates(safeNext);
-      saveCandidates(safeNext);
+      updateActiveWorkspace((ws) => ({ ...ws, candidates: safeNext }));
       void executeDiscoveryScan({ candidatesOverride: safeNext, silent: true });
     },
-    [candidates, executeDiscoveryScan]
+    [candidates, updateActiveWorkspace, executeDiscoveryScan]
   );
 
   const handleResetCandidates = useCallback(() => {
-    setCandidates(STARTER_CANDIDATES);
-    saveCandidates(STARTER_CANDIDATES);
-    void executeDiscoveryScan({ candidatesOverride: STARTER_CANDIDATES });
-  }, [executeDiscoveryScan]);
+    const seed =
+      activeWorkspace.id === 'ws-saffron-consumer'
+        ? SAFFRON_CONSUMER_CANDIDATES.map((c) => ({ ...c }))
+        : STARTER_CANDIDATES.map((c) => ({ ...c }));
+    updateActiveWorkspace((ws) => ({ ...ws, candidates: seed }));
+    void executeDiscoveryScan({ candidatesOverride: seed });
+  }, [activeWorkspace.id, updateActiveWorkspace, executeDiscoveryScan]);
 
   const handleUpdatePipelineStatus = useCallback(
     (dossierId: string, status: PipelineStatus) => {
       const next = { ...pipelineStatuses, [dossierId]: status };
-      setPipelineStatuses(next);
-      savePipelineStatuses(next);
+      updateActiveWorkspace((ws) => ({ ...ws, pipelineStatuses: next }));
       markWorked();
+      updateChecklist({ movedDeal: true });
       setRunResult((prev) =>
         prev
           ? {
@@ -453,30 +719,146 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       );
       showToast(`Pipeline status updated to ${status.replaceAll('_', ' ')}`);
     },
-    [pipelineStatuses, markWorked, showToast]
+    [pipelineStatuses, updateActiveWorkspace, markWorked, updateChecklist, showToast]
+  );
+
+  const handleAssignOwner = useCallback(
+    (dossierId: string, memberId: string) => {
+      const nextOwners = { ...dealOwners };
+      if (!memberId) {
+        delete nextOwners[dossierId];
+      } else {
+        nextOwners[dossierId] = memberId;
+      }
+      updateActiveWorkspace((ws) => ({ ...ws, dealOwners: nextOwners }));
+      if (memberId) {
+        markWorked();
+        updateChecklist({ assignedOwner: true });
+        const member = teamRoster.find((m) => m.id === memberId);
+        showToast(`Assigned owner: ${member ? member.name : 'Partner'}`);
+      } else {
+        showToast('Cleared deal owner');
+      }
+    },
+    [dealOwners, updateActiveWorkspace, markWorked, updateChecklist, teamRoster, showToast]
+  );
+
+  const handleAddNote = useCallback(
+    (
+      dossierId: string,
+      payload: { authorId: string; kind: OutreachNoteKind; text: string }
+    ) => {
+      const author =
+        teamRoster.find((m) => m.id === payload.authorId) ??
+        teamRoster[0] ?? {
+          id: 'tm-default',
+          name: mandate.partnerName,
+          initials: 'VC',
+          role: 'General Partner',
+          email: '',
+        };
+      const newNote: OutreachNote = {
+        id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        authorId: author.id,
+        authorName: author.name,
+        authorInitials: author.initials,
+        timestamp: new Date().toISOString(),
+        kind: payload.kind,
+        text: payload.text,
+      };
+      const existing = dealNotes[dossierId] ?? [];
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        dealNotes: {
+          ...ws.dealNotes,
+          [dossierId]: [newNote, ...existing],
+        },
+      }));
+      markWorked();
+      showToast(`Logged ${payload.kind.replace('-', ' ')} note by ${author.initials}`);
+    },
+    [dealNotes, teamRoster, mandate.partnerName, updateActiveWorkspace, markWorked, showToast]
+  );
+
+  const handleDeleteNote = useCallback(
+    (dossierId: string, noteId: string) => {
+      const existing = dealNotes[dossierId] ?? [];
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        dealNotes: {
+          ...ws.dealNotes,
+          [dossierId]: existing.filter((n) => n.id !== noteId),
+        },
+      }));
+      showToast('Removed outreach note');
+    },
+    [dealNotes, updateActiveWorkspace, showToast]
+  );
+
+  const handleExportIcHandoff = useCallback(
+    (dossier: RankedStartupDossier) => {
+      const effectiveStatus = pipelineStatuses[dossier.id] ?? dossier.pipelineStatus;
+      const ownerId = dealOwners[dossier.id];
+      const partnerOwner = ownerId ? teamRoster.find((m) => m.id === ownerId) ?? null : null;
+      const notes = dealNotes[dossier.id] ?? [];
+
+      const packet = buildMeridianIcHandoffPacket({
+        dossier,
+        pipelineStatus: effectiveStatus,
+        mandate,
+        workspaceId: activeWorkspace.id,
+        workspaceName: activeWorkspace.name,
+        partnerOwner,
+        notes,
+        firmBranding,
+      });
+
+      const slug = dossier.candidate.companyName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+
+      triggerFileDownload(
+        `meridian-vc-ic-handoff-${slug || dossier.id}.json`,
+        JSON.stringify(packet, null, 2),
+        'application/json;charset=utf-8'
+      );
+      showToast(`Exported MeridianVC IC Handoff JSON for ${dossier.candidate.companyName}`);
+    },
+    [
+      pipelineStatuses,
+      dealOwners,
+      teamRoster,
+      dealNotes,
+      mandate,
+      activeWorkspace.id,
+      activeWorkspace.name,
+      firmBranding,
+      showToast,
+    ]
   );
 
   const handleDownloadDigest = useCallback(() => {
     if (!runResult) return;
-    const slug = mandate.fundName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const slug = activeWorkspace.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     triggerFileDownload(
       `thesisradar-partner-digest-${slug}.html`,
       runResult.weeklyDigestHtml,
       'text/html;charset=utf-8'
     );
     showToast('Downloaded printable Weekly Partner Digest (HTML)');
-  }, [runResult, mandate.fundName, showToast]);
+  }, [runResult, activeWorkspace.name, showToast]);
 
   const handleExportCsv = useCallback(() => {
     if (!runResult) return;
-    const slug = mandate.fundName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const slug = activeWorkspace.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     triggerFileDownload(
       `thesisradar-affinity-crm-${slug}.csv`,
       runResult.affinityCrmCsv,
       'text/csv;charset=utf-8'
     );
     showToast('Exported Affinity CRM CSV');
-  }, [runResult, mandate.fundName, showToast]);
+  }, [runResult, activeWorkspace.name, showToast]);
 
   const handleCopySlackAlert = useCallback(() => {
     if (!runResult) return;
@@ -486,10 +868,12 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
     }
   }, [runResult, showToast]);
 
-  const handleUpdateWebhookConfig = useCallback((cfg: WebhookConfig) => {
-    setWebhookConfig(cfg);
-    saveWebhookConfig(cfg);
-  }, []);
+  const handleUpdateWebhookConfig = useCallback(
+    (cfg: WebhookConfig) => {
+      updateActiveWorkspace((ws) => ({ ...ws, webhookConfig: cfg }));
+    },
+    [updateActiveWorkspace]
+  );
 
   const handleDispatchWebhook = useCallback(
     async (dryRun: boolean) => {
@@ -521,8 +905,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
           message: data.message || (res.ok ? 'Dispatched' : 'Webhook error'),
         };
         const nextLogs = [logEntry, ...webhookLogs].slice(0, 30);
-        setWebhookLogs(nextLogs);
-        saveWebhookLogs(nextLogs);
+        updateActiveWorkspace((ws) => ({ ...ws, webhookLogs: nextLogs }));
         showToast(logEntry.message, logEntry.ok ? 'ok' : 'err');
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Webhook request failed.', 'err');
@@ -530,7 +913,35 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         setIsDispatchingWebhook(false);
       }
     },
-    [webhookConfig, mandate, runResult, webhookLogs, showToast]
+    [webhookConfig, mandate, runResult, webhookLogs, updateActiveWorkspace, showToast]
+  );
+
+  const handleUpdateTeamRoster = useCallback(
+    (next: TeamMember[]) => {
+      setTeamRoster(next);
+      saveTeamRoster(next);
+      updateChecklist({ configuredMandate: true });
+      showToast(`Firm roster updated (${next.length} members)`);
+    },
+    [updateChecklist, showToast]
+  );
+
+  const handleUpdateDigestSchedule = useCallback(
+    (next: WeeklyDigestSchedule) => {
+      setDigestSchedule(next);
+      saveDigestSchedule(next);
+      updateChecklist({ configuredMandate: true });
+    },
+    [updateChecklist]
+  );
+
+  const handleUpdateFirmBranding = useCallback(
+    (next: FirmBranding) => {
+      setFirmBranding(next);
+      saveFirmBranding(next);
+      updateChecklist({ configuredMandate: true });
+    },
+    [updateChecklist]
   );
 
   const handleUpdateLlmConfig = useCallback((cfg: LlmConfig) => {
@@ -561,14 +972,19 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
 
   const handleExportWorkspace = useCallback(() => {
     const json = exportRadarWorkspace({
-      mandate,
-      candidates,
-      pipelineStatuses,
-      webhookConfig,
+      workspaces,
+      activeWorkspaceId: activeWorkspace.id,
+      teamRoster,
+      digestSchedule,
+      firmBranding,
     });
-    triggerFileDownload('thesisradar-workspace.json', json, 'application/json;charset=utf-8');
-    showToast('Exported ThesisRadar workspace JSON');
-  }, [mandate, candidates, pipelineStatuses, webhookConfig, showToast]);
+    triggerFileDownload(
+      'thesisradar-multifund-workspace.json',
+      json,
+      'application/json;charset=utf-8'
+    );
+    showToast('Exported Multi-Fund ThesisRadar workspace JSON');
+  }, [workspaces, activeWorkspace.id, teamRoster, digestSchedule, firmBranding, showToast]);
 
   const handleImportWorkspace = useCallback(
     (rawJson: string) => {
@@ -577,19 +993,51 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         showToast(res.message, 'err');
         return { ok: false, message: res.message };
       }
+
+      if (res.workspaces && res.workspaces.length > 0) {
+        const nextId = res.activeWorkspaceId ?? res.workspaces[0].id;
+        setWorkspaces(res.workspaces);
+        saveWorkspaces(res.workspaces);
+        setActiveWorkspaceId(nextId);
+        saveActiveWorkspaceId(nextId);
+
+        if (res.teamRoster) {
+          setTeamRoster(res.teamRoster);
+          saveTeamRoster(res.teamRoster);
+        }
+        if (res.digestSchedule) {
+          setDigestSchedule(res.digestSchedule);
+          saveDigestSchedule(res.digestSchedule);
+        }
+        if (res.firmBranding) {
+          setFirmBranding(res.firmBranding);
+          saveFirmBranding(res.firmBranding);
+        }
+
+        const activeWs =
+          res.workspaces.find((w) => w.id === nextId) ?? res.workspaces[0];
+        void executeDiscoveryScan({
+          mandateOverride: activeWs.mandate,
+          candidatesOverride: activeWs.candidates,
+          statusesOverride: activeWs.pipelineStatuses,
+        });
+        showToast(res.message);
+        return { ok: true, message: res.message };
+      }
+
+      // v1 single-workspace fallback import into active workspace
       const nextMandate = res.mandate ?? mandate;
       const nextCandidates = res.candidates ?? candidates;
       const nextStatuses = res.pipelineStatuses ?? pipelineStatuses;
       const nextWebhook = res.webhookConfig ?? webhookConfig;
 
-      setMandate(nextMandate);
-      saveMandate(nextMandate);
-      setCandidates(nextCandidates);
-      saveCandidates(nextCandidates);
-      setPipelineStatuses(nextStatuses);
-      savePipelineStatuses(nextStatuses);
-      setWebhookConfig(nextWebhook);
-      saveWebhookConfig(nextWebhook);
+      updateActiveWorkspace((ws) => ({
+        ...ws,
+        mandate: nextMandate,
+        candidates: nextCandidates,
+        pipelineStatuses: nextStatuses,
+        webhookConfig: nextWebhook,
+      }));
 
       void executeDiscoveryScan({
         mandateOverride: nextMandate,
@@ -599,33 +1047,46 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       showToast(res.message);
       return { ok: true, message: res.message };
     },
-    [mandate, candidates, pipelineStatuses, webhookConfig, executeDiscoveryScan, showToast]
+    [
+      mandate,
+      candidates,
+      pipelineStatuses,
+      webhookConfig,
+      updateActiveWorkspace,
+      executeDiscoveryScan,
+      showToast,
+    ]
   );
 
   const handleResetDefaults = useCallback(() => {
     resetAllRadarData();
-    setMandate(DEFAULT_MANDATE);
-    setCandidates(STARTER_CANDIDATES);
-    setPipelineStatuses({});
-    setWebhookConfig(DEFAULT_WEBHOOK_CONFIG);
-    setWebhookLogs([]);
+    const freshWorkspaces = createInitialWorkspaces();
+    setWorkspaces(freshWorkspaces);
+    setActiveWorkspaceId(freshWorkspaces[0].id);
+    setTeamRoster(DEFAULT_TEAM_ROSTER);
+    setDigestSchedule(DEFAULT_DIGEST_SCHEDULE);
+    setFirmBranding(DEFAULT_FIRM_BRANDING);
+    setChecklist(DEFAULT_CHECKLIST);
     setLlmConfig({ provider: 'local', apiKey: '', model: '' });
     setLastScoutResult(null);
+    setSelectedDossierId(null);
     setActiveView('guide');
     void executeDiscoveryScan({
-      mandateOverride: DEFAULT_MANDATE,
-      candidatesOverride: STARTER_CANDIDATES,
-      statusesOverride: {},
+      mandateOverride: freshWorkspaces[0].mandate,
+      candidatesOverride: freshWorkspaces[0].candidates,
+      statusesOverride: freshWorkspaces[0].pipelineStatuses,
       llmOverride: { provider: 'local', apiKey: '', model: '' },
       silent: true,
     });
-    showToast('Workspace reset to factory defaults');
+    showToast('All workspaces & firm settings reset to factory defaults');
   }, [executeDiscoveryScan, showToast]);
 
   const handleResetOnboarding = useCallback(() => {
     saveHasWorked(false);
+    setChecklist(DEFAULT_CHECKLIST);
+    saveChecklistProgress(DEFAULT_CHECKLIST);
     setActiveView('guide');
-    showToast('Onboarding reset — Home Guide is active on next load');
+    showToast('Onboarding reset — How to Use & 3-Step Checklist active');
   }, [showToast]);
 
   const tier1Count = runResult?.summary.tier1Count ?? 0;
@@ -638,7 +1099,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
         <div className="max-w-[1440px] mx-auto space-y-2">
           {/* Row 1: Floating Command Pill Dock */}
           <div className="rounded-2xl bg-[#161310]/92 backdrop-blur-xl border border-[#2F2821] shadow-[0_12px_36px_rgba(0,0,0,0.48)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-            {/* Brand Identity */}
+            {/* Brand Identity (White-Label Synced) */}
             <button
               type="button"
               onClick={() => setActiveView('guide')}
@@ -648,11 +1109,11 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
                 <Radar className="h-[18px] w-[18px] text-[#0E0C0A] stroke-[2.3]" />
               </div>
               <div className="leading-none">
-                <div className="font-display text-sm sm:text-[15px] font-bold tracking-tight text-[#F5EFE6] group-hover:text-[#E07A5F] transition">
-                  ThesisRadar
+                <div className="font-display text-sm sm:text-[15px] font-bold tracking-tight text-[#F5EFE6] group-hover:text-[#E07A5F] transition flex items-center gap-1.5">
+                  <span>ThesisRadar</span>
                 </div>
-                <div className="text-[10px] font-mono text-[#857A6D] mt-0.5 hidden sm:block">
-                  VC SOURCING TERMINAL
+                <div className="text-[10px] font-mono text-[#857A6D] mt-0.5 hidden sm:block max-w-[150px] truncate">
+                  {firmBranding.firmDisplayName.toUpperCase()}
                 </div>
               </div>
             </button>
@@ -670,7 +1131,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveView(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                       active
                         ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold shadow-[0_2px_12px_rgba(224,122,95,0.3)]'
                         : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
@@ -733,19 +1194,114 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
             </div>
           </div>
 
-          {/* Row 2: Live Sourcing Telemetry Strip */}
-          <div className="rounded-xl bg-[#13100E]/92 backdrop-blur-md border border-[#26201B] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {/* Row 2: Multi-Fund Workspace Switcher Dropdown + Live Telemetry Strip */}
+          <div className="rounded-xl bg-[#13100E]/92 backdrop-blur-md border border-[#26201B] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#F5EFE6]">
-                <span className="h-2 w-2 rounded-full bg-[#2EC4B6]" />
-                {mandate.fundName}
-              </span>
-              <span className="text-[#3A3128]">|</span>
-              <span className="text-[#B8ADA0] truncate max-w-[240px] sm:max-w-[360px]">
+              {/* Crisp Multi-Fund Workspace Switcher Dropdown */}
+              <div ref={wsDropdownRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setWsDropdownOpen((o) => !o)}
+                  aria-expanded={wsDropdownOpen}
+                  aria-haspopup="listbox"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#1D1814] hover:bg-[#26201A] border border-[#3A3128] text-xs font-semibold text-[#F5EFE6] transition"
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#2EC4B6] shrink-0" />
+                  <span className="truncate max-w-[200px] sm:max-w-[260px]">
+                    {activeWorkspace.name}
+                  </span>
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#13100E] border border-[#2A241E] font-mono text-[9.5px] text-[#D4A373]">
+                    {activeWorkspace.badge}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[#D4A373] transition-transform ${
+                      wsDropdownOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {wsDropdownOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Switch fund workspace"
+                    className="absolute left-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden z-50"
+                  >
+                    <div className="px-3.5 py-2.5 border-b border-[#26201B] flex items-center justify-between bg-[#13100E]">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D] inline-flex items-center gap-1.5">
+                        <Building2 className="h-3 w-3 text-[#E07A5F]" />
+                        Fund &amp; Thesis Workspaces ({workspaces.length})
+                      </span>
+                      <span className="text-[10px] font-mono text-[#D4A373]">
+                        {firmBranding.accentBadge}
+                      </span>
+                    </div>
+
+                    <div className="p-1.5 max-h-64 overflow-y-auto space-y-1">
+                      {workspaces.map((ws) => {
+                        const isActive = ws.id === activeWorkspace.id;
+                        return (
+                          <div
+                            key={ws.id}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition ${
+                              isActive
+                                ? 'bg-[#26201A] border border-[#E07A5F]/45'
+                                : 'border border-transparent hover:bg-[#201B16]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleSwitchWorkspace(ws.id)}
+                              className="flex-1 min-w-0 text-left flex items-start gap-2"
+                            >
+                              <span className="mt-0.5 shrink-0">
+                                {isActive ? (
+                                  <Check className="h-3.5 w-3.5 text-[#2EC4B6]" />
+                                ) : (
+                                  <span className="block h-3.5 w-3.5 rounded-full border border-[#3A3128]" />
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#F5EFE6] truncate">
+                                  {ws.name}
+                                </div>
+                                <div className="text-[10px] font-mono text-[#857A6D] truncate">
+                                  {ws.badge} · {ws.candidates.length} startups ·{' '}
+                                  {ws.mandate.targetCheckRange}
+                                </div>
+                              </div>
+                            </button>
+                            {workspaces.length > 1 && !isActive && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteWorkspace(ws.id)}
+                                title={`Delete ${ws.name}`}
+                                className="p-1 rounded-lg text-[#857A6D] hover:text-[#E63946] hover:bg-[#171411] shrink-0"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="p-2 border-t border-[#26201B] bg-[#13100E]">
+                      <button
+                        type="button"
+                        onClick={openNewWorkspaceCreator}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#E07A5F]/15 hover:bg-[#E07A5F] border border-[#E07A5F]/40 text-[#E07A5F] hover:text-[#0E0C0A] font-semibold text-xs transition"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        + New Thesis Workspace
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <span className="text-[#3A3128] hidden md:inline">|</span>
+              <span className="text-[#B8ADA0] truncate max-w-[220px] lg:max-w-[320px] hidden md:inline">
                 {mandate.mandateTitle}
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-[#211C17] border border-[#2A241E] font-mono text-[10px] text-[#D4A373]">
-                {mandate.stageFocus} · {mandate.geographyFocus}
               </span>
             </div>
 
@@ -778,7 +1334,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[11px] font-medium text-[#F5EFE6] transition"
               >
                 <SlidersHorizontal className="h-3 w-3 text-[#D4A373]" />
-                Customize Mandate
+                Settings &amp; Team
               </button>
             </div>
           </div>
@@ -789,14 +1345,20 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
       <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 py-5 pb-12">
         {activeView === 'guide' && (
           <HowToUseView
-            mandate={mandate}
+            workspace={activeWorkspace}
+            workspacesCount={workspaces.length}
+            firmBranding={firmBranding}
+            teamCount={teamRoster.length}
+            digestSchedule={digestSchedule}
+            checklist={checklist}
             llmConfig={llmConfig}
             candidateCount={candidates.length}
             tier1Count={tier1Count}
             isScanning={isScanning}
             isScouting={isScouting}
-            onQuickScout={handleQuickScout}
+            onUniversalSmartSubmit={handleUniversalSmartSubmit}
             onRunFullScan={() => handleRunFullScanFromUser(false)}
+            onOpenNewWorkspaceModal={openNewWorkspaceCreator}
             onNavigate={setActiveView}
             onOpenPalette={() => setPaletteOpen(true)}
           />
@@ -806,7 +1368,11 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
           <DiscoveryRadarView
             runResult={runResult}
             mandate={mandate}
+            workspaceName={activeWorkspace.name}
             pipelineStatuses={pipelineStatuses}
+            dealOwners={dealOwners}
+            dealNotes={dealNotes}
+            teamRoster={teamRoster}
             selectedDossierId={selectedDossierId}
             isScanning={isScanning}
             onRunScan={handleRunFullScanFromUser}
@@ -838,7 +1404,14 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
           <PipelineCrmView
             dossiers={runResult?.rankedDossiers ?? []}
             pipelineStatuses={pipelineStatuses}
+            dealOwners={dealOwners}
+            dealNotes={dealNotes}
+            teamRoster={teamRoster}
             onUpdateStatus={handleUpdatePipelineStatus}
+            onAssignOwner={handleAssignOwner}
+            onAddNote={handleAddNote}
+            onDeleteNote={handleDeleteNote}
+            onExportIcHandoff={handleExportIcHandoff}
             onSelectDossier={(d) => setSelectedDossierId(d.id)}
             onExportCsv={handleExportCsv}
           />
@@ -852,8 +1425,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
             onChangeConfig={handleUpdateWebhookConfig}
             onDispatch={handleDispatchWebhook}
             onClearLogs={() => {
-              setWebhookLogs([]);
-              saveWebhookLogs([]);
+              updateActiveWorkspace((ws) => ({ ...ws, webhookLogs: [] }));
             }}
             isDispatching={isDispatchingWebhook}
           />
@@ -865,10 +1437,24 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
 
         {activeView === 'settings' && (
           <SettingsView
+            workspaces={workspaces}
+            activeWorkspace={activeWorkspace}
             mandate={mandate}
+            teamRoster={teamRoster}
+            digestSchedule={digestSchedule}
+            firmBranding={firmBranding}
             llmConfig={llmConfig}
+            tier1Count={tier1Count}
+            hypeCount={hypeCount}
+            onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
+            onOpenNewWorkspaceModal={openNewWorkspaceCreator}
+            onDeleteWorkspace={(id) => void handleDeleteWorkspace(id)}
+            onUpdateWorkspaceMeta={handleUpdateWorkspaceMeta}
             onUpdateMandate={handleUpdateMandate}
             onApplyTemplateAndScan={handleApplyMandateAndScan}
+            onUpdateTeamRoster={handleUpdateTeamRoster}
+            onUpdateDigestSchedule={handleUpdateDigestSchedule}
+            onUpdateFirmBranding={handleUpdateFirmBranding}
             onUpdateLlmConfig={handleUpdateLlmConfig}
             onTestModel={handleTestModel}
             onExportWorkspace={handleExportWorkspace}
@@ -878,6 +1464,178 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
           />
         )}
       </main>
+
+      {/* "+ New Thesis Workspace" Modal */}
+      {newWsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => setNewWsModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create New Thesis Workspace"
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#2A241E] flex items-center justify-between bg-[#13100E]">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-[#E07A5F]/15 border border-[#E07A5F]/40 flex items-center justify-center text-[#E07A5F]">
+                  <Building2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#F5EFE6]">
+                    Create New Thesis Workspace
+                  </h3>
+                  <p className="text-[11px] text-[#857A6D]">
+                    Isolated startup universe, pipeline CRM, deal owners &amp; notes
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewWsModalOpen(false)}
+                className="p-1.5 rounded-lg bg-[#211C17] text-[#B8ADA0] hover:text-[#F5EFE6]"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleCreateWorkspace(e)} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  Starting Thesis Template
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {MANDATE_TEMPLATES.map((tpl) => {
+                    const selected = newWsTemplateId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setNewWsTemplateId(tpl.id);
+                          setNewWsFundName(tpl.mandate.fundName);
+                          setNewWsStage(tpl.mandate.stageFocus);
+                          setNewWsGeo(tpl.mandate.geographyFocus);
+                          setNewWsCheck(tpl.mandate.targetCheckRange);
+                          setNewWsThesis(tpl.mandate.thesisStatement);
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition ${
+                          selected
+                            ? 'bg-[#26201A] border-[#E07A5F] text-[#F5EFE6]'
+                            : 'bg-[#120F0D] border-[#2A241E] text-[#B8ADA0] hover:border-[#3A3128]'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold leading-tight">{tpl.label}</div>
+                        <div className="text-[9.5px] font-mono text-[#D4A373] mt-1">{tpl.badge}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    Workspace Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newWsName}
+                    onChange={(e) => setNewWsName(e.target.value)}
+                    placeholder="e.g. Foundry DevTools Fund II"
+                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    Fund Entity Name
+                  </label>
+                  <input
+                    type="text"
+                    value={newWsFundName}
+                    onChange={(e) => setNewWsFundName(e.target.value)}
+                    placeholder="e.g. Foundry Infra Capital"
+                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    Stage Focus
+                  </label>
+                  <select
+                    value={newWsStage}
+                    onChange={(e) => setNewWsStage(e.target.value as SourcingStage)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  >
+                    <option value="Pre-Seed">Pre-Seed</option>
+                    <option value="Seed">Seed</option>
+                    <option value="Series A">Series A</option>
+                    <option value="Series B">Series B</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    Geography
+                  </label>
+                  <input
+                    type="text"
+                    value={newWsGeo}
+                    onChange={(e) => setNewWsGeo(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    Target Check
+                  </label>
+                  <input
+                    type="text"
+                    value={newWsCheck}
+                    onChange={(e) => setNewWsCheck(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs font-mono text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  Core Thesis Statement
+                </label>
+                <textarea
+                  rows={2}
+                  value={newWsThesis}
+                  onChange={(e) => setNewWsThesis(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] leading-relaxed focus:outline-none focus:border-[#E07A5F]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2A241E]">
+                <button
+                  type="button"
+                  onClick={() => setNewWsModalOpen(false)}
+                  className="px-3.5 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] text-xs text-[#B8ADA0]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Launch Fund Workspace
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Slide-Over Navigation Drawer */}
       {mobileMenuOpen && (
@@ -934,7 +1692,7 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
             </div>
 
             <div className="pt-4 border-t border-[#2A241E] text-xs text-[#857A6D] space-y-1">
-              <div className="font-semibold text-[#F5EFE6]">{mandate.fundName}</div>
+              <div className="font-semibold text-[#F5EFE6]">{activeWorkspace.name}</div>
               <div>
                 {mandate.stageFocus} · {mandate.geographyFocus}
               </div>
@@ -951,16 +1709,27 @@ export function ThesisRadarApp({ evalReport }: ThesisRadarAppProps) {
             ? pipelineStatuses[selectedDossier.id] ?? selectedDossier.pipelineStatus
             : 'DISCOVERED'
         }
+        ownerId={selectedDossier ? dealOwners[selectedDossier.id] : undefined}
+        notes={selectedDossier ? dealNotes[selectedDossier.id] ?? [] : []}
+        teamRoster={teamRoster}
         runResult={runResult}
         onClose={() => setSelectedDossierId(null)}
         onUpdateStatus={handleUpdatePipelineStatus}
+        onAssignOwner={handleAssignOwner}
+        onAddNote={handleAddNote}
+        onDeleteNote={handleDeleteNote}
+        onExportIcHandoff={handleExportIcHandoff}
       />
 
       {/* Global Cmd+K Command Palette */}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspace.id}
         dossiers={runResult?.rankedDossiers ?? []}
+        onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
+        onOpenNewWorkspaceModal={openNewWorkspaceCreator}
         onNavigate={setActiveView}
         onSelectDossier={(d) => setSelectedDossierId(d.id)}
         onRunScan={() => void handleRunFullScanFromUser(false)}

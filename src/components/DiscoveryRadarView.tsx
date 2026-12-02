@@ -21,6 +21,10 @@ import {
   Clock,
   AlertTriangle,
   Globe,
+  UserCheck,
+  MessageSquarePlus,
+  FileJson,
+  Trash2,
 } from 'lucide-react';
 import { animateStaggerEntrance } from '@/lib/gsap';
 import {
@@ -32,9 +36,12 @@ import {
 import type {
   ConvictionTier,
   DiscoveryRunResult,
+  OutreachNote,
+  OutreachNoteKind,
   PipelineStatus,
   RankedStartupDossier,
   SourcingMandate,
+  TeamMember,
   TimingWindow,
   TraceSpan,
 } from '@/lib/radar/types';
@@ -198,37 +205,105 @@ function TraceWaterfall({
 /* Exported Full Dossier Slide-Over Panel                                     */
 /* -------------------------------------------------------------------------- */
 
+const NOTE_KIND_META: Record<OutreachNoteKind, { label: string; className: string }> = {
+  outreach: {
+    label: 'Outreach',
+    className: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35',
+  },
+  meeting: {
+    label: 'Meeting',
+    className: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/35',
+  },
+  diligence: {
+    label: 'Diligence',
+    className: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35',
+  },
+  'ic-prep': {
+    label: 'IC Prep',
+    className: 'bg-[#F5EFE6]/12 text-[#F5EFE6] border-[#F5EFE6]/30',
+  },
+};
+
+function formatNoteTimestamp(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 interface DossierSlideOverProps {
   dossier: RankedStartupDossier | null;
   pipelineStatus: PipelineStatus;
+  ownerId?: string;
+  notes: OutreachNote[];
+  teamRoster: TeamMember[];
   runResult: DiscoveryRunResult | null;
   onClose: () => void;
   onUpdateStatus: (dossierId: string, status: PipelineStatus) => void;
+  onAssignOwner: (dossierId: string, memberId: string) => void;
+  onAddNote: (
+    dossierId: string,
+    payload: { authorId: string; kind: OutreachNoteKind; text: string }
+  ) => void;
+  onDeleteNote: (dossierId: string, noteId: string) => void;
+  onExportIcHandoff: (dossier: RankedStartupDossier) => void;
 }
 
 export function DossierSlideOver({
   dossier,
   pipelineStatus,
+  ownerId,
+  notes,
+  teamRoster,
   runResult,
   onClose,
   onUpdateStatus,
+  onAssignOwner,
+  onAddNote,
+  onDeleteNote,
+  onExportIcHandoff,
 }: DossierSlideOverProps) {
   const [copiedNote, setCopiedNote] = useState(false);
   const [showTrace, setShowTrace] = useState(false);
+  const [noteText, setNoteText] = useState('');
+  const [noteKind, setNoteKind] = useState<OutreachNoteKind>('outreach');
+  const [noteAuthorId, setNoteAuthorId] = useState<string>('');
 
   useEffect(() => {
     if (!dossier) return;
+    setNoteAuthorId(ownerId || teamRoster[0]?.id || '');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dossier, onClose]);
+  }, [dossier, ownerId, teamRoster, onClose]);
 
   if (!dossier) return null;
 
   const tier = formatTier(dossier.convictionTier);
   const timing = formatTiming(dossier.timingWindow);
+  const isIcEligible =
+    pipelineStatus === 'PARTNER_MEETING' || pipelineStatus === 'SENT_TO_IC';
+  const assignedMember = teamRoster.find((m) => m.id === ownerId) ?? null;
+
+  function handleNoteSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dossier || !noteText.trim()) return;
+    const effectiveAuthorId = noteAuthorId || ownerId || teamRoster[0]?.id || 'tm-default';
+    onAddNote(dossier.id, {
+      authorId: effectiveAuthorId,
+      kind: noteKind,
+      text: noteText.trim(),
+    });
+    setNoteText('');
+  }
 
   function copyColdNote() {
     if (!dossier) return;
@@ -326,24 +401,67 @@ export function DossierSlideOver({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-[#857A6D]">PIPELINE:</span>
-              <select
-                value={pipelineStatus}
-                onChange={(e) =>
-                  onUpdateStatus(dossier.id, e.target.value as PipelineStatus)
-                }
-                aria-label="Pipeline status"
-                className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#E07A5F]/50 text-xs font-mono font-semibold text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
-              >
-                {PIPELINE_OPTIONS.map((st) => (
-                  <option key={st} value={st}>
-                    {st.replaceAll('_', ' ')}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <UserCheck className="h-3.5 w-3.5 text-[#D4A373]" />
+                <select
+                  value={ownerId ?? ''}
+                  onChange={(e) => onAssignOwner(dossier.id, e.target.value)}
+                  aria-label="Partner owner"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#211C17] border border-[#3A3128] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#D4A373]"
+                >
+                  <option value="">Unassigned Owner</option>
+                  {teamRoster.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.initials} · {m.name} ({m.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-mono text-[#857A6D]">STAGE:</span>
+                <select
+                  value={pipelineStatus}
+                  onChange={(e) =>
+                    onUpdateStatus(dossier.id, e.target.value as PipelineStatus)
+                  }
+                  aria-label="Pipeline status"
+                  className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#E07A5F]/50 text-xs font-mono font-semibold text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                >
+                  {PIPELINE_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {st.replaceAll('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
+
+          {/* 1-Click MeridianVC IC Handoff Banner when Partner Meeting / Sent to IC */}
+          {isIcEligible && (
+            <div className="mt-3 p-3 rounded-xl bg-gradient-to-r from-[#E07A5F]/18 via-[#D4A373]/12 to-[#2EC4B6]/12 border border-[#E07A5F]/45 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="text-xs">
+                <div className="font-semibold text-[#F5EFE6]">
+                  Investment Committee Handoff Ready ({pipelineStatus.replaceAll('_', ' ')})
+                </div>
+                <div className="text-[11px] text-[#B8ADA0]">
+                  Includes conviction scores, [S1..S5] signals, {notes.length} team note
+                  {notes.length === 1 ? '' : 's'}
+                  {assignedMember ? ` & owner ${assignedMember.name}` : ''}.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onExportIcHandoff(dossier)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs transition shadow-[0_4px_16px_rgba(224,122,95,0.3)]"
+              >
+                <FileJson className="h-3.5 w-3.5" />
+                Export IC Handoff Packet (MeridianVC JSON)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Drawer Body */}
@@ -648,6 +766,130 @@ export function DossierSlideOver({
             )}
           </div>
 
+            {/* Collaborative Partner Owner & Timestamped Outreach / Meeting Notes Log */}
+          <div className="p-4 rounded-2xl bg-[#191512] border border-[#332B23] space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquarePlus className="h-4 w-4 text-[#2EC4B6]" />
+                <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+                  Partner Ownership &amp; Outreach / Meeting Log ({notes.length})
+                </h3>
+              </div>
+              {assignedMember ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4A373]/15 border border-[#D4A373]/35 text-[11px] text-[#D4A373]">
+                  <span className="font-mono font-bold">{assignedMember.initials}</span>
+                  <span>{assignedMember.name}</span>
+                  <span className="text-[10px] opacity-80">· {assignedMember.role}</span>
+                </span>
+              ) : (
+                <span className="text-[11px] font-mono text-[#857A6D]">No partner owner yet</span>
+              )}
+            </div>
+
+            {/* Add Note Form */}
+            <form onSubmit={handleNoteSubmit} className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={noteAuthorId || ownerId || teamRoster[0]?.id || ''}
+                  onChange={(e) => setNoteAuthorId(e.target.value)}
+                  aria-label="Note author"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#120F0D] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#2EC4B6]"
+                >
+                  {teamRoster.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.initials} · {m.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {(['outreach', 'meeting', 'diligence', 'ic-prep'] as OutreachNoteKind[]).map(
+                    (k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setNoteKind(k)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-mono border transition ${
+                          noteKind === k
+                            ? NOTE_KIND_META[k].className
+                            : 'bg-[#120F0D] text-[#857A6D] border-[#241E19] hover:text-[#F5EFE6]'
+                        }`}
+                      >
+                        {NOTE_KIND_META[k].label}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="Log outreach reply, founder call takeaway, reference check, or IC question..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                />
+                <button
+                  type="submit"
+                  disabled={!noteText.trim()}
+                  className="px-3.5 py-2 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-45 text-[#0E0C0A] font-semibold text-xs transition shrink-0"
+                >
+                  Log Note
+                </button>
+              </div>
+            </form>
+
+            {/* Notes Timeline */}
+            {notes.length === 0 ? (
+              <div className="p-3 rounded-xl bg-[#13100E] border border-dashed border-[#2A241E] text-xs text-[#857A6D] text-center">
+                No outreach or meeting notes logged for {dossier.candidate.companyName} yet.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {notes.map((n) => {
+                  const meta = NOTE_KIND_META[n.kind] ?? NOTE_KIND_META.outreach;
+                  return (
+                    <div
+                      key={n.id}
+                      className="p-3 rounded-xl bg-[#13100E] border border-[#241E19] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="h-6 w-6 rounded-lg bg-[#211C17] border border-[#332B23] flex items-center justify-center font-mono text-[10px] font-bold text-[#D4A373] shrink-0">
+                            {n.authorInitials}
+                          </span>
+                          <span className="text-xs font-semibold text-[#F5EFE6] truncate">
+                            {n.authorName}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono border ${meta.className}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[10px] font-mono text-[#857A6D]">
+                            {formatNoteTimestamp(n.timestamp)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteNote(dossier.id, n.id)}
+                            title="Delete note"
+                            className="text-[#857A6D] hover:text-[#E63946] transition"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#B8ADA0] leading-relaxed pl-8">{n.text}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* OpenTelemetry Trace Waterfall inside Dossier */}
           {runResult && runResult.spans.length > 0 && (
             <div className="rounded-2xl bg-[#191512] border border-[#2A241E] overflow-hidden">
@@ -690,7 +932,11 @@ export function DossierSlideOver({
 interface DiscoveryRadarViewProps {
   runResult: DiscoveryRunResult | null;
   mandate: SourcingMandate;
+  workspaceName: string;
   pipelineStatuses: Record<string, PipelineStatus>;
+  dealOwners: Record<string, string>;
+  dealNotes: Record<string, OutreachNote[]>;
+  teamRoster: TeamMember[];
   selectedDossierId: string | null;
   isScanning: boolean;
   onRunScan: (enableLiveHarvest?: boolean) => Promise<void>;
@@ -703,7 +949,11 @@ interface DiscoveryRadarViewProps {
 export function DiscoveryRadarView({
   runResult,
   mandate,
+  workspaceName,
   pipelineStatuses,
+  dealOwners,
+  dealNotes,
+  teamRoster,
   selectedDossierId,
   isScanning,
   onRunScan,
@@ -772,7 +1022,7 @@ export function DiscoveryRadarView({
             )}
           </div>
           <p className="text-xs text-[#857A6D] mt-0.5">
-            {mandate.mandateTitle} · Check {mandate.targetCheckRange}
+            <span className="text-[#D4A373] font-medium">{workspaceName}</span> · {mandate.mandateTitle} · Check {mandate.targetCheckRange}
           </p>
         </div>
 
@@ -1022,6 +1272,9 @@ export function DiscoveryRadarView({
               const timing = formatTiming(d.timingWindow);
               const st = pipelineStatuses[d.id] ?? d.pipelineStatus;
               const isSelected = selectedDossierId === d.id;
+              const ownerMember = teamRoster.find((m) => m.id === dealOwners[d.id]) ?? null;
+              const noteCount = (dealNotes[d.id] ?? []).length;
+              const isIcReady = st === 'PARTNER_MEETING' || st === 'SENT_TO_IC';
 
               return (
                 <button
@@ -1060,6 +1313,12 @@ export function DiscoveryRadarView({
                             Skeptic Re-Rank
                           </span>
                         )}
+                        {isIcReady && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#E07A5F]/15 text-[#E07A5F] border border-[#E07A5F]/35">
+                            <FileJson className="h-2.5 w-2.5" />
+                            IC Handoff Ready
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[#B8ADA0] line-clamp-1">
                         {d.whyNowSummary}
@@ -1072,6 +1331,22 @@ export function DiscoveryRadarView({
                         <span>{d.candidate.geography}</span>
                         <span>·</span>
                         <span className="text-[#D4A373]">{st.replaceAll('_', ' ')}</span>
+                        {ownerMember && (
+                          <>
+                            <span>·</span>
+                            <span className="text-[#2EC4B6]">
+                              Owner: {ownerMember.initials} ({ownerMember.name.split(' ')[0]})
+                            </span>
+                          </>
+                        )}
+                        {noteCount > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="text-[#B8ADA0]">
+                              {noteCount} note{noteCount === 1 ? '' : 's'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

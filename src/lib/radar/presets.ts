@@ -1,7 +1,12 @@
 import type {
+  FirmBranding,
+  FundWorkspace,
+  OutreachNote,
   SourcingMandate,
   StartupCandidateInput,
+  TeamMember,
   WebhookConfig,
+  WeeklyDigestSchedule,
 } from './types';
 
 export interface MandateTemplate {
@@ -266,3 +271,269 @@ export const DEFAULT_WEBHOOK_CONFIG: WebhookConfig = {
   format: 'slack',
   label: 'Partner Sourcing Radar (#deal-sourcing)',
 };
+
+export const DEFAULT_TEAM_ROSTER: TeamMember[] = [
+  {
+    id: 'tm-arjun',
+    name: 'Arjun Mehta',
+    role: 'Managing Partner',
+    initials: 'AM',
+    email: 'arjun@copperline.vc',
+  },
+  {
+    id: 'tm-priya',
+    name: 'Priya Nair',
+    role: 'General Partner',
+    initials: 'PN',
+    email: 'priya@copperline.vc',
+  },
+  {
+    id: 'tm-rohan',
+    name: 'Rohan Kulkarni',
+    role: 'Principal',
+    initials: 'RK',
+    email: 'rohan@copperline.vc',
+  },
+  {
+    id: 'tm-maya',
+    name: 'Maya Chen',
+    role: 'Associate',
+    initials: 'MC',
+    email: 'maya@copperline.vc',
+  },
+  {
+    id: 'tm-dev',
+    name: 'Dev Kapoor',
+    role: 'Scout',
+    initials: 'DK',
+    email: 'dev@copperline.vc',
+  },
+];
+
+export const DEFAULT_DIGEST_SCHEDULE: WeeklyDigestSchedule = {
+  enabled: true,
+  dayOfWeek: 'Monday',
+  timeLocal: '08:00 AM',
+  timezone: 'IST (UTC+5:30)',
+  recipients: 'partners@copperline.vc, ic-desk@copperline.vc',
+  includeTier2: true,
+  includeHypeAudit: true,
+};
+
+export const DEFAULT_FIRM_BRANDING: FirmBranding = {
+  firmDisplayName: 'Copperline Capital',
+  tagline: 'Multi-Fund VC Sourcing OS',
+  accentBadge: 'MULTI-FUND · ACTIVE',
+  digestHeaderNote:
+    'Auto-harvested every Monday from live GitHub velocity, web signals & associate sourcing lists.',
+  reportFooter: 'Confidential — Prepared for Partner Monday Review & Investment Committee',
+};
+
+export const SAFFRON_CONSUMER_CANDIDATES: StartupCandidateInput[] = [
+  STARTER_CANDIDATES[4], // PranaSip Refill Nutrition
+  {
+    id: 'cand-kalabrew',
+    companyName: 'KalaBrew Coffee Concentrates',
+    websiteUrl: 'https://stripe.com',
+    sector: 'India Consumer Beverages',
+    stage: 'Seed',
+    geography: 'India Metro & Tier 1',
+    foundedYear: 2025,
+    founderSummary: 'Ex-Blue Tokai Head of Roastery + Ex-Swiggy Instamart Supply Lead (IIT Madras).',
+    priorCompanies: ['Blue Tokai', 'Swiggy', 'IIT Madras'],
+    pitchDescription:
+      'Cold-extracted specialty coffee refill pouches priced at ₹349/pack on Blinkit and Zepto with proprietary nitrogen-lock formulation and 58% 60-day repeat consumable orders.',
+    githubStars: 0,
+    githubStarGrowth30dPct: 0,
+    weeklyCommits: 0,
+    hiringRolesOpen: 6,
+    hiringVelocityPct: 74,
+    pricingSignal: '₹349/pack · 66% Gross Margin',
+    tractionNote: '₹2.4 Cr monthly GMV across 185 dark stores in Bengaluru, Mumbai & Delhi NCR.',
+    sourceChannel: 'hiring-spike',
+  },
+  {
+    id: 'cand-milletcraft',
+    companyName: 'MilletCraft Clean Breakfast',
+    websiteUrl: 'https://linear.app',
+    sector: 'Clean-Label Nutrition',
+    stage: 'Seed',
+    geography: 'India Metro & Tier 1',
+    foundedYear: 2025,
+    founderSummary: 'Ex-Nestle India Food Technologist + Ex-Blinkit Growth Director (IIM Bangalore).',
+    priorCompanies: ['Nestle', 'Blinkit', 'IIM Bangalore'],
+    pitchDescription:
+      'High-protein millet & clean-label everyday breakfast consumables at ₹249/refill pouch with owned extrusion formulation IP, strong quick-commerce velocity, and 51% organic repeat.',
+    githubStars: 0,
+    githubStarGrowth30dPct: 0,
+    weeklyCommits: 0,
+    hiringRolesOpen: 5,
+    hiringVelocityPct: 64,
+    pricingSignal: '₹249/pack · 61% Gross Margin',
+    tractionNote: 'Crossed ₹1.5 Cr monthly run-rate with 3.8x blended ROAS and zero deep discounting.',
+    sourceChannel: 'stealth-departure',
+  },
+  {
+    id: 'cand-vedasoil',
+    companyName: 'VedaSoil Refill Homecare',
+    websiteUrl: 'https://notion.so',
+    sector: 'Sustainable Consumables',
+    stage: 'Pre-Seed',
+    geography: 'India Metro & Tier 1',
+    foundedYear: 2026,
+    founderSummary: 'Ex-ITC R&D Formulation Chemist + Ex-Razorpay Partnerships Lead.',
+    priorCompanies: ['ITC', 'Razorpay'],
+    pitchDescription:
+      'Concentrated clean-label plant-enzyme laundry & dish refill pods engineered for hard Indian water at ₹199/pack across Zepto and Blinkit with 49% monthly repeat.',
+    githubStars: 0,
+    githubStarGrowth30dPct: 0,
+    weeklyCommits: 0,
+    hiringRolesOpen: 3,
+    hiringVelocityPct: 48,
+    pricingSignal: '₹199/pack · 64% Gross Margin',
+    tractionNote: '₹68L monthly GMV in 4 months; 42% customers subscribe to quarterly refills.',
+    sourceChannel: 'live-web',
+  },
+  {
+    id: 'cand-dripdrop-trap',
+    companyName: 'LuxeDrop Gadgets India',
+    websiteUrl: 'https://example.com',
+    sector: 'Consumer Hardware',
+    stage: 'Seed',
+    geography: 'India',
+    foundedYear: 2026,
+    founderSummary: 'Performance marketing agency founder running Instagram ad funnels.',
+    priorCompanies: ['D2C Ad Agency'],
+    pitchDescription:
+      'White-label dropshipping high-ticket hardware massagers and discount aggregator bundles driven by paid-ads-only influencer bursts.',
+    githubStars: 0,
+    githubStarGrowth30dPct: 0,
+    weeklyCommits: 0,
+    hiringRolesOpen: 1,
+    hiringVelocityPct: 8,
+    pricingSignal: '₹4,999 one-time hardware',
+    tractionNote: '40k waitlist signups from viral reels, <2% repeat rate, heavy paid-ads burn.',
+    sourceChannel: 'live-web',
+  },
+];
+
+const INITIAL_COPPERLINE_NOTES: Record<string, OutreachNote[]> = {
+  'cand-ledgerloop': [
+    {
+      id: 'note-cl-1',
+      authorId: 'tm-arjun',
+      authorName: 'Arjun Mehta',
+      authorInitials: 'AM',
+      timestamp: '2026-11-30T09:15:00.000Z',
+      kind: 'meeting',
+      text: 'Partner intro call complete — 3 Series-B AI teams confirmed live VPC rollout; founder showed deterministic replay latency benchmarks (<18ms overhead).',
+    },
+    {
+      id: 'note-cl-2',
+      authorId: 'tm-rohan',
+      authorName: 'Rohan Kulkarni',
+      authorInitials: 'RK',
+      timestamp: '2026-12-01T14:40:00.000Z',
+      kind: 'ic-prep',
+      text: 'Reference checks with 2 Cloudflare alumni came back glowing. Ready to export MeridianVC IC handoff packet for Thursday committee.',
+    },
+  ],
+  'cand-vaanivoice': [
+    {
+      id: 'note-cl-3',
+      authorId: 'tm-priya',
+      authorName: 'Priya Nair',
+      authorInitials: 'PN',
+      timestamp: '2026-12-01T11:20:00.000Z',
+      kind: 'outreach',
+      text: 'Warm intro routed via Razorpay ML alumni bridge. Scheduled Partner Deep-Dive for Tuesday 4:00 PM IST to review Indian insurance claims pilot retention.',
+    },
+  ],
+  'cand-claimforge': [
+    {
+      id: 'note-cl-4',
+      authorId: 'tm-maya',
+      authorName: 'Maya Chen',
+      authorInitials: 'MC',
+      timestamp: '2026-12-02T05:30:00.000Z',
+      kind: 'diligence',
+      text: 'Verified 4 new EHR integration engineering roles posted quietly on Ashby. Requesting warm intro through IISc research network.',
+    },
+  ],
+};
+
+const INITIAL_SAFFRON_NOTES: Record<string, OutreachNote[]> = {
+  'cand-kincraft-qcom': [
+    {
+      id: 'note-sf-1',
+      authorId: 'tm-priya',
+      authorName: 'Priya Nair',
+      authorInitials: 'PN',
+      timestamp: '2026-12-01T08:45:00.000Z',
+      kind: 'meeting',
+      text: 'Dark-store velocity audit confirmed 54% 90-day cohort repeat on Blinkit Bengaluru. Founders coming in for Partner Meeting Friday.',
+    },
+  ],
+  'cand-milletcraft': [
+    {
+      id: 'note-sf-2',
+      authorId: 'tm-arjun',
+      authorName: 'Arjun Mehta',
+      authorInitials: 'AM',
+      timestamp: '2026-12-01T16:10:00.000Z',
+      kind: 'ic-prep',
+      text: 'Unit economics verified at 61% gross margin with owned extrusion line. Advancing to IC memo packet.',
+    },
+  ],
+};
+
+export function createInitialWorkspaces(): FundWorkspace[] {
+  return [
+    {
+      id: 'ws-copperline-ai',
+      name: 'Copperline Vertical AI (Seed)',
+      badge: 'US & India · Seed',
+      createdAt: '2026-11-15T08:00:00.000Z',
+      mandate: { ...MANDATE_TEMPLATES[0].mandate },
+      candidates: STARTER_CANDIDATES.map((c) => ({ ...c })),
+      pipelineStatuses: {
+        'cand-ledgerloop': 'SENT_TO_IC',
+        'cand-vaanivoice': 'PARTNER_MEETING',
+        'cand-claimforge': 'INTRO_REQUESTED',
+      },
+      dealOwners: {
+        'cand-ledgerloop': 'tm-arjun',
+        'cand-vaanivoice': 'tm-priya',
+        'cand-claimforge': 'tm-maya',
+      },
+      dealNotes: INITIAL_COPPERLINE_NOTES,
+      webhookConfig: { ...DEFAULT_WEBHOOK_CONFIG },
+      webhookLogs: [],
+    },
+    {
+      id: 'ws-saffron-consumer',
+      name: 'Saffron India Consumer (₹300 Cr)',
+      badge: 'India · ₹300 Cr Fund',
+      createdAt: '2026-11-20T08:00:00.000Z',
+      mandate: { ...MANDATE_TEMPLATES[1].mandate },
+      candidates: SAFFRON_CONSUMER_CANDIDATES.map((c) => ({ ...c })),
+      pipelineStatuses: {
+        'cand-milletcraft': 'SENT_TO_IC',
+        'cand-kincraft-qcom': 'PARTNER_MEETING',
+        'cand-kalabrew': 'INTRO_REQUESTED',
+      },
+      dealOwners: {
+        'cand-milletcraft': 'tm-arjun',
+        'cand-kincraft-qcom': 'tm-priya',
+        'cand-kalabrew': 'tm-rohan',
+      },
+      dealNotes: INITIAL_SAFFRON_NOTES,
+      webhookConfig: {
+        url: 'https://hooks.slack.com/services/T00000000/B00000000/SAFFRON',
+        format: 'slack',
+        label: 'Saffron Consumer Deal Desk (#india-consumer)',
+      },
+      webhookLogs: [],
+    },
+  ];
+}

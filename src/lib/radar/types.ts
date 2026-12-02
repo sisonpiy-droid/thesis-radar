@@ -215,3 +215,125 @@ export interface WebhookDeliveryLog {
   httpStatus: number;
   message: string;
 }
+
+export type TeamRole =
+  | 'Managing Partner'
+  | 'General Partner'
+  | 'Principal'
+  | 'Associate'
+  | 'Scout';
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: TeamRole;
+  initials: string;
+  email: string;
+}
+
+export type OutreachNoteKind = 'outreach' | 'meeting' | 'diligence' | 'ic-prep';
+
+export interface OutreachNote {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorInitials: string;
+  timestamp: string;
+  text: string;
+  kind: OutreachNoteKind;
+}
+
+export interface WeeklyDigestSchedule {
+  enabled: boolean;
+  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
+  timeLocal: string;
+  timezone: string;
+  recipients: string;
+  includeTier2: boolean;
+  includeHypeAudit: boolean;
+}
+
+export interface FirmBranding {
+  firmDisplayName: string;
+  tagline: string;
+  accentBadge: string;
+  digestHeaderNote: string;
+  reportFooter: string;
+}
+
+export interface FundWorkspace {
+  id: string;
+  name: string;
+  badge: string;
+  createdAt: string;
+  mandate: SourcingMandate;
+  candidates: StartupCandidateInput[];
+  pipelineStatuses: Record<string, PipelineStatus>;
+  dealOwners: Record<string, string>;
+  dealNotes: Record<string, OutreachNote[]>;
+  webhookConfig: WebhookConfig;
+  webhookLogs: WebhookDeliveryLog[];
+}
+
+export interface LaunchChecklistProgress {
+  configuredMandate: boolean;
+  scoutedOrScanned: boolean;
+  assignedOwner: boolean;
+  movedDeal: boolean;
+}
+
+export interface MeridianIcHandoffPacket {
+  schema: 'meridian-vc-ic-handoff-v1';
+  source: 'ThesisRadar';
+  exportedAt: string;
+  firm: {
+    firmDisplayName: string;
+    reportFooter: string;
+  };
+  workspace: {
+    id: string;
+    name: string;
+    fundName: string;
+    mandateTitle: string;
+    stageFocus: SourcingStage;
+    geographyFocus: string;
+    targetCheckRange: string;
+  };
+  deal: {
+    id: string;
+    companyName: string;
+    websiteUrl?: string;
+    githubRepo?: string;
+    sector: string;
+    stage: SourcingStage;
+    geography: string;
+    foundedYear: number;
+    pipelineStatus: PipelineStatus;
+    convictionTier: ConvictionTier;
+    timingWindow: TimingWindow;
+    partnerOwner: TeamMember | null;
+  };
+  scoring: {
+    compositeConvictionScore: number;
+    thesisFitScore: number;
+    momentumVelocityScore: number;
+    dimensions: SignalDimensionScores;
+    sparkline6m: number[];
+    reRankedBySkeptic: boolean;
+    hypeTrapFlags: string[];
+    antiThesisHits: string[];
+  };
+  diligenceBrief: {
+    whyNowSummary: string;
+    founderSummary: string;
+    priorCompanies: string[];
+    pitchDescription: string;
+    tractionNote?: string;
+    pricingSignal?: string;
+    icDiligenceHooks: string[];
+    citedSignals: SourcingSignalCitation[];
+    liveHarvest?: LiveHarvestResult;
+  };
+  warmIntroStrategy: WarmIntroPlan;
+  collaborativeNotes: OutreachNote[];
+}

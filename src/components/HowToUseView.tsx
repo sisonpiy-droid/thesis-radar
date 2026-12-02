@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Radar,
   Globe,
   Sparkles,
@@ -17,159 +18,414 @@ import {
   FileSpreadsheet,
   KeyRound,
   CheckCircle2,
-  Compass,
+  Circle,
+  Github,
+  Search,
+  CalendarClock,
+  Users,
+  Briefcase,
+  Plus,
+  Building2,
 } from 'lucide-react';
 import { animateStaggerEntrance } from '@/lib/gsap';
-import type { LlmConfig, SourcingMandate } from '@/lib/radar/types';
+import { parseUniversalInput } from '@/lib/radar/smartInput';
+import type {
+  FirmBranding,
+  FundWorkspace,
+  LaunchChecklistProgress,
+  LlmConfig,
+  WeeklyDigestSchedule,
+} from '@/lib/radar/types';
 import type { ActiveView } from './CommandPalette';
 
 interface HowToUseViewProps {
-  mandate: SourcingMandate;
+  workspace: FundWorkspace;
+  workspacesCount: number;
+  firmBranding: FirmBranding;
+  teamCount: number;
+  digestSchedule: WeeklyDigestSchedule;
+  checklist: LaunchChecklistProgress;
   llmConfig: LlmConfig;
   candidateCount: number;
   tier1Count: number;
   isScanning: boolean;
   isScouting: boolean;
-  onQuickScout: (params: {
-    target: string;
-    companyName?: string;
-  }) => Promise<void>;
+  onUniversalSmartSubmit: (input: string) => Promise<void>;
   onRunFullScan: () => Promise<void>;
+  onOpenNewWorkspaceModal: () => void;
   onNavigate: (view: ActiveView) => void;
   onOpenPalette: () => void;
 }
 
-const QUICK_EXAMPLES = [
-  { label: 'vercel/ai (GitHub)', target: 'vercel/ai', companyName: 'Vercel AI SDK' },
-  { label: 'linear.app (Live Web)', target: 'linear.app', companyName: 'Linear' },
-  { label: 'supabase/supabase (GitHub)', target: 'supabase/supabase', companyName: 'Supabase' },
+const SMART_EXAMPLES: Array<{ label: string; value: string; kind: 'github' | 'url' | 'thesis' }> = [
+  { label: 'vercel/ai', value: 'vercel/ai', kind: 'github' },
+  { label: 'linear.app', value: 'linear.app', kind: 'url' },
+  {
+    label: 'Voice AI for regulated healthcare claims',
+    value: 'deterministic enterprise voice agent for regulated healthcare claims and ehr workflows',
+    kind: 'thesis',
+  },
+  {
+    label: 'India quick-commerce repeat consumables',
+    value: 'clean-label repeat nutrition consumables on blinkit and zepto in india',
+    kind: 'thesis',
+  },
 ];
 
 export function HowToUseView({
-  mandate,
+  workspace,
+  workspacesCount,
+  firmBranding,
+  teamCount,
+  digestSchedule,
+  checklist,
   llmConfig,
   candidateCount,
   tier1Count,
   isScanning,
   isScouting,
-  onQuickScout,
+  onUniversalSmartSubmit,
   onRunFullScan,
+  onOpenNewWorkspaceModal,
   onNavigate,
   onOpenPalette,
 }: HowToUseViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [targetInput, setTargetInput] = useState('');
-  const [companyInput, setCompanyInput] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [smartQuery, setSmartQuery] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const mandate = workspace.mandate;
 
   useEffect(() => animateStaggerEntrance(containerRef.current), []);
 
-  async function handleQuickSubmit(e: React.FormEvent) {
+  const parsedInput = useMemo(() => parseUniversalInput(smartQuery), [smartQuery]);
+
+  const step1Done = checklist.configuredMandate;
+  const step2Done = checklist.scoutedOrScanned;
+  const step3Done = checklist.assignedOwner && checklist.movedDeal;
+  const completedSteps = [step1Done, step2Done, step3Done].filter(Boolean).length;
+
+  async function handleSmartBarSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = targetInput.trim();
+    const cleaned = smartQuery.trim();
     if (!cleaned) {
-      setErrorMsg('Enter a website URL (e.g. linear.app) or GitHub repo (e.g. vercel/ai).');
+      setErrorMsg(
+        'Enter a startup URL (linear.app), GitHub repo (vercel/ai), or a natural-language thesis query.'
+      );
       return;
     }
     setErrorMsg(null);
-    await onQuickScout({
-      target: cleaned,
-      companyName: companyInput.trim() || undefined,
-    });
+    await onUniversalSmartSubmit(cleaned);
   }
 
-  const workflowSteps: Array<{
-    step: string;
-    title: string;
+  const mondayPlaybook: Array<{
+    time: string;
+    phase: string;
+    ownerRole: string;
     desc: string;
     cta: string;
     view: ActiveView;
     accent: string;
   }> = [
     {
-      step: '01',
-      title: 'Lock Your Fund Mandate & Anti-Thesis',
-      desc: 'Select a starter VC mandate or tune your own stage, geography, positive signal keywords, and hard anti-thesis exclusions.',
-      cta: 'Customize Mandate',
-      view: 'settings',
-      accent: '#D4A373',
-    },
-    {
-      step: '02',
-      title: 'Harvest Live GitHub, Web & CSV Signals',
-      desc: 'Scout any live startup domain or open-source repo on demand, or batch-import your associate sourcing CSV in seconds.',
+      time: '07:30 AM',
+      phase: '1. Automated Watchlist Harvest',
+      ownerRole: 'Automated + Associate',
+      desc: 'Harvest fresh GitHub star velocity, website pricing/hiring diffs, and associate CSV deal sheets inside each isolated Fund Workspace.',
       cta: 'Open Live Scout & CSV',
       view: 'scout',
       accent: '#2EC4B6',
     },
     {
-      step: '03',
-      title: 'Run 7-Node Fit Scoring & Skeptic Hype-Filter',
-      desc: 'Score every startup across Founder Pedigree, Product Velocity, Market Pull, and Thesis Fit while automatically demoting hype traps.',
+      time: '08:00 AM',
+      phase: '2. Adversarial Hype Filtering',
+      ownerRole: 'Skeptic Engine',
+      desc: 'Node 4 automatically catches generic chatbot wrappers, waitlist-only vanity spikes, and explicit anti-thesis matches before partners review.',
       cta: 'Open Discovery Radar',
       view: 'radar',
-      accent: '#E07A5F',
+      accent: '#E63946',
     },
     {
-      step: '04',
-      title: 'Inspect Cited Dossiers & Warm-Intro Notes',
-      desc: 'Click any bubble on the Thesis × Velocity Matrix to audit [S1..S5] evidence citations, 6m sparklines, and zero-buzzword partner cold notes.',
-      cta: 'Inspect Ranked Dossiers',
-      view: 'radar',
-      accent: '#E07A5F',
-    },
-    {
-      step: '05',
-      title: 'Advance in Pipeline CRM & Push to Slack/Affinity',
-      desc: 'Move Tier-1 gems from Discovered to Partner Meeting & IC, export Affinity CSV, print the Monday Digest, or fire SSRF-safe webhooks.',
+      time: '08:30 AM',
+      phase: '3. Warm-Intro Assignment',
+      ownerRole: 'Principal & Partners',
+      desc: 'Claim Tier-1 Pre-Consensus Gems by assigning a Partner Owner, copying zero-buzzword [S1..S5] partner notes, and logging outreach calls.',
       cta: 'Open Pipeline CRM',
       view: 'pipeline',
-      accent: '#2EC4B6',
+      accent: '#D4A373',
+    },
+    {
+      time: '09:30 AM',
+      phase: '4. Investment Committee Handoff',
+      ownerRole: 'Managing Partner',
+      desc: 'Any deal in Partner Meeting or Sent to IC exports a 1-click MeridianVC IC Handoff Packet (JSON) with scores, citations & partner notes.',
+      cta: 'Review IC-Ready Deals',
+      view: 'pipeline',
+      accent: '#E07A5F',
     },
   ];
 
   const capabilities = [
     {
+      icon: Building2,
+      title: 'Isolated Multi-Fund Workspaces',
+      desc: 'Operate separate theses (e.g. Seed AI vs. ₹300 Cr India Consumer) with isolated deal pools, Kanban pipelines, partner notes & Slack alerts.',
+      color: '#E07A5F',
+    },
+    {
       icon: Globe,
-      title: 'Live GitHub + Web Harvester',
-      desc: 'Real-time GitHub REST telemetry (stars, forks, language, commit recency) + SSRF-safe public HTML signal extraction.',
+      title: 'Live GitHub + Web Signal Harvester',
+      desc: 'Real-time GitHub REST telemetry (stars, forks, language, recency) paired with SSRF-safe public HTML pricing & hiring extraction.',
       color: '#2EC4B6',
     },
     {
       icon: ShieldAlert,
       title: 'Adversarial Skeptic Hype-Filter',
-      desc: 'Detects thin chatbot wrappers, waitlist-only vanity spikes, and explicit anti-thesis matches—automatically re-ranking noise out of Tier 1.',
+      desc: 'Detects thin wrappers, vanity waitlists, and anti-thesis hits—automatically demoting noise out of Tier-1 partner review.',
       color: '#E63946',
     },
     {
-      icon: Radar,
-      title: '4-Quadrant Conviction Matrix',
-      desc: 'Plots Momentum Velocity against Thesis Fit using your mandate thresholds to spotlight Pre-Consensus Gems and Breakout Meet-Nows.',
-      color: '#E07A5F',
-    },
-    {
       icon: GitBranch,
-      title: 'Warm-Intro Pathing & Cold Notes',
-      desc: 'Maps operator alumni bridges and writes crisp, zero-buzzword partner notes grounded directly in [S1..S5] citations.',
+      title: 'Zero-Buzzword Warm-Intro Pathing',
+      desc: 'Maps operator alumni bridges and writes crisp partner cold notes strictly grounded in [S1..S5] verified evidence citations.',
       color: '#D4A373',
     },
     {
-      icon: FileSpreadsheet,
-      title: 'Partner Digest & Affinity CRM',
-      desc: '1-click printable Weekly Partner Meeting HTML briefing, Affinity CRM CSV export, Kanban deal flow, and Slack deal alerts.',
+      icon: Briefcase,
+      title: 'Collaborative CRM + MeridianVC JSON',
+      desc: 'Assign Partner Owners, maintain timestamped call logs, and export structured IC Handoff Packets directly into MeridianVC.',
       color: '#E07A5F',
     },
     {
       icon: KeyRound,
-      title: 'Local Engine + Session BYOK',
-      desc: 'Runs deterministically at $0 out of the box, or unlocks Gemini, OpenAI, or Anthropic enrichment with session-only API keys.',
+      title: 'Deterministic Engine + Session BYOK',
+      desc: 'Runs at $0 deterministically out of the box, or enriches summaries with session-only Gemini, OpenAI, or Claude API keys.',
       color: '#2EC4B6',
     },
   ];
 
+  const modeBadge = useMemo(() => {
+    if (!smartQuery.trim()) {
+      return {
+        icon: Sparkles,
+        text: 'AUTO-DETECT: URL · GITHUB · THESIS',
+        className: 'bg-[#211C17] text-[#B8ADA0] border-[#332B23]',
+        buttonLabel: 'Launch Smart Sourcing',
+      };
+    }
+    if (parsedInput.sourcingMode === 'github') {
+      return {
+        icon: Github,
+        text: `GITHUB REPO · ${parsedInput.githubRepo}`,
+        className: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/40',
+        buttonLabel: `Harvest ${parsedInput.githubRepo} & Rank`,
+      };
+    }
+    if (parsedInput.sourcingMode === 'url') {
+      return {
+        icon: Globe,
+        text: `LIVE URL · ${parsedInput.websiteUrl?.replace(/^https?:\/\//i, '')}`,
+        className: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/40',
+        buttonLabel: `Scout ${parsedInput.companyName} & Rank`,
+      };
+    }
+    return {
+      icon: Search,
+      text: `THESIS QUERY · ${Math.max(1, parsedInput.extractedKeywords.length)} VECTORS`,
+      className: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/40',
+      buttonLabel: 'Run Thesis Query on Radar',
+    };
+  }, [smartQuery, parsedInput]);
+
+  const ModeIcon = modeBadge.icon;
+  const isBusy = isScouting || isScanning;
+
   return (
     <div ref={containerRef} className="space-y-6">
-      {/* Executive Espresso-Copper Hero + Inline Live Quick-Launcher */}
+      {/* 1. Interactive 3-Step Firm Launch Checklist (Top Onboarding Bar) */}
+      <div
+        data-gsap-card
+        className="espresso-card rounded-2xl p-4 sm:p-5 border-[#3A3128]/90 relative overflow-hidden"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] font-mono text-[10px] uppercase tracking-wider font-semibold">
+              <BookOpen className="h-3 w-3" />
+              3-Step Firm Launch Checklist
+            </span>
+            <span className="text-xs text-[#B8ADA0]">
+              Active Firm: <strong className="text-[#F5EFE6]">{firmBranding.firmDisplayName}</strong> ·{' '}
+              <span className="text-[#D4A373] font-mono text-[11px]">{workspacesCount} Fund Workspaces</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <div className="w-24 h-2 rounded-full bg-[#241E19] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#E07A5F] to-[#2EC4B6] transition-all duration-500"
+                  style={{ width: `${Math.round((completedSteps / 3) * 100)}%` }}
+                />
+              </div>
+              <span className="font-mono text-xs font-semibold tabular-nums text-[#F5EFE6]">
+                {completedSteps}/3
+              </span>
+            </div>
+            {completedSteps === 3 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#2EC4B6]/15 border border-[#2EC4B6]/40 font-mono text-[10px] text-[#2EC4B6] font-semibold">
+                FIRM LIVE
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Step 1 */}
+          <div
+            className={`p-3.5 rounded-xl border transition flex flex-col justify-between gap-2.5 ${
+              step1Done
+                ? 'bg-[#2EC4B6]/8 border-[#2EC4B6]/40'
+                : 'bg-[#13100E] border-[#2A241E] hover:border-[#3D342B]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {step1Done ? (
+                <CheckCircle2 className="h-4 w-4 text-[#2EC4B6] shrink-0 mt-0.5" />
+              ) : (
+                <Circle className="h-4 w-4 text-[#857A6D] shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F5EFE6]">
+                  1. Set Up Your Firm &amp; First Thesis Mandate
+                </div>
+                <p className="text-[11px] text-[#857A6D] mt-0.5 leading-relaxed">
+                  Tune check size, keywords, anti-thesis guards, or spin up a dedicated fund workspace.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pl-6">
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#E07A5F] hover:text-[#F5EFE6] transition"
+              >
+                Firm &amp; Mandate Settings
+                <ArrowRight className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenNewWorkspaceModal}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[10px] font-mono text-[#D4A373]"
+              >
+                <Plus className="h-2.5 w-2.5" />
+                New Fund
+              </button>
+            </div>
+          </div>
+
+          {/* Step 2 */}
+          <div
+            className={`p-3.5 rounded-xl border transition flex flex-col justify-between gap-2.5 ${
+              step2Done
+                ? 'bg-[#2EC4B6]/8 border-[#2EC4B6]/40'
+                : 'bg-[#13100E] border-[#2A241E] hover:border-[#3D342B]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {step2Done ? (
+                <CheckCircle2 className="h-4 w-4 text-[#2EC4B6] shrink-0 mt-0.5" />
+              ) : (
+                <Circle className="h-4 w-4 text-[#857A6D] shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F5EFE6]">
+                  2. Scout a Live GitHub Repo / Startup URL or Run Radar
+                </div>
+                <p className="text-[11px] text-[#857A6D] mt-0.5 leading-relaxed">
+                  Use the Universal Smart Sourcing Bar below or run a full 7-node universe scan.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pl-6">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.focus()}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2EC4B6] hover:text-[#F5EFE6] transition"
+              >
+                Try Smart Bar
+                <ArrowRight className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void onRunFullScan()}
+                disabled={isScanning}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E07A5F]/15 hover:bg-[#E07A5F] text-[#E07A5F] hover:text-[#0E0C0A] text-[10px] font-mono font-semibold transition"
+              >
+                <Play className="h-2.5 w-2.5 fill-current" />
+                Run Radar
+              </button>
+            </div>
+          </div>
+
+          {/* Step 3 */}
+          <div
+            className={`p-3.5 rounded-xl border transition flex flex-col justify-between gap-2.5 ${
+              step3Done
+                ? 'bg-[#2EC4B6]/8 border-[#2EC4B6]/40'
+                : 'bg-[#13100E] border-[#2A241E] hover:border-[#3D342B]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              {step3Done ? (
+                <CheckCircle2 className="h-4 w-4 text-[#2EC4B6] shrink-0 mt-0.5" />
+              ) : (
+                <Circle className="h-4 w-4 text-[#857A6D] shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F5EFE6]">
+                  3. Assign a Partner Owner &amp; Move a Deal in CRM
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                      checklist.assignedOwner
+                        ? 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35'
+                        : 'bg-[#1B1713] text-[#857A6D] border-[#2A241E]'
+                    }`}
+                  >
+                    {checklist.assignedOwner ? '✓' : '○'} Owner Assigned
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                      checklist.movedDeal
+                        ? 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35'
+                        : 'bg-[#1B1713] text-[#857A6D] border-[#2A241E]'
+                    }`}
+                  >
+                    {checklist.movedDeal ? '✓' : '○'} Stage Moved
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pl-6">
+              <button
+                type="button"
+                onClick={() => onNavigate('pipeline')}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#E07A5F] hover:text-[#F5EFE6] transition"
+              >
+                Open Pipeline CRM
+                <ArrowRight className="h-3 w-3" />
+              </button>
+              <span className="text-[10px] font-mono text-[#857A6D]">
+                {teamCount} team members
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Executive Espresso-Copper Hero + Universal Smart Sourcing Bar */}
       <div
         data-gsap-card
         className="espresso-card rounded-2xl p-5 sm:p-7 relative overflow-hidden"
@@ -177,210 +433,223 @@ export function HowToUseView({
         <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#E07A5F]/10 blur-3xl pointer-events-none" />
         <div className="absolute -left-20 -bottom-24 h-56 w-56 rounded-full bg-[#2EC4B6]/8 blur-3xl pointer-events-none" />
 
-        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Narrative */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[11px] font-mono uppercase tracking-wider">
-              <Compass className="h-3.5 w-3.5" />
-              Autonomous VC Sourcing Terminal
+        <div className="relative space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7 space-y-3.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[11px] font-mono uppercase tracking-wider">
+                <Radar className="h-3.5 w-3.5" />
+                {firmBranding.tagline} · {workspace.name}
+              </div>
+
+              <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#F5EFE6] leading-[1.14] tracking-tight">
+                One Sourcing Operating System for{' '}
+                <span className="text-[#E07A5F]">Every Fund Mandate &amp; Partner Desk.</span>
+              </h1>
+
+              <p className="text-sm sm:text-[15px] text-[#B8ADA0] leading-relaxed max-w-2xl">
+                ThesisRadar harvests live GitHub velocity, website pricing/hiring diffs, and
+                founder pedigree across isolated fund workspaces—running an adversarial{' '}
+                <strong className="text-[#F5EFE6] font-medium">Skeptic Hype-Filter</strong> so
+                your partnership spends Monday mornings on pre-consensus gems, not wrappers.
+              </p>
             </div>
 
-            <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#F5EFE6] leading-[1.15] tracking-tight">
-              Turn Your Sector Thesis &amp; Live Signals Into{' '}
-              <span className="text-[#E07A5F]">Tier-1 Partner Meetings.</span>
-            </h1>
-
-            <p className="text-sm sm:text-[15px] text-[#B8ADA0] leading-relaxed">
-              ThesisRadar continuously harvests live GitHub velocity, website signals, founder
-              pedigree, and hiring momentum—then runs an adversarial{' '}
-              <strong className="text-[#F5EFE6] font-medium">Skeptic Hype-Filter</strong> to strip
-              out wrappers and anti-thesis noise before Monday partner review.
-            </p>
-
-            {/* Active Mandate Snapshot + Primary Full Scan CTA */}
-            <div className="p-3.5 rounded-xl bg-[#13100E] border border-[#2A241E] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs">
-                  <span className="text-[#857A6D] font-mono uppercase text-[10px]">
-                    ACTIVE MANDATE ·{' '}
-                  </span>
-                  <span className="text-[#F5EFE6] font-semibold">{mandate.fundName}</span>
-                </div>
+            {/* Active Workspace Quick Snapshot Card */}
+            <div className="lg:col-span-5 p-4 rounded-2xl bg-[#120F0D] border border-[#2F2821] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                  Active Fund Workspace
+                </span>
                 <span className="px-2 py-0.5 rounded-md bg-[#D4A373]/15 text-[#D4A373] font-mono text-[10px]">
-                  {mandate.stageFocus} · {mandate.geographyFocus}
+                  {workspace.badge}
                 </span>
               </div>
-              <div className="text-xs text-[#B8ADA0] line-clamp-2">{mandate.mandateTitle}</div>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <div>
+                <div className="font-display text-base font-bold text-[#F5EFE6]">
+                  {workspace.name}
+                </div>
+                <div className="text-xs text-[#B8ADA0] mt-0.5 line-clamp-2">
+                  {mandate.mandateTitle} · Check {mandate.targetCheckRange}
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-center">
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#F5EFE6] tabular-nums">{candidateCount}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">Pool</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#E07A5F] tabular-nums">{tier1Count}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">Tier-1 Gems</div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#191512] border border-[#241E19]">
+                  <div className="text-sm font-bold text-[#2EC4B6] tabular-nums">{teamCount}</div>
+                  <div className="text-[9px] text-[#857A6D] uppercase">VC Team</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   disabled={isScanning}
                   onClick={() => void onRunFullScan()}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-xs sm:text-sm transition shadow-[0_6px_22px_rgba(224,122,95,0.28)]"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-xs transition"
                 >
                   {isScanning ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Play className="h-4 w-4 fill-current" />
+                    <Play className="h-3.5 w-3.5 fill-current" />
                   )}
-                  Run Full Sourcing Scan on Current Mandate
+                  Run Full Radar Scan
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('settings')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] transition"
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4A373]" />
-                  Customize Mandate
+                  Tune Mandate
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Right: Inline Live Startup / GitHub Quick-Launcher */}
-          <div className="lg:col-span-6 rounded-2xl bg-[#120F0D] border border-[#322A23] p-5 shadow-inner">
-            <div className="flex items-center justify-between gap-2 mb-3">
+          {/* Universal Smart Sourcing Bar */}
+          <div className="rounded-2xl bg-[#120F0D] border border-[#362D25] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#2EC4B6] animate-pulse" />
                 <h2 className="font-display text-sm sm:text-base font-semibold text-[#F5EFE6]">
-                  Scout Any Live Startup URL or GitHub Repo Right Now
+                  Universal Smart Sourcing Bar
                 </h2>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[#2EC4B6]/15 text-[#2EC4B6] font-mono text-[10px]">
-                POST /api/scout
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold ${modeBadge.className}`}
+              >
+                <ModeIcon className="h-3 w-3" />
+                {modeBadge.text}
               </span>
             </div>
 
-            <p className="text-xs text-[#B8ADA0] mb-4 leading-relaxed">
-              Enter any startup domain (e.g. <code className="font-mono text-[#F5EFE6]">linear.app</code>)
-              or open-source repo (<code className="font-mono text-[#2EC4B6]">vercel/ai</code>).
-              ThesisRadar fetches live public telemetry, scores Thesis Fit, drafts a cited
-              partner note, and opens its ranked dossier.
-            </p>
-
-            <form onSubmit={handleQuickSubmit} className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Startup URL or GitHub Repo (owner/repo) *
-                </label>
+            <form onSubmit={handleSmartBarSubmit} className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-[#857A6D] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
+                  ref={inputRef}
                   type="text"
-                  value={targetInput}
+                  value={smartQuery}
                   onChange={(e) => {
-                    setTargetInput(e.target.value);
+                    setSmartQuery(e.target.value);
                     if (errorMsg) setErrorMsg(null);
                   }}
-                  placeholder="e.g. vercel/ai  or  https://linear.app"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#1B1713] border border-[#2F2821] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                  placeholder="Type any startup URL (linear.app), GitHub repo (vercel/ai), or thesis query (e.g. voice agents for Indian insurance)..."
+                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#1B1713] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6] transition"
                 />
               </div>
-
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Company Name (Optional — auto-inferred if blank)
-                </label>
-                <input
-                  type="text"
-                  value={companyInput}
-                  onChange={(e) => setCompanyInput(e.target.value)}
-                  placeholder="e.g. Linear, Vercel AI, Supabase"
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#1B1713] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
-                />
-              </div>
-
-              {errorMsg && (
-                <p className="text-xs text-[#E63946] font-medium">{errorMsg}</p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[11px] text-[#857A6D] mr-1">Try live:</span>
-                {QUICK_EXAMPLES.map((ex) => (
-                  <button
-                    key={ex.target}
-                    type="button"
-                    onClick={() => {
-                      setTargetInput(ex.target);
-                      setCompanyInput(ex.companyName);
-                      setErrorMsg(null);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-[11px] font-mono text-[#B8ADA0] hover:text-[#F5EFE6] transition"
-                  >
-                    {ex.label}
-                  </button>
-                ))}
-              </div>
-
               <button
                 type="submit"
-                disabled={isScouting}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition"
+                disabled={isBusy}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shrink-0 shadow-[0_6px_22px_rgba(46,196,182,0.22)]"
               >
-                {isScouting ? (
+                {isBusy ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Harvesting Live Telemetry &amp; Ranking Dossier...
+                    Running...
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    Scout Live Target &amp; Open Ranked Dossier
+                    {modeBadge.buttonLabel}
                     <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
             </form>
 
-            <div className="mt-3 pt-3 border-t border-[#241E19] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#857A6D]">
-              <span>Workspace Pool: {candidateCount} startups</span>
-              <span className="text-[#E07A5F]">Tier-1 Gems Ready: {tier1Count}</span>
+            {errorMsg && <p className="text-xs text-[#E63946] font-medium">{errorMsg}</p>}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#857A6D] mr-1">1-click examples:</span>
+              {SMART_EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  onClick={() => {
+                    setSmartQuery(ex.value);
+                    setErrorMsg(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1C1814] hover:bg-[#26201A] border border-[#2A241E] text-[11px] text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      ex.kind === 'github'
+                        ? 'bg-[#2EC4B6]'
+                        : ex.kind === 'url'
+                          ? 'bg-[#E07A5F]'
+                          : 'bg-[#D4A373]'
+                    }`}
+                  />
+                  <span className={ex.kind !== 'thesis' ? 'font-mono' : ''}>{ex.label}</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
       </div>
 
-      {/* 5-Step Interactive Sourcing Workflow Walkthrough */}
+      {/* 3. Weekly VC Sourcing Playbook (Monday Morning Operating Cadence) */}
       <div data-gsap-card className="espresso-card rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
-              5-Step VC Sourcing Workflow
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#D4A373]">
+              <CalendarClock className="h-3.5 w-3.5" />
+              Monday Morning Operating Cadence
+            </div>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5EFE6] mt-0.5">
+              Weekly VC Sourcing Playbook
             </h2>
-            <p className="text-xs text-[#857A6D] mt-0.5">
-              Jump directly into any stage of the Monday partner deal-flow loop
+            <p className="text-xs text-[#B8ADA0] mt-0.5">
+              How Associates, Principals, and Managing Partners run ThesisRadar before the Monday 10:00 AM Partner Meeting
             </p>
           </div>
-          <span className="text-[11px] font-mono text-[#D4A373]">
-            END-TO-END SOURCING PLAYBOOK
-          </span>
+          <div className="px-3 py-1.5 rounded-xl bg-[#13100E] border border-[#2A241E] text-[11px] font-mono text-[#B8ADA0]">
+            Digest Schedule:{' '}
+            <span className="text-[#2EC4B6] font-semibold">
+              {digestSchedule.enabled
+                ? `${digestSchedule.dayOfWeek}s ${digestSchedule.timeLocal}`
+                : 'Paused'}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-          {workflowSteps.map((s) => (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {mondayPlaybook.map((step) => (
             <div
-              key={s.step}
+              key={step.phase}
               className="flex flex-col justify-between p-4 rounded-xl bg-[#13100E] border border-[#2A241E] hover:border-[#3D342B] transition"
             >
               <div>
-                <div className="flex items-center justify-between mb-2.5">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
                   <span
-                    className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold"
-                    style={{ backgroundColor: `${s.accent}1F`, color: s.accent }}
+                    className="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold"
+                    style={{ backgroundColor: `${step.accent}1F`, color: step.accent }}
                   >
-                    STEP {s.step}
+                    MON · {step.time}
+                  </span>
+                  <span className="text-[10px] font-mono text-[#857A6D] truncate">
+                    {step.ownerRole}
                   </span>
                 </div>
                 <h3 className="font-display text-sm font-semibold text-[#F5EFE6] leading-snug">
-                  {s.title}
+                  {step.phase}
                 </h3>
-                <p className="text-xs text-[#B8ADA0] mt-1.5 leading-relaxed">{s.desc}</p>
+                <p className="text-xs text-[#B8ADA0] mt-1.5 leading-relaxed">{step.desc}</p>
               </div>
+
               <button
                 type="button"
-                onClick={() => onNavigate(s.view)}
+                onClick={() => onNavigate(step.view)}
                 className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-[#E07A5F] hover:text-[#F5EFE6] transition group"
               >
-                {s.cta}
+                {step.cta}
                 <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
               </button>
             </div>
@@ -388,7 +657,7 @@ export function HowToUseView({
         </div>
       </div>
 
-      {/* 6-Card Capability Matrix */}
+      {/* 4. 6-Card B2B SaaS Capability Matrix */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {capabilities.map((cap) => {
           const Icon = cap.icon;
@@ -409,7 +678,7 @@ export function HowToUseView({
         })}
       </div>
 
-      {/* Quick Reference Strip */}
+      {/* 5. Quick Reference Strip */}
       <div
         data-gsap-card
         className="espresso-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4"
@@ -432,10 +701,10 @@ export function HowToUseView({
             onClick={() => onNavigate('settings')}
             className="inline-flex items-center gap-2 text-[#B8ADA0] hover:text-[#F5EFE6] transition"
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-[#D4A373]" />
+            <Users className="h-3.5 w-3.5 text-[#D4A373]" />
             <span>
-              Mandate: <strong className="text-[#F5EFE6]">{mandate.targetCheckRange}</strong> ·
-              Fit ≥ {mandate.minThesisFitScore}
+              Roster: <strong className="text-[#F5EFE6]">{teamCount} Members</strong> · Fit ≥{' '}
+              {mandate.minThesisFitScore}
             </span>
           </button>
 
@@ -463,7 +732,7 @@ export function HowToUseView({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs text-[#B8ADA0] hover:text-[#F5EFE6] transition"
           >
             <Webhook className="h-3.5 w-3.5 text-[#E07A5F]" />
-            Webhooks
+            Integrations
           </button>
           <button
             type="button"
@@ -472,6 +741,14 @@ export function HowToUseView({
           >
             <Kanban className="h-3.5 w-3.5 text-[#2EC4B6]" />
             Pipeline CRM
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('scout')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#D4A373]" />
+            CSV Import
           </button>
         </div>
       </div>

@@ -16,8 +16,12 @@ import {
   RotateCcw,
   ArrowRight,
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Zap,
 } from 'lucide-react';
 import { animateStaggerEntrance } from '@/lib/gsap';
+import { parseUniversalInput } from '@/lib/radar/smartInput';
 import type {
   LiveHarvestResult,
   RankedStartupDossier,
@@ -218,6 +222,8 @@ export function LiveScoutView({
   const containerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [smartInput, setSmartInput] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [githubRepo, setGithubRepo] = useState('');
@@ -231,10 +237,12 @@ export function LiveScoutView({
 
   const [csvText, setCsvText] = useState('');
   const parsedCsv = useMemo(() => parseSourcingCsv(csvText), [csvText]);
+  const detectedTarget = useMemo(() => parseUniversalInput(smartInput, companyName), [smartInput, companyName]);
 
   useEffect(() => animateStaggerEntrance(containerRef.current), []);
 
   function applyPreset(p: LiveScoutPayload) {
+    setSmartInput(p.githubRepo || p.websiteUrl || p.companyName);
     setCompanyName(p.companyName);
     setWebsiteUrl(p.websiteUrl ?? '');
     setGithubRepo(p.githubRepo ?? '');
@@ -248,19 +256,28 @@ export function LiveScoutView({
 
   async function handleScoutSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!companyName.trim()) {
-      setFormError('Company name is required.');
+    const raw = smartInput.trim();
+    const fallbackName = companyName.trim();
+    if (!raw && !fallbackName && !websiteUrl.trim() && !githubRepo.trim()) {
+      setFormError('Paste a website URL, owner/repo GitHub link, or startup name to scout.');
       return;
     }
-    if (!websiteUrl.trim() && !githubRepo.trim() && !pitchDescription.trim()) {
-      setFormError('Provide at least a Website URL, GitHub repo, or pitch description.');
+
+    const parsed = parseUniversalInput(raw || fallbackName, fallbackName || undefined);
+    const resolvedCompany = fallbackName || parsed.companyName;
+    const resolvedWebsite = websiteUrl.trim() || parsed.websiteUrl;
+    const resolvedGithub = githubRepo.trim() || parsed.githubRepo;
+
+    if (!resolvedCompany) {
+      setFormError('Could not infer company name — please enter a startup name or domain.');
       return;
     }
+
     setFormError(null);
     await onScoutTarget({
-      companyName: companyName.trim(),
-      websiteUrl: websiteUrl.trim() || undefined,
-      githubRepo: githubRepo.trim() || undefined,
+      companyName: resolvedCompany,
+      websiteUrl: resolvedWebsite || undefined,
+      githubRepo: resolvedGithub || undefined,
       sector: sector.trim() || undefined,
       stage,
       geography: geography.trim() || undefined,
@@ -297,139 +314,237 @@ export function LiveScoutView({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#2EC4B6]/15 text-[#2EC4B6] border border-[#2EC4B6]/30">
-                <Globe className="h-3.5 w-3.5" />
-                Live GitHub REST + Web Harvester
+                <Zap className="h-3.5 w-3.5" />
+                5-Second Universal Smart Scout
               </span>
               <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5EFE6] mt-2">
                 Single-Target Live Startup Scout
               </h2>
               <p className="text-xs text-[#B8ADA0] mt-0.5">
-                Hits <code className="font-mono text-[#2EC4B6]">POST /api/scout</code> to pull live GitHub stars/forks &amp; HTML meta signals, then ranks against your mandate.
+                Paste any URL, <code className="font-mono text-[#2EC4B6]">owner/repo</code>, or startup name — hits{' '}
+                <code className="font-mono text-[#D4A373]">POST /api/scout</code> and ranks immediately.
               </p>
             </div>
           </div>
 
-          {/* 1-Click Presets */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-[#857A6D] mr-1">1-click fill:</span>
-            {SCOUT_PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => applyPreset(preset.data)}
-                className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-[11px] font-mono text-[#B8ADA0] hover:text-[#F5EFE6] transition"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-
           <form onSubmit={handleScoutSubmit} className="space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Company Name *
+            {/* 1-Line Universal Smart Scout Input */}
+            <div className="p-3.5 rounded-2xl bg-[#120F0D] border border-[#332B23] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#857A6D]">
+                  Universal Smart Scout Input
                 </label>
-                <input
-                  type="text"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g. Linear or Vercel AI"
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
-                />
+                {smartInput.trim() ? (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] border ${
+                      detectedTarget.scoutMode === 'github'
+                        ? 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35'
+                        : detectedTarget.scoutMode === 'url'
+                          ? 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/35'
+                          : 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35'
+                    }`}
+                  >
+                    {detectedTarget.scoutMode === 'github' && <Github className="h-3 w-3" />}
+                    {detectedTarget.scoutMode === 'url' && <Globe className="h-3 w-3" />}
+                    {detectedTarget.scoutMode === 'startup-name' && <Sparkles className="h-3 w-3" />}
+                    {detectedTarget.scoutMode === 'github'
+                      ? `GitHub · ${detectedTarget.githubRepo}`
+                      : detectedTarget.scoutMode === 'url'
+                        ? `Live URL · ${detectedTarget.companyName}`
+                        : `Startup Name · ${detectedTarget.companyName}`}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-mono text-[#857A6D]">
+                    AUTO-DETECTS URL / GITHUB / NAME
+                  </span>
+                )}
               </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Website URL
-                </label>
-                <input
-                  type="text"
-                  value={websiteUrl}
-                  onChange={(e) => setWebsiteUrl(e.target.value)}
-                  placeholder="https://linear.app"
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
-                />
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  GitHub Repo (owner/repo)
-                </label>
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
-                  value={githubRepo}
-                  onChange={(e) => setGithubRepo(e.target.value)}
-                  placeholder="vercel/ai"
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                  value={smartInput}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSmartInput(nextVal);
+                    if (formError) setFormError(null);
+                    // Clear preset overrides when user types a fresh URL/repo directly
+                    if (!showDetails) {
+                      setCompanyName('');
+                      setWebsiteUrl('');
+                      setGithubRepo('');
+                    }
+                  }}
+                  placeholder="Paste a website URL, owner/repo GitHub link, or startup name..."
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#1C1814] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
                 />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Sector
-                </label>
-                <input
-                  type="text"
-                  value={sector}
-                  onChange={(e) => setSector(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Stage
-                </label>
-                <select
-                  value={stage}
-                  onChange={(e) => setStage(e.target.value as SourcingStage)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                <button
+                  type="submit"
+                  disabled={isScouting}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shrink-0"
                 >
-                  <option value="Pre-Seed">Pre-Seed</option>
-                  <option value="Seed">Seed</option>
-                  <option value="Series A">Series A</option>
-                  <option value="Series B">Series B</option>
-                </select>
+                  {isScouting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Scouting...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Scout Now
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* 1-Click Live Examples */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] text-[#857A6D] mr-1">Try live:</span>
+                {SCOUT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyPreset(preset.data)}
+                    className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-[11px] font-mono text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Founders / Pedigree Notes
-                </label>
-                <input
-                  type="text"
-                  value={founderSummary}
-                  onChange={(e) => setFounderSummary(e.target.value)}
-                  placeholder="Ex-Stripe Staff Eng, IIT Bombay..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                  Geography
-                </label>
-                <input
-                  type="text"
-                  value={geography}
-                  onChange={(e) => setGeography(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
-                />
-              </div>
-            </div>
+            {/* Optional Collapsible Founder / Traction Details */}
+            <div className="rounded-xl bg-[#13100E] border border-[#2A241E] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowDetails((v) => !v)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-[#D4A373] hover:bg-[#1B1713] transition"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <span>Add Founder / Traction Details (Optional)</span>
+                  {(founderSummary || pitchDescription || companyName) && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#2EC4B6]/15 text-[#2EC4B6] font-mono text-[10px]">
+                      Enriched
+                    </span>
+                  )}
+                </span>
+                {showDetails ? (
+                  <ChevronUp className="h-4 w-4 text-[#857A6D]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#857A6D]" />
+                )}
+              </button>
 
-            <div>
-              <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
-                Pitch / Product Notes (Optional — enriched with live HTML &amp; GitHub data)
-              </label>
-              <textarea
-                rows={2}
-                value={pitchDescription}
-                onChange={(e) => setPitchDescription(e.target.value)}
-                placeholder="Describe traction, pricing signals, or technical differentiation..."
-                className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
-              />
+              {showDetails && (
+                <div className="p-4 pt-2 border-t border-[#241E19] space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Company Name Override
+                      </label>
+                      <input
+                        type="text"
+                        value={companyName}
+                        onChange={(e) => setCompanyName(e.target.value)}
+                        placeholder={detectedTarget.companyName || 'Auto-inferred'}
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Website URL (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={websiteUrl}
+                        onChange={(e) => setWebsiteUrl(e.target.value)}
+                        placeholder="https://linear.app"
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        GitHub Repo (owner/repo)
+                      </label>
+                      <input
+                        type="text"
+                        value={githubRepo}
+                        onChange={(e) => setGithubRepo(e.target.value)}
+                        placeholder="vercel/ai"
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Sector
+                      </label>
+                      <input
+                        type="text"
+                        value={sector}
+                        onChange={(e) => setSector(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Stage
+                      </label>
+                      <select
+                        value={stage}
+                        onChange={(e) => setStage(e.target.value as SourcingStage)}
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                      >
+                        <option value="Pre-Seed">Pre-Seed</option>
+                        <option value="Seed">Seed</option>
+                        <option value="Series A">Series A</option>
+                        <option value="Series B">Series B</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Founders / Pedigree Notes
+                      </label>
+                      <input
+                        type="text"
+                        value={founderSummary}
+                        onChange={(e) => setFounderSummary(e.target.value)}
+                        placeholder="Ex-Stripe Staff Eng, IIT Bombay..."
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                        Geography
+                      </label>
+                      <input
+                        type="text"
+                        value={geography}
+                        onChange={(e) => setGeography(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      Traction / Pitch Notes (Enriched with live HTML &amp; GitHub signals)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={pitchDescription}
+                      onChange={(e) => setPitchDescription(e.target.value)}
+                      placeholder="Describe ARR, enterprise pilots, pricing signals, or technical differentiation..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {formError && (
@@ -438,24 +553,6 @@ export function LiveScoutView({
                 {formError}
               </div>
             )}
-
-            <button
-              type="submit"
-              disabled={isScouting}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition"
-            >
-              {isScouting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Harvesting Live GitHub &amp; Web Signals...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  Scout Live Startup &amp; Add to Discovery Radar
-                </>
-              )}
-            </button>
           </form>
 
           {/* Live Harvest Result Card */}

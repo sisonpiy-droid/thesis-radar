@@ -1,7 +1,12 @@
 import type {
   DiscoveryRunResult,
+  FirmBranding,
+  MeridianIcHandoffPacket,
+  OutreachNote,
+  PipelineStatus,
   RankedStartupDossier,
   SourcingMandate,
+  TeamMember,
 } from './types';
 
 export type DigestInput = Pick<
@@ -677,5 +682,89 @@ export function buildWebhookPayload(
         'Partner Cold Note': d.warmIntro.partnerColdNote,
       },
     })),
+  };
+}
+
+/**
+ * Builds a clean, pre-formatted MeridianVC Investment Committee (IC) Handoff Packet JSON
+ * for startups that have advanced to PARTNER_MEETING or SENT_TO_IC.
+ */
+export function buildMeridianIcHandoffPacket(params: {
+  dossier: RankedStartupDossier;
+  pipelineStatus: PipelineStatus;
+  mandate: SourcingMandate;
+  workspaceId: string;
+  workspaceName: string;
+  partnerOwner: TeamMember | null;
+  notes: OutreachNote[];
+  firmBranding?: FirmBranding;
+}): MeridianIcHandoffPacket {
+  const {
+    dossier,
+    pipelineStatus,
+    mandate,
+    workspaceId,
+    workspaceName,
+    partnerOwner,
+    notes,
+    firmBranding,
+  } = params;
+
+  return {
+    schema: 'meridian-vc-ic-handoff-v1',
+    source: 'ThesisRadar',
+    exportedAt: new Date().toISOString(),
+    firm: {
+      firmDisplayName: firmBranding?.firmDisplayName || mandate.fundName,
+      reportFooter:
+        firmBranding?.reportFooter ||
+        'Confidential — Prepared for Investment Committee Diligence',
+    },
+    workspace: {
+      id: workspaceId,
+      name: workspaceName,
+      fundName: mandate.fundName,
+      mandateTitle: mandate.mandateTitle,
+      stageFocus: mandate.stageFocus,
+      geographyFocus: mandate.geographyFocus,
+      targetCheckRange: mandate.targetCheckRange,
+    },
+    deal: {
+      id: dossier.id,
+      companyName: dossier.candidate.companyName,
+      websiteUrl: dossier.candidate.websiteUrl,
+      githubRepo: dossier.candidate.githubRepo,
+      sector: dossier.candidate.sector,
+      stage: dossier.candidate.stage,
+      geography: dossier.candidate.geography,
+      foundedYear: dossier.candidate.foundedYear,
+      pipelineStatus,
+      convictionTier: dossier.convictionTier,
+      timingWindow: dossier.timingWindow,
+      partnerOwner,
+    },
+    scoring: {
+      compositeConvictionScore: dossier.compositeConvictionScore,
+      thesisFitScore: dossier.thesisFitScore,
+      momentumVelocityScore: dossier.momentumVelocityScore,
+      dimensions: dossier.dimensions,
+      sparkline6m: dossier.sparkline6m,
+      reRankedBySkeptic: dossier.reRankedBySkeptic,
+      hypeTrapFlags: dossier.hypeTrapFlags,
+      antiThesisHits: dossier.antiThesisHits,
+    },
+    diligenceBrief: {
+      whyNowSummary: dossier.whyNowSummary,
+      founderSummary: dossier.candidate.founderSummary,
+      priorCompanies: dossier.candidate.priorCompanies,
+      pitchDescription: dossier.candidate.pitchDescription,
+      tractionNote: dossier.candidate.tractionNote,
+      pricingSignal: dossier.candidate.pricingSignal,
+      icDiligenceHooks: dossier.diligenceHooks,
+      citedSignals: dossier.signals,
+      liveHarvest: dossier.liveHarvest,
+    },
+    warmIntroStrategy: dossier.warmIntro,
+    collaborativeNotes: notes,
   };
 }

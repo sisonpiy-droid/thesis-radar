@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
-  Compass,
+  BookOpen,
   Radar,
   Globe,
   Kanban,
@@ -17,9 +17,11 @@ import {
   Sparkles,
   CornerDownLeft,
   X,
+  Building2,
+  Plus,
 } from 'lucide-react';
 import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
-import type { RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
+import type { FundWorkspace, RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
 
 export type ActiveView =
   | 'guide'
@@ -34,7 +36,11 @@ export type ActiveView =
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  workspaces: FundWorkspace[];
+  activeWorkspaceId: string;
   dossiers: RankedStartupDossier[];
+  onSwitchWorkspace: (workspaceId: string) => void;
+  onOpenNewWorkspaceModal: () => void;
   onNavigate: (view: ActiveView) => void;
   onSelectDossier: (dossier: RankedStartupDossier) => void;
   onRunScan: () => void;
@@ -45,7 +51,7 @@ interface CommandPaletteProps {
 
 interface PaletteItem {
   id: string;
-  group: 'Actions' | 'Navigation' | 'Ranked Startups' | 'Starter Mandates';
+  group: 'Actions' | 'Fund Workspaces' | 'Navigation' | 'Ranked Startups' | 'Starter Mandates';
   title: string;
   subtitle: string;
   keywords: string;
@@ -57,7 +63,11 @@ interface PaletteItem {
 export function CommandPalette({
   open,
   onClose,
+  workspaces,
+  activeWorkspaceId,
   dossiers,
+  onSwitchWorkspace,
+  onOpenNewWorkspaceModal,
   onNavigate,
   onSelectDossier,
   onRunScan,
@@ -85,6 +95,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'act-new-ws',
+        group: 'Actions',
+        title: 'Create New Fund / Thesis Workspace',
+        subtitle: 'Launch an isolated sourcing universe, pipeline CRM & team notes',
+        keywords: 'new workspace fund mandate create add',
+        icon: Plus,
+        accent: '#2EC4B6',
+        onSelect: onOpenNewWorkspaceModal,
+      },
+      {
         id: 'act-digest',
         group: 'Actions',
         title: 'Download Printable Weekly Partner Digest (HTML)',
@@ -106,14 +126,25 @@ export function CommandPalette({
       },
     ];
 
+    const workspaceItems: PaletteItem[] = workspaces.map((ws) => ({
+      id: `ws-${ws.id}`,
+      group: 'Fund Workspaces',
+      title: `${ws.name}${ws.id === activeWorkspaceId ? ' (Active)' : ''}`,
+      subtitle: `${ws.badge} · ${ws.candidates.length} startups · ${ws.mandate.targetCheckRange}`,
+      keywords: `workspace fund switch ${ws.name} ${ws.badge} ${ws.mandate.fundName}`,
+      icon: Building2,
+      accent: ws.id === activeWorkspaceId ? '#2EC4B6' : '#D4A373',
+      onSelect: () => onSwitchWorkspace(ws.id),
+    }));
+
     const nav: PaletteItem[] = [
       {
         id: 'nav-guide',
         group: 'Navigation',
-        title: 'Home & Quick-Start Guide',
-        subtitle: 'Inline live URL/GitHub scout launcher & 5-step workflow',
-        keywords: 'home guide onboarding how to use',
-        icon: Compass,
+        title: 'How to Use & Firm Launch Checklist',
+        subtitle: 'Universal Smart Sourcing Bar, 3-step launch checklist & Monday playbook',
+        keywords: 'how to use home guide onboarding playbook checklist',
+        icon: BookOpen,
         onSelect: () => onNavigate('guide'),
       },
       {
@@ -128,8 +159,8 @@ export function CommandPalette({
       {
         id: 'nav-scout',
         group: 'Navigation',
-        title: 'Live Scout & CSV Importer',
-        subtitle: 'Harvest any live URL/GitHub repo or batch import sourcing CSV',
+        title: 'Live Scout & CSV',
+        subtitle: '1-line smart URL/GitHub scout & batch associate CSV importer',
         keywords: 'live scout github scrape url csv import',
         icon: Globe,
         onSelect: () => onNavigate('scout'),
@@ -138,15 +169,15 @@ export function CommandPalette({
         id: 'nav-pipeline',
         group: 'Navigation',
         title: 'Pipeline CRM',
-        subtitle: 'Advance Tier-1 gems from Discovered to Partner Meeting & IC',
-        keywords: 'pipeline crm kanban deal flow status',
+        subtitle: 'Partner owners, outreach logs, deal stages & MeridianVC IC handoff',
+        keywords: 'pipeline crm kanban deal flow status meridian ic handoff notes',
         icon: Kanban,
         onSelect: () => onNavigate('pipeline'),
       },
       {
         id: 'nav-integrations',
         group: 'Navigation',
-        title: 'Integrations & Webhooks',
+        title: 'Integrations',
         subtitle: 'SSRF-safe Slack, Affinity & Airtable sourcing alerts',
         keywords: 'slack webhook affinity airtable integration',
         icon: Webhook,
@@ -155,16 +186,16 @@ export function CommandPalette({
       {
         id: 'nav-evals',
         group: 'Navigation',
-        title: 'Research & Evals',
+        title: 'AI Trust & Evals',
         subtitle: '3-arm ablation study & 24-case hype-filter audit suite',
-        keywords: 'research evals ablation benchmark accuracy',
+        keywords: 'ai trust research evals ablation benchmark accuracy',
         icon: FlaskConical,
         onSelect: () => onNavigate('evals'),
       },
       {
         id: 'nav-architecture',
         group: 'Navigation',
-        title: 'Architecture Topology',
+        title: 'Architecture',
         subtitle: '7-node ThesisRadar sourcing & skeptic hype-filter schematic',
         keywords: 'architecture diagram pipeline topology',
         icon: Cpu,
@@ -173,9 +204,9 @@ export function CommandPalette({
       {
         id: 'nav-settings',
         group: 'Navigation',
-        title: 'Settings & Mandate Customization',
-        subtitle: 'Edit VC mandate, anti-thesis guards, workspace JSON & BYOK LLM',
-        keywords: 'settings mandate thesis keywords byok gemini openai anthropic',
+        title: 'Settings & Team',
+        subtitle: 'Thesis mandate, team roster, digest schedule, branding & BYOK AI',
+        keywords: 'settings team roster digest branding mandate byok gemini openai anthropic',
         icon: SlidersHorizontal,
         onSelect: () => onNavigate('settings'),
       },
@@ -203,7 +234,7 @@ export function CommandPalette({
     const templates: PaletteItem[] = MANDATE_TEMPLATES.map((tpl) => ({
       id: `tpl-${tpl.id}`,
       group: 'Starter Mandates',
-      title: `Switch Mandate: ${tpl.label}`,
+      title: `Apply Template to Current Workspace: ${tpl.label}`,
       subtitle: `${tpl.mandate.fundName} · ${tpl.badge} · ${tpl.mandate.targetCheckRange}`,
       keywords: `mandate template preset ${tpl.label} ${tpl.mandate.fundName}`,
       icon: SlidersHorizontal,
@@ -214,9 +245,13 @@ export function CommandPalette({
       },
     }));
 
-    return [...actions, ...nav, ...startups, ...templates];
+    return [...actions, ...workspaceItems, ...nav, ...startups, ...templates];
   }, [
+    workspaces,
+    activeWorkspaceId,
     dossiers,
+    onSwitchWorkspace,
+    onOpenNewWorkspaceModal,
     onNavigate,
     onSelectDossier,
     onRunScan,
@@ -277,6 +312,7 @@ export function CommandPalette({
 
   const groupedOrder: PaletteItem['group'][] = [
     'Actions',
+    'Fund Workspaces',
     'Ranked Startups',
     'Navigation',
     'Starter Mandates',
