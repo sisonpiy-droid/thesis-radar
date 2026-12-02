@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BusinessImpactCard } from './BusinessImpactCard';
 import {
   BookOpen,
   Radar,
@@ -752,6 +753,8 @@ export function HowToUseView({
           </button>
         </div>
       </div>
+
+      <BusinessImpactCard />
     </div>
   );
 }
