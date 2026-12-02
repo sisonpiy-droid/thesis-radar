@@ -1152,7 +1152,7 @@ export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRa
             {/* Desktop Segmented Pill Nav */}
             <nav
               aria-label="Primary navigation"
-              className="hidden xl:flex items-center gap-1 p-1 rounded-xl bg-[#100E0C] border border-[#26201B]"
+              className="hidden xl:flex items-center gap-0.5 p-1 rounded-xl bg-[#100E0C] border border-[#26201B] min-w-0 overflow-x-auto"
             >
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -1162,14 +1162,15 @@ export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRa
                     key={item.id}
                     type="button"
                     onClick={() => setActiveView(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold shadow-[0_2px_12px_rgba(224,122,95,0.3)]'
                         : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    {item.label}
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span className="hidden 2xl:inline">{item.label}</span>
+                    <span className="2xl:hidden">{item.shortLabel}</span>
                   </button>
                 );
               })}
