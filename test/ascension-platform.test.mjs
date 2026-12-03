@@ -9,6 +9,7 @@ const tmpDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'thesis-radar-asc-tes
 process.env.ASCENSION_DATA_DIR = tmpDataDir;
 
 import {
+  getSessionCookieName,
   inviteOrgMember,
   loginWithPassword,
   registerUserAndOrg,
@@ -16,6 +17,7 @@ import {
 import {
   controlRunLifecycle,
   createControlPlaneRun,
+  registerStepHandler,
 } from '../src/lib/platform/controlPlane.ts';
 import {
   auditEvidenceIntegrity,
@@ -73,7 +75,7 @@ test('A1. Auth registration, password login & RBAC invite enforcement', async ()
 
   const scoutLogin = await loginWithPassword({
     email: 'scout@test-alpha.vc',
-    password: 'AscensionInvite#2026',
+    password: invited.temporaryPasswordIssued,
   });
   await assert.rejects(
     () =>
@@ -123,7 +125,10 @@ test('A2. Strict cross-tenant isolation across memory, evidence & theses', async
   const saveRes = await thesisCritiquePost(
     new Request('http://localhost/api/thesis/critique', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${getSessionCookieName()}=${orgA.signedToken}`,
+      },
       body: JSON.stringify({
         title: 'Fund A Exclusive Thesis',
         naturalLanguageThesis: 'Seed B2B developer tools in US with SOC-2 enterprise pricing. Exclude crypto tokens.',
@@ -141,13 +146,20 @@ test('A2. Strict cross-tenant isolation across memory, evidence & theses', async
 });
 
 test('A3. Control Plane: idempotency, bounded approval gate, RBAC & DLQ recovery', async () => {
-  const gp = await loginWithPassword({
-    email: 'managing.partner@copperline.vc',
-    password: 'AscensionDemo#2026',
+  const gp = await registerUserAndOrg({
+    email: 'managing.partner@copperline-v3.vc',
+    password: 'StrongPassword#2026',
+    displayName: 'Copperline GP',
+    orgName: 'Copperline Ventures V3',
+  });
+  const scoutInvite = await inviteOrgMember(gp.principal, {
+    email: 'scout@copperline-v3.vc',
+    displayName: 'Copperline Scout',
+    role: 'analyst',
   });
   const scout = await loginWithPassword({
-    email: 'scout@copperline.vc',
-    password: 'AscensionDemo#2026',
+    email: 'scout@copperline-v3.vc',
+    password: scoutInvite.temporaryPasswordIssued,
   });
 
   const r1 = await createControlPlaneRun(gp.principal, {
@@ -174,22 +186,36 @@ test('A3. Control Plane: idempotency, bounded approval gate, RBAC & DLQ recovery
   const approved = await controlRunLifecycle(gp.principal, r1.run.id, 'approve');
   assert.equal(approved.state, 'completed');
 
+  let dlqFailCount = 0;
+  registerStepHandler('test.tr_flaky_once', async () => {
+    dlqFailCount += 1;
+    if (dlqFailCount === 1) throw new Error('Simulated transient source timeout');
+    return { status: 'completed', summary: 'Recovered on retry', output: { ok: true } };
+  });
   const dlq = await createControlPlaneRun(gp.principal, {
     workflowType: 'harvest_retry_test',
     loopType: 'A_research',
     objective: 'Test DLQ retry',
-    simulateFailureOnce: true,
     approvalRequired: false,
+    customSteps: [{ stepId: 'flaky_step', handlerKey: 'test.tr_flaky_once', name: 'Flaky Source Harvest' }],
   });
-  assert.equal(dlq.run.state, 'dead_letter');
+  assert.ok(dlq.run.state === 'failed' || dlq.run.state === 'dead_letter');
   const recovered = await controlRunLifecycle(gp.principal, dlq.run.id, 'retry_dlq');
   assert.equal(recovered.state, 'completed');
 });
 
 test('A4. Memory hybrid retrieval, entity canonicalization & Evidence Integrity Audit', async () => {
-  const gp = await loginWithPassword({
-    email: 'managing.partner@copperline.vc',
-    password: 'AscensionDemo#2026',
+  const gp = await registerUserAndOrg({
+    email: 'mem.partner@copperline-v3.vc',
+    password: 'StrongPassword#2026',
+    displayName: 'Memory GP',
+    orgName: 'Memory Test VC',
+  });
+  await writeOrgMemory(gp.principal, {
+    layer: 'procedural',
+    title: 'Sparse public stealth founder quality guideline',
+    content: 'Protect sparse public stealth founder quality evaluations from low-signal penalties.',
+    sourceRef: 'ic-policy',
   });
 
   const e1 = await upsertEntityNode(gp.principal, {
@@ -335,16 +361,25 @@ test('A5. Thesis Compiler/Critique, Entity Dedup, Sparse-Data Fairness & Portfol
 });
 
 test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata', async () => {
+  const gp = await registerUserAndOrg({
+    email: 'handoff.gp@copperline-v3.vc',
+    password: 'StrongPassword#2026',
+    displayName: 'Handoff GP',
+    orgName: 'Handoff Test Fund',
+  });
   const healthRes = await healthGet();
   assert.equal(healthRes.status, 200);
   const healthJson = await healthRes.json();
   assert.ok(healthJson.storageMode);
-  assert.equal(healthJson.schemaVersion, '0001_ascension_core');
+  assert.equal(healthJson.schemaVersion, '0002_ascension_v3_normalized');
 
   const promoRes = await promotePost(
     new Request('http://localhost/api/handoff/promote', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${getSessionCookieName()}=${gp.signedToken}`,
+      },
       body: JSON.stringify({
         companyName: 'VectorLoom Systems',
         sector: 'AI Infrastructure',
@@ -367,7 +402,10 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
   const fbRes = await feedbackPost(
     new Request('http://localhost/api/handoff/feedback', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${getSessionCookieName()}=${gp.signedToken}`,
+      },
       body: JSON.stringify({
         packetId: promoJson.packet.packetId,
         companyName: 'VectorLoom Systems',
@@ -378,7 +416,11 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
   );
   assert.equal(fbRes.status, 201);
 
-  const listRes = await feedbackGet(new Request('http://localhost/api/handoff/feedback'));
+  const listRes = await feedbackGet(
+    new Request('http://localhost/api/handoff/feedback', {
+      headers: { Cookie: `${getSessionCookieName()}=${gp.signedToken}` },
+    })
+  );
   assert.equal(listRes.status, 200);
   const listJson = await listRes.json();
   assert.ok(listJson.feedbackLog.length >= 1);

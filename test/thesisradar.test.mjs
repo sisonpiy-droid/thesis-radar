@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_MANDATE,
   MANDATE_TEMPLATES,
-  STARTER_CANDIDATES,
 } from '../src/lib/radar/presets.ts';
+import { STARTER_CANDIDATES } from './_legacy_fixtures.ts';
 import {
   checkBuzzwordFree,
   deconstructMandate,

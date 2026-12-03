@@ -22,6 +22,10 @@ import {
   Plus,
   Building2,
   Trash2,
+  Home,
+  Library,
+  History,
+  Plug,
 } from 'lucide-react';
 import {
   DEFAULT_DIGEST_SCHEDULE,
@@ -90,6 +94,14 @@ import { ResearchEvalsView } from './ResearchEvalsView';
 import { ArchitectureView } from './ArchitectureView';
 import { SettingsView } from './SettingsView';
 import { AscensionSourcingStudio } from './AscensionSourcingStudio';
+import { HomeWorkspaceView, type ThesisSummaryCard } from './HomeWorkspaceView';
+import { NewThesisWizardView } from './NewThesisWizardView';
+import { ResearchLibraryView } from './ResearchLibraryView';
+import { ThesisReaderV3View } from './ThesisReaderV3View';
+import { RubricStudioView } from './RubricStudioView';
+import { BacktestLabView } from './BacktestLabView';
+import { SourceConnectionCenterView } from './SourceConnectionCenterView';
+import type { ThesisDocument } from '@/lib/radar/v3Types';
 import {
   AscensionPlatformDock,
   type PlatformTheme,
@@ -99,6 +111,7 @@ import type { UxLayer } from '@/lib/platform/types';
 interface ThesisRadarAppProps {
   evalReport: EvalReport;
   initialDiscovery?: DiscoveryRunResult | null;
+  referenceCaseSummary: ThesisSummaryCard;
 }
 
 const ESPRESSO_COPPER_THEME: PlatformTheme = {
@@ -119,15 +132,15 @@ const NAV_ITEMS: Array<{
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'guide', label: 'How to Use', shortLabel: 'How to Use', icon: BookOpen },
-  { id: 'radar', label: 'Discovery Radar', shortLabel: 'Radar', icon: Radar },
-  { id: 'studio', label: 'Thesis & Compare', shortLabel: 'Studio', icon: Scale },
-  { id: 'scout', label: 'Live Scout & CSV', shortLabel: 'Live Scout', icon: Globe },
-  { id: 'pipeline', label: 'Pipeline CRM', shortLabel: 'Pipeline', icon: Kanban },
-  { id: 'integrations', label: 'Integrations', shortLabel: 'Integrations', icon: Webhook },
-  { id: 'evals', label: 'AI Trust & Evals', shortLabel: 'AI Trust', icon: FlaskConical },
-  { id: 'architecture', label: 'Architecture', shortLabel: 'Arch', icon: Cpu },
-  { id: 'settings', label: 'Settings & Team', shortLabel: 'Settings', icon: SlidersHorizontal },
+  { id: 'home', label: 'Home Workspace', shortLabel: 'Home', icon: Home },
+  { id: 'new-thesis', label: 'New Thesis', shortLabel: 'New Thesis', icon: Sparkles },
+  { id: 'library', label: 'Research Library', shortLabel: 'Library', icon: Library },
+  { id: 'rubrics', label: 'Mandates & Rubrics', shortLabel: 'Rubrics', icon: Scale },
+  { id: 'radar', label: 'Startup Discovery', shortLabel: 'Discovery', icon: Radar },
+  { id: 'backtest', label: 'Backtesting', shortLabel: 'Backtest', icon: History },
+  { id: 'sources', label: 'Sources & Vault', shortLabel: 'Sources', icon: Plug },
+  { id: 'pipeline', label: 'Deal Pipeline', shortLabel: 'Pipeline', icon: Kanban },
+  { id: 'settings', label: 'Settings & Ops', shortLabel: 'Settings', icon: SlidersHorizontal },
 ];
 
 function triggerFileDownload(filename: string, content: string, mimeType: string) {
@@ -149,9 +162,82 @@ const DEFAULT_CHECKLIST: LaunchChecklistProgress = {
   movedDeal: false,
 };
 
-export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRadarAppProps) {
-  // Default landing view is 'guide' ("How to Use") until user works on/uploads/runs something
-  const [activeView, setActiveView] = useState<ActiveView>('guide');
+export function ThesisRadarApp({
+  evalReport,
+  initialDiscovery = null,
+  referenceCaseSummary,
+}: ThesisRadarAppProps) {
+  // Default landing view is institutional V3 Home Workspace
+  const [activeView, setActiveView] = useState<ActiveView>('home');
+
+  // V3 Autonomous Thesis OS state (live org theses + isolated Toys Reference Case)
+  const [orgTheses, setOrgTheses] = useState<ThesisSummaryCard[]>([]);
+  const [activeThesis, setActiveThesis] = useState<ThesisDocument | null>(null);
+  const [loadingThesis, setLoadingThesis] = useState(false);
+  const [isCloningRef, setIsCloningRef] = useState(false);
+
+  const refreshOrgTheses = useCallback(async () => {
+    try {
+      const res = await fetch('/api/theses', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.theses)) {
+        setOrgTheses(data.theses as ThesisSummaryCard[]);
+      }
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOrgTheses();
+  }, [refreshOrgTheses]);
+
+  const handleOpenThesis = useCallback(async (id: string) => {
+    setLoadingThesis(true);
+    try {
+      const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.thesis) {
+        setActiveThesis(data.thesis as ThesisDocument);
+        setActiveView('reader');
+      }
+    } finally {
+      setLoadingThesis(false);
+    }
+  }, []);
+
+  const handleCloneReference = useCallback(async () => {
+    setIsCloningRef(true);
+    try {
+      const res = await fetch('/api/theses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clone_reference' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.thesis) {
+        await refreshOrgTheses();
+        setActiveThesis(data.thesis as ThesisDocument);
+        setActiveView('reader');
+      }
+    } finally {
+      setIsCloningRef(false);
+    }
+  }, [refreshOrgTheses]);
+
+  const handleDeleteThesis = useCallback(
+    async (id: string) => {
+      await fetch(`/api/theses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await refreshOrgTheses();
+      if (activeThesis?.id === id) {
+        setActiveThesis(null);
+        setActiveView('library');
+      }
+    },
+    [activeThesis?.id, refreshOrgTheses]
+  );
 
   // Multi-Fund isolated workspaces + firm-level SaaS settings
   const [workspaces, setWorkspaces] = useState<FundWorkspace[]>(() => createInitialWorkspaces());
@@ -1395,6 +1481,77 @@ export function ThesisRadarApp({ evalReport, initialDiscovery = null }: ThesisRa
             onOpenPalette={() => setPaletteOpen(true)}
           />
         )}
+
+        {activeView === 'home' && (
+          <HomeWorkspaceView
+            orgTheses={orgTheses}
+            referenceCase={referenceCaseSummary}
+            isCloningRef={isCloningRef}
+            onStartNewThesis={() => setActiveView('new-thesis')}
+            onOpenThesis={(id) => void handleOpenThesis(id)}
+            onCloneReference={() => void handleCloneReference()}
+            onNavigateView={(v) => setActiveView(v as ActiveView)}
+          />
+        )}
+
+        {activeView === 'new-thesis' && (
+          <NewThesisWizardView
+            onThesisGenerated={(doc) => {
+              setActiveThesis(doc);
+              void refreshOrgTheses();
+              setActiveView('reader');
+            }}
+            onCancel={() => setActiveView('home')}
+          />
+        )}
+
+        {activeView === 'library' && (
+          <ResearchLibraryView
+            orgTheses={orgTheses}
+            referenceCase={referenceCaseSummary}
+            isCloningRef={isCloningRef}
+            onOpenThesis={(id) => void handleOpenThesis(id)}
+            onCloneReference={() => void handleCloneReference()}
+            onDeleteThesis={(id) => void handleDeleteThesis(id)}
+            onCreateNew={() => setActiveView('new-thesis')}
+          />
+        )}
+
+        {activeView === 'reader' && (
+          loadingThesis ? (
+            <div className="espresso-card rounded-2xl p-10 text-center text-xs text-[#B8ADA0]">
+              <Loader2 className="h-5 w-5 animate-spin text-[#E07A5F] mx-auto mb-2" />
+              Loading full 25-section thesis document...
+            </div>
+          ) : activeThesis ? (
+            <ThesisReaderV3View
+              thesis={activeThesis}
+              onBack={() => setActiveView('library')}
+              onThesisUpdated={(updated) => {
+                setActiveThesis(updated);
+                void refreshOrgTheses();
+              }}
+              onCloneReference={() => void handleCloneReference()}
+              isCloningRef={isCloningRef}
+            />
+          ) : (
+            <ResearchLibraryView
+              orgTheses={orgTheses}
+              referenceCase={referenceCaseSummary}
+              isCloningRef={isCloningRef}
+              onOpenThesis={(id) => void handleOpenThesis(id)}
+              onCloneReference={() => void handleCloneReference()}
+              onDeleteThesis={(id) => void handleDeleteThesis(id)}
+              onCreateNew={() => setActiveView('new-thesis')}
+            />
+          )
+        )}
+
+        {activeView === 'rubrics' && <RubricStudioView />}
+
+        {activeView === 'backtest' && <BacktestLabView />}
+
+        {activeView === 'sources' && <SourceConnectionCenterView />}
 
         {activeView === 'radar' && (
           <DiscoveryRadarView

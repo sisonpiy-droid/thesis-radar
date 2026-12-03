@@ -20,11 +20,22 @@ import {
   X,
   Building2,
   Plus,
+  Home,
+  Library,
+  History,
+  Plug,
 } from 'lucide-react';
 import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
 import type { FundWorkspace, RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
 
 export type ActiveView =
+  | 'home'
+  | 'new-thesis'
+  | 'library'
+  | 'reader'
+  | 'rubrics'
+  | 'backtest'
+  | 'sources'
   | 'guide'
   | 'radar'
   | 'studio'
@@ -88,7 +99,7 @@ export function CommandPalette({
         group: 'Actions',
         title: 'Run Full 7-Node Sourcing Discovery Scan',
         subtitle: 'Re-score all workspace startups against your active mandate',
-        keywords: 'scan run discover refresh thesis radar',
+        keywords: 'scan run discover refresh thesisradar',
         icon: Play,
         accent: '#E07A5F',
         onSelect: () => {
@@ -140,6 +151,62 @@ export function CommandPalette({
     }));
 
     const nav: PaletteItem[] = [
+      {
+        id: 'nav-home',
+        group: 'Navigation',
+        title: 'Home Workspace & Isolated Reference Case',
+        subtitle: 'Create new autonomous theses, inspect Toys Reference Case v2 & verified outcomes',
+        keywords: 'home workspace start thesis reference case toys overview',
+        icon: Home,
+        accent: '#E07A5F',
+        onSelect: () => onNavigate('home'),
+      },
+      {
+        id: 'nav-new-thesis',
+        group: 'Navigation',
+        title: 'Create New Investment Thesis (5-Step Wizard)',
+        subtitle: 'Autonomous any-industry 25-section research run with deterministic financial models',
+        keywords: 'new thesis wizard generate autonomous industry pet nutrition snacks saas',
+        icon: Plus,
+        accent: '#2EC4B6',
+        onSelect: () => onNavigate('new-thesis'),
+      },
+      {
+        id: 'nav-library',
+        group: 'Navigation',
+        title: 'Research Library & Thesis Archive',
+        subtitle: 'Browse tenant-scoped theses and clone the isolated Toys Reference Case',
+        keywords: 'library theses archive documents reference case',
+        icon: Library,
+        onSelect: () => onNavigate('library'),
+      },
+      {
+        id: 'nav-rubrics',
+        group: 'Navigation',
+        title: 'Investment Mandate & Rubric Studio',
+        subtitle: 'Edit 7-criterion weights, hard gates, exclusions & upload mandate PDFs',
+        keywords: 'rubric mandate studio weights pdf extractor criteria gates',
+        icon: Scale,
+        onSelect: () => onNavigate('rubrics'),
+      },
+      {
+        id: 'nav-backtest',
+        group: 'Navigation',
+        title: 'Historical Backtesting Lab',
+        subtitle: 'Point-in-time anti-lookahead retrospective evaluator (Recall@K, Precision@K)',
+        keywords: 'backtest historical point in time recall precision lookahead',
+        icon: History,
+        onSelect: () => onNavigate('backtest'),
+      },
+      {
+        id: 'nav-sources',
+        group: 'Navigation',
+        title: 'Source Connection Centre',
+        subtitle: 'Live public adapters (HN/GitHub/Web) vs unconnected private registries (MCA21/Tracxn)',
+        keywords: 'sources adapters mca21 tracxn blinkit github hn coverage',
+        icon: Plug,
+        onSelect: () => onNavigate('sources'),
+      },
       {
         id: 'nav-guide',
         group: 'Navigation',

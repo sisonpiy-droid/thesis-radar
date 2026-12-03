@@ -58,9 +58,6 @@ function readOrgPortfolio(
   if (Array.isArray(raw) && raw.length > 0) {
     return raw as PortfolioCompanyRecord[];
   }
-  if (orgId === APP_PLATFORM_CONFIG.defaultOrgId) {
-    return buildDefaultSeedPortfolio(orgId, 'copperline-seed');
-  }
   return [];
 }
 
@@ -380,19 +377,9 @@ export async function POST(req: NextRequest) {
   // ---- 4. Full Multidimensional Opportunity Scoring + Sensitivity + Market Map + Portfolio Overlap ----
   const state = await loadPlatformState();
   const mandate = body.mandate ?? DEFAULT_MANDATE;
-  const baseCandidates: OpportunityCandidateInput[] =
-    Array.isArray(body.candidates) && body.candidates.length > 0
-      ? body.candidates
-      : STARTER_CANDIDATES;
-  const hasStealthBenchmark = baseCandidates.some(
-    (c) =>
-      c.id === DEFAULT_STEALTH_BENCHMARK_CANDIDATE.id ||
-      Boolean(c.isStealth) ||
-      c.companyName.toLowerCase().includes('helion protein compiler')
-  );
-  const candidates: OpportunityCandidateInput[] = hasStealthBenchmark
-    ? baseCandidates
-    : [...baseCandidates, DEFAULT_STEALTH_BENCHMARK_CANDIDATE];
+  const candidates: OpportunityCandidateInput[] = Array.isArray(body.candidates)
+    ? body.candidates
+    : [];
 
   const normalizedWeights = normalizeWeights(body.weights ?? DEFAULT_WEIGHT_PROFILES[0].weights);
   const allPortfolio = readOrgPortfolio(state.domainData, principal.orgId);

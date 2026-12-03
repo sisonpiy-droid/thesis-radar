@@ -9,7 +9,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ['pg'],
+  serverExternalPackages: ['pg', 'exceljs', 'jszip', 'docx', 'pptxgenjs', 'pdf-lib', 'unpdf'],
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },

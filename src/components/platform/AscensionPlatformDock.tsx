@@ -85,8 +85,11 @@ const CLASSIFICATION_LABELS: Record<EvidenceClassification, string> = {
   reported_claim: 'Reported Claim',
   founder_provided: 'Founder Provided',
   user_provided: 'User Provided',
-  model_inference: 'Model Inference',
+  secondary_estimate: 'Secondary Estimate',
+  model_inference: 'Analytical Inference',
+  illustrative_assumption: 'Illustrative Assumption',
   assumption: 'Assumption',
+  hypothesis: 'Hypothesis',
   estimate: 'Estimate',
   forecast: 'Forecast',
   unknown: 'Unknown',
@@ -168,9 +171,9 @@ export function AscensionPlatformDock({
   const [tickStatus, setTickStatus] = useState<string | null>(null);
 
   // Auth / Org state
-  const [authTab, setAuthTab] = useState<'login' | 'register' | 'team'>('login');
+  const [authTab, setAuthTab] = useState<'login' | 'register' | 'team'>('register');
   const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('AscensionDemo#2026');
+  const [loginPassword, setLoginPassword] = useState('');
   const [regName, setRegName] = useState('');
   const [regOrgName, setRegOrgName] = useState('');
   const [regEmail, setRegEmail] = useState('');
@@ -893,36 +896,6 @@ export function AscensionPlatformDock({
                   </div>
 
                   <div className="space-y-2">
-                    {evidenceItems.length === 0 && (
-                      <div className={`rounded-xl border p-4 text-center space-y-2 ${theme.cardBg} ${theme.borderColor}`}>
-                        <div className="text-xs font-medium">
-                          {evidenceSearch.trim()
-                            ? `No persisted provenance ledger entries match "${evidenceSearch.trim()}".`
-                            : 'No provenance evidence records recorded yet.'}
-                        </div>
-                        {evidenceSearch.trim() && (
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEvidenceSearch('');
-                                void loadEvidence('');
-                              }}
-                              className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold ${theme.accentBg} ${theme.accentText}`}
-                            >
-                              Show All Ledger Evidence
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setNewDocRef(evidenceSearch.trim())}
-                              className={`rounded-lg border px-3 py-1.5 text-[11px] ${theme.panelBg} ${theme.borderColor}`}
-                            >
-                              Use &ldquo;{evidenceSearch.trim()}&rdquo; as Source Ref Below
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
                     {evidenceItems.map((ev) => (
                       <div key={ev.id} className={`rounded-xl border p-3 space-y-1.5 ${theme.cardBg} ${theme.borderColor}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1116,7 +1089,9 @@ export function AscensionPlatformDock({
                                   <span>
                                     {s.iteration}. {s.name} ({s.status})
                                   </span>
-                                  <span className="font-mono text-[10px]">{s.durationMs}ms</span>
+                                  <span className="font-mono text-[10px]">
+                                    {s.durationMs !== null && s.durationMs !== undefined ? `${s.durationMs}ms` : 'pending'}
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -1559,7 +1534,7 @@ export function AscensionPlatformDock({
                         className={inputCls}
                       />
                       <div className={`font-mono text-[10px] ${theme.mutedText}`}>
-                        Demo password for seeded workspace accounts: <code>AscensionDemo#2026</code>
+                        Sign in with your registered organisation credentials, or create a new tenant-isolated workspace under Register.
                       </div>
                       <button
                         type="submit"

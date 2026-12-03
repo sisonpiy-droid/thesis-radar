@@ -77,7 +77,7 @@ export function IntegrationsView({
 
     if (webhookConfig.format === 'slack') {
       return {
-        text: `ThesisRadar Alert · ${runResult?.mandate.fundName ?? 'Copperline Ventures'}`,
+        text: `ThesisRadar Alert · ${runResult?.mandate.fundName ?? 'Primary Investment Workspace'}`,
         blocks: [
           {
             type: 'header',
@@ -100,7 +100,7 @@ export function IntegrationsView({
     if (webhookConfig.format === 'affinity') {
       return {
         source: 'ThesisRadar',
-        fund: runResult?.mandate.fundName ?? 'Copperline Ventures',
+        fund: runResult?.mandate.fundName ?? 'Primary Investment Workspace',
         mandate: runResult?.mandate.mandateTitle ?? 'Active Sourcing Mandate',
         records: tier1.map((d) => ({
           organization_name: d.candidate.companyName,

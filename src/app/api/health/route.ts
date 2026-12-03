@@ -1,34 +1,41 @@
 import { NextResponse } from 'next/server';
 import { isAuthSecretConfigured } from '@/lib/platform/auth';
-import { getStorageMode } from '@/lib/platform/store';
+import { listRegisteredStepHandlers } from '@/lib/platform/controlPlane';
+import { SCHEMA_VERSION } from '@/lib/platform/db';
+import { isOpenRouterConfigured, VERIFIED_GOOGLE_MODELS } from '@/lib/platform/openrouter';
+import { getDbStatusSummary, getStorageMode } from '@/lib/platform/store';
 import { ENGINE_VERSION } from '@/lib/radar/engine';
 import { getSourceAdaptersReadiness } from '@/lib/radar/sourceAdapters';
+import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 
 export const runtime = 'nodejs';
 
 export async function GET() {
+  ensureThesisHandlersRegistered();
   return NextResponse.json(
     {
       status: 'ok',
       service: 'thesis-radar',
-      version: ENGINE_VERSION,
-      schemaVersion: '0001_ascension_core',
+      version: `3.0.0-${ENGINE_VERSION}`,
+      schemaVersion: SCHEMA_VERSION,
+      databaseStatus: getDbStatusSummary(),
       storageMode: getStorageMode(),
       authSecretConfigured: isAuthSecretConfigured(),
+      openRouterConfigured: isOpenRouterConfigured(),
+      openRouterDefaultModel: VERIFIED_GOOGLE_MODELS.default,
+      registeredHandlers: listRegisteredStepHandlers(),
       sourceAdapters: getSourceAdaptersReadiness(),
       timestamp: new Date().toISOString(),
       capabilities: [
-        '7-node-sourcing-loop',
-        'live-github-rest-harvester',
-        'hn-algolia-show-hn-adapter',
-        'ssrf-hardened-html-parser',
-        'anti-thesis-hype-skeptic',
-        'thesis-compiler-and-critique-agent',
-        'sparse-data-stealth-scoring',
-        'portfolio-overlap-conflict-synergy',
-        'meridian-ascension-handoff-1.0',
-        'byok-multi-llm',
-        'hmac-webhook-dispatcher',
+        'autonomous-25-section-thesis-engine',
+        'isolated-toys-reference-case-2026-12-02',
+        'deterministic-financial-and-robustness-lab',
+        'editable-7-criterion-rubric-studio',
+        'point-in-time-historical-backtester',
+        'real-binary-exports-pdf-docx-pptx-xlsx-csv',
+        'meridian-ascension-handoff-1.0-thesis-transfer',
+        'live-github-hn-wikipedia-web-harvester',
+        'google-only-openrouter-gateway',
       ],
     },
     { status: 200 }

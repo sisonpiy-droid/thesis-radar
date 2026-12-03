@@ -5,6 +5,40 @@ import crypto from 'node:crypto';
 import type { EvidenceRecord } from '../platform/types';
 import type { EvaluatedOpportunity } from './opportunityEngine';
 import type { RankedStartupDossier, StartupCandidateInput } from './types';
+import type { InvestmentRubric, ScoredCompanyRecord, ThesisDocument } from './v3Types';
+
+export interface ThesisMeridianTransferBundle {
+  thesisId: string;
+  thesisTitle: string;
+  thesisVersion: number;
+  provenance: string;
+  industry: string;
+  geography: string;
+  convictionLevel: string;
+  rubric: {
+    name: string;
+    version: number;
+    criteria: InvestmentRubric['criteria'];
+    mandatoryGates: string[];
+    exclusions: string[];
+  };
+  financialSummary: {
+    currencySymbol: string;
+    unitLabel: string;
+    baseSomRevenue: number;
+    shareOfSamForTargetPct: number;
+    contributionMarginPct: number;
+    ltvToPaidCac: number;
+    expectedMoic: number;
+    entryPostMoney: number;
+    checkSize: number;
+  };
+  evidenceRegister: Array<{ id: string; tag: string; claim: string; source: string; period: string }>;
+  hypotheses: string[];
+  diligenceQuestions: string[];
+  redTeamHighlights: Array<{ area: string; question: string; uncertainty: string; researchNeeded: string }>;
+  deepLinkPath: string;
+}
 
 export interface ThesisRadarMeridianHandoffPacket {
   schemaVersion: 'ascension-handoff-1.0';
@@ -30,6 +64,7 @@ export interface ThesisRadarMeridianHandoffPacket {
   knownUnknowns: string[];
   researchPriorities: string[];
   recommendedCheckM?: number;
+  thesisTransfer?: ThesisMeridianTransferBundle;
 }
 
 export type MeridianFeedbackStatus =
@@ -87,6 +122,7 @@ export function buildAscensionHandoffPacket(input: {
   researchPriorities?: string[];
   recommendedCheckM?: number;
   evidenceRecords?: EvidenceRecord[];
+  thesisTransfer?: ThesisMeridianTransferBundle;
 }): ThesisRadarMeridianHandoffPacket {
   const baseSignals = [...(input.signals ?? [])];
 
@@ -142,7 +178,121 @@ export function buildAscensionHandoffPacket(input: {
       typeof input.recommendedCheckM === 'number' && Number.isFinite(input.recommendedCheckM)
         ? Number(input.recommendedCheckM.toFixed(2))
         : undefined,
+    thesisTransfer: input.thesisTransfer,
   };
+}
+
+export function buildHandoffFromThesis(params: {
+  sourceOrgName: string;
+  thesis: ThesisDocument;
+  company?: ScoredCompanyRecord;
+  evidenceRecords?: EvidenceRecord[];
+}): ThesisRadarMeridianHandoffPacket {
+  const { thesis } = params;
+  const targetCompany =
+    params.company ??
+    thesis.companies.find((c) => c.funnelStatus === 'diligence_priority') ??
+    thesis.companies[0];
+
+  const fp = thesis.rubric.fundParameters;
+  const baseScen = thesis.marketSizing.scenarios[1];
+  const memo = targetCompany
+    ? thesis.investmentMemos.find((m) => m.companyId === targetCompany.id)
+    : thesis.investmentMemos[0];
+
+  const thesisTransfer: ThesisMeridianTransferBundle = {
+    thesisId: thesis.id,
+    thesisTitle: thesis.title,
+    thesisVersion: thesis.version,
+    provenance: thesis.provenance,
+    industry: thesis.industry,
+    geography: thesis.geography,
+    convictionLevel: thesis.executiveSummary.convictionLevel,
+    rubric: {
+      name: thesis.rubric.name,
+      version: thesis.rubric.version,
+      criteria: thesis.rubric.criteria,
+      mandatoryGates: thesis.rubric.mandatoryGates.map((g) => `${g.label}: ${g.expression}`),
+      exclusions: thesis.rubric.exclusions.map((e) => `${e.label}: ${e.expression}`),
+    },
+    financialSummary: {
+      currencySymbol: fp.currencySymbol,
+      unitLabel: fp.unitLabel,
+      baseSomRevenue: baseScen.somBrandNetRevenue,
+      shareOfSamForTargetPct: baseScen.shareSamLikeForLikePct,
+      contributionMarginPct: thesis.unitEconomics.contributionMarginPct,
+      ltvToPaidCac: thesis.unitEconomics.ltvToPaidCac,
+      expectedMoic: thesis.ventureReturns.expectedMoic,
+      entryPostMoney: thesis.ventureReturns.input.entryPostMoney,
+      checkSize: thesis.ventureReturns.input.checkSize,
+    },
+    evidenceRegister: thesis.evidenceRegister.slice(0, 30).map((e) => ({
+      id: e.id,
+      tag: e.tag,
+      claim: e.claim,
+      source: e.source,
+      period: e.period,
+    })),
+    hypotheses: [
+      thesis.centralThesis.nonConsensusView.headline,
+      ...thesis.rubric.exploratoryHypotheses.map((h) => `${h.label}: ${h.expression}`),
+    ],
+    diligenceQuestions: [
+      ...(memo?.investmentConditions ?? []),
+      ...thesis.primaryResearchPlan.outstandingItems,
+    ],
+    redTeamHighlights: thesis.redTeamReview.questions.slice(0, 10).map((q) => ({
+      area: q.area,
+      question: q.question,
+      uncertainty: q.uncertainty,
+      researchNeeded: q.researchNeeded,
+    })),
+    deepLinkPath: `/deals/import?source=thesis-radar&thesisId=${encodeURIComponent(thesis.id)}`,
+  };
+
+  const signals = thesis.evidenceRegister.slice(0, 8).map((e) => ({
+    id: e.id,
+    channel: `evidence:${e.tag}`,
+    label: `${e.source} (${e.period})`,
+    evidence: e.claim,
+  }));
+
+  const knownUnknowns = Array.from(
+    new Set([
+      ...(targetCompany?.knownUnknowns ?? []),
+      ...thesis.consumerEvidence.unvalidatableWithoutPrimary,
+    ])
+  );
+
+  const researchPriorities = Array.from(
+    new Set([
+      ...(memo?.investmentConditions ?? []),
+      ...thesis.primaryResearchPlan.outstandingItems,
+    ])
+  );
+
+  return buildAscensionHandoffPacket({
+    sourceOrgName: params.sourceOrgName,
+    companyName: targetCompany?.companyName ?? `${thesis.industry} Thesis Deal`,
+    websiteUrl: targetCompany?.websiteUrl,
+    githubRepo: targetCompany?.githubRepo,
+    sector: thesis.industry,
+    stage: targetCompany?.stage ?? fp.stageFocus,
+    geography: targetCompany?.geography ?? thesis.geography,
+    founderSummary:
+      memo?.lines.find((l) => l.item.toLowerCase().includes('founder'))?.content ??
+      'Founder background requires primary diligence verification.',
+    pitchSummary: targetCompany?.revenueSummary ?? thesis.executiveSummary.revisedAnswer,
+    thesisMatchScore: targetCompany?.centreScore ?? 65,
+    researchConfidence: targetCompany?.knownWeightPct ?? 50,
+    signals,
+    knownUnknowns,
+    researchPriorities,
+    recommendedCheckM:
+      fp.currency === 'USD_M' ? fp.checkSize : Number((fp.checkSize / (fp.fxInrPerUsd / 10)).toFixed(2)),
+    evidenceRecords: params.evidenceRecords,
+    thesisTransfer,
+  });
 }
 
 export function buildHandoffFromDossier(params: {

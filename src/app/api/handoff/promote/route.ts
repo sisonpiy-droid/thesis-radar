@@ -10,9 +10,11 @@ import {
 } from '@/lib/platform/store';
 import {
   buildAscensionHandoffPacket,
+  buildHandoffFromThesis,
   type ThesisRadarMeridianHandoffPacket,
 } from '@/lib/radar/handoff';
 import { validateExternalUrlWithDns } from '@/lib/radar/security';
+import { ensureThesisHandlersRegistered, getOrgThesis } from '@/lib/radar/thesisGenerator';
 
 export const runtime = 'nodejs';
 
@@ -39,8 +41,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
-  if (!hasRoleAtLeast(principal.role, 'analyst')) {
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot promote deals to MeridianVC.' },
       { status: 403 }
@@ -48,6 +51,8 @@ export async function POST(req: NextRequest) {
   }
 
   let body: {
+    thesisId?: string;
+    companyId?: string;
     entityId?: string;
     companyName?: string;
     websiteUrl?: string;
@@ -71,9 +76,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  const companyName = (body.companyName ?? '').trim();
+  const thesisObj = body.thesisId ? await getOrgThesis(principal, body.thesisId) : null;
+  if (body.thesisId && !thesisObj) {
+    return NextResponse.json({ error: 'Requested thesisId not found or access denied.' }, { status: 404 });
+  }
+
+  const companyName = (
+    body.companyName ??
+    (thesisObj
+      ? (body.companyId
+          ? thesisObj.companies.find((c) => c.id === body.companyId)?.companyName
+          : thesisObj.companies.find((c) => c.funnelStatus === 'diligence_priority')?.companyName ??
+            thesisObj.companies[0]?.companyName) ?? `${thesisObj.industry} Thesis Deal`
+      : '')
+  ).trim();
   if (!companyName) {
-    return NextResponse.json({ error: 'companyName is required to build a handoff packet.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'companyName or thesisId is required to build a handoff packet.' },
+      { status: 400 }
+    );
   }
 
   // Optional SSRF-safe validation if dispatching to a configured MeridianVC endpoint
@@ -108,7 +129,20 @@ export async function POST(req: NextRequest) {
     );
 
     const twinAttrs = (twin?.attributes ?? {}) as Record<string, unknown>;
-    const packet = buildAscensionHandoffPacket({
+    const packet = thesisObj
+      ? buildHandoffFromThesis({
+          sourceOrgName: principal.orgName,
+          thesis: thesisObj,
+          company: body.companyId
+            ? thesisObj.companies.find((c) => c.id === body.companyId)
+            : body.companyName
+              ? thesisObj.companies.find(
+                  (c) => c.companyName.toLowerCase() === body.companyName!.trim().toLowerCase()
+                )
+              : undefined,
+          evidenceRecords: linkedEvidence,
+        })
+      : buildAscensionHandoffPacket({
       sourceOrgName: principal.orgName,
       companyName,
       websiteUrl:

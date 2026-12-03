@@ -1,9 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolvePrincipal } from '@/lib/platform/auth';
-import { createControlPlaneRun, listControlPlaneRuns } from '@/lib/platform/controlPlane';
+import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import {
+  createControlPlaneRun,
+  listControlPlaneRuns,
+  type CustomStepSpec,
+} from '@/lib/platform/controlPlane';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import type { AgentRunRecord, LoopType, RunTrigger } from '@/lib/platform/types';
+import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
+
+export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
+  ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
   const stateParam = req.nextUrl.searchParams.get('state') as AgentRunRecord['state'] | null;
   const loopParam = req.nextUrl.searchParams.get('loopType') as LoopType | null;
@@ -15,7 +24,22 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  ensureThesisHandlersRegistered();
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json({ error: originCheck.reason }, { status: 403 });
+  }
+
   const principal = await resolvePrincipal(req);
+  try {
+    assertRole(principal, 'analyst');
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Unauthorized' },
+      { status: principal.authenticated ? 403 : 401 }
+    );
+  }
+
   let body: {
     workflowType?: string;
     loopType?: LoopType;
@@ -27,8 +51,8 @@ export async function POST(req: NextRequest) {
     approvalRequired?: boolean;
     approvalReason?: string;
     inputRefs?: Record<string, unknown>;
-    executeDetached?: boolean;
-    simulateFailureOnce?: boolean;
+    customSteps?: CustomStepSpec[];
+    queueOnly?: boolean;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -48,8 +72,8 @@ export async function POST(req: NextRequest) {
       approvalRequired: body.approvalRequired,
       approvalReason: body.approvalReason,
       inputRefs: body.inputRefs,
-      executeDetached: body.executeDetached,
-      simulateFailureOnce: body.simulateFailureOnce,
+      customSteps: body.customSteps,
+      queueOnly: body.queueOnly,
     });
     return NextResponse.json(res, { status: res.deduplicated ? 200 : 201 });
   } catch (err) {

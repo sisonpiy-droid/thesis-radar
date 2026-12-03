@@ -87,10 +87,7 @@ function normalizeWorkspace(ws: Partial<FundWorkspace>, idx: number): FundWorksp
     badge: ws.badge?.trim() || `${mandate.geographyFocus} · ${mandate.stageFocus}`,
     createdAt: ws.createdAt || new Date().toISOString(),
     mandate,
-    candidates:
-      Array.isArray(ws.candidates) && ws.candidates.length > 0
-        ? ws.candidates
-        : STARTER_CANDIDATES.map((c) => ({ ...c })),
+    candidates: Array.isArray(ws.candidates) ? ws.candidates : [],
     pipelineStatuses:
       ws.pipelineStatuses && typeof ws.pipelineStatuses === 'object' ? ws.pipelineStatuses : {},
     dealOwners: ws.dealOwners && typeof ws.dealOwners === 'object' ? ws.dealOwners : {},
@@ -180,12 +177,12 @@ export function saveWorkspaces(workspaces: FundWorkspace[]): void {
 }
 
 export function loadActiveWorkspaceId(workspaces: FundWorkspace[]): string {
-  if (typeof window === 'undefined') return workspaces[0]?.id ?? 'ws-copperline-ai';
+  if (typeof window === 'undefined') return workspaces[0]?.id ?? 'ws-primary-workspace';
   const saved = window.localStorage.getItem(KEYS.activeWorkspaceId);
   if (saved && workspaces.some((w) => w.id === saved)) {
     return saved;
   }
-  return workspaces[0]?.id ?? 'ws-copperline-ai';
+  return workspaces[0]?.id ?? 'ws-primary-workspace';
 }
 
 export function saveActiveWorkspaceId(id: string): void {
@@ -265,13 +262,13 @@ export function saveMandate(mandate: SourcingMandate): void {
 }
 
 export function loadCandidates(): StartupCandidateInput[] {
-  if (typeof window === 'undefined') return STARTER_CANDIDATES;
+  if (typeof window === 'undefined') return [];
   const saved = readJson<StartupCandidateInput[] | null>(
     window.localStorage,
     KEYS.candidates,
     null
   );
-  return Array.isArray(saved) && saved.length > 0 ? saved : STARTER_CANDIDATES;
+  return Array.isArray(saved) ? saved : [];
 }
 
 export function saveCandidates(list: StartupCandidateInput[]): void {

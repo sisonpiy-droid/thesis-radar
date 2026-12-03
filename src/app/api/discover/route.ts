@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
     const candidates: StartupCandidateInput[] = Array.isArray(body.candidates)
       ? body.candidates
-      : STARTER_CANDIDATES;
+      : [];
 
     if (candidates.length > 100) {
       return NextResponse.json(

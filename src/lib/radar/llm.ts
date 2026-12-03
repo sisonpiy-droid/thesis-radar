@@ -1,10 +1,16 @@
+import {
+  VERIFIED_GOOGLE_MODELS,
+  callGoogleViaOpenRouter,
+  getOpenRouterApiKey,
+  normalizeGoogleModelId,
+} from '@/lib/platform/openrouter';
 import type { LlmConfig, LlmProvider } from './types';
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
   local: 'local-signal-engine-v1',
-  gemini: 'gemini-2.5-flash',
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-3-5-haiku-latest',
+  gemini: VERIFIED_GOOGLE_MODELS.default,
+  openai: VERIFIED_GOOGLE_MODELS.default,
+  anthropic: VERIFIED_GOOGLE_MODELS.default,
 };
 
 export interface ResolvedLlmConfig {
@@ -34,19 +40,17 @@ export interface LlmSynthesisResult {
 }
 
 function getEnvApiKey(provider: LlmProvider): string | undefined {
-  if (provider === 'gemini') return process.env.GEMINI_API_KEY?.trim() || undefined;
-  if (provider === 'openai') return process.env.OPENAI_API_KEY?.trim() || undefined;
-  if (provider === 'anthropic') return process.env.ANTHROPIC_API_KEY?.trim() || undefined;
-  return undefined;
+  if (provider === 'local') return undefined;
+  return getOpenRouterApiKey() || undefined;
 }
 
 /**
  * Resolves effective LLM configuration in priority order:
- * (1) Per-request BYOK apiKey, (2) server env var for selected provider, (3) local engine fallback.
+ * (1) Per-request BYOK OpenRouter key, (2) OPENROUTER_API_KEY env var, (3) local engine fallback.
+ * Strictly permits Google models ("google/...") via OpenRouter only.
  */
 export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
-  const provider: LlmProvider = input?.provider ?? 'local';
-  const model = input?.model?.trim() || DEFAULT_MODELS[provider];
+  const provider: LlmProvider = input?.provider ?? (getOpenRouterApiKey() ? 'gemini' : 'local');
 
   if (provider === 'local') {
     return {
@@ -54,6 +58,21 @@ export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
       model: DEFAULT_MODELS.local,
       isLive: false,
     };
+  }
+
+  if (provider === 'openai' || provider === 'anthropic') {
+    return {
+      provider,
+      model: input?.model?.trim() || DEFAULT_MODELS[provider],
+      isLive: false,
+    };
+  }
+
+  let model: string = VERIFIED_GOOGLE_MODELS.default;
+  try {
+    model = normalizeGoogleModelId(input?.model, 'default');
+  } catch {
+    model = input?.model?.trim() || VERIFIED_GOOGLE_MODELS.default;
   }
 
   const inlineKey = input?.apiKey?.trim() || undefined;
@@ -69,7 +88,7 @@ export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
   }
 
   return {
-    provider,
+    provider: 'gemini',
     model,
     apiKey,
     isLive: true,
@@ -97,123 +116,34 @@ async function callProviderRaw(
   prompt: string,
   timeoutMs = 8000
 ): Promise<{ ok: boolean; text?: string; error?: string }> {
-  if (!resolved.isLive || !resolved.apiKey) {
-    return { ok: false, error: 'No API key configured.' };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    if (resolved.provider === 'gemini') {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        resolved.model
-      )}:generateContent?key=${encodeURIComponent(resolved.apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 280 },
-        }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        return { ok: false, error: mapProviderHttpError('gemini', res.status) };
-      }
-
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? '')
-        .join('')
-        .trim();
-      return text ? { ok: true, text } : { ok: false, error: 'Gemini returned an empty response.' };
-    }
-
-    if (resolved.provider === 'openai') {
-      const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${resolved.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: resolved.model,
-          temperature: 0.2,
-          max_tokens: 280,
-          messages: [
-            {
-              role: 'system',
-              content:
-                'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2].',
-            },
-            { role: 'user', content: prompt },
-          ],
-        }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        return { ok: false, error: mapProviderHttpError('openai', res.status) };
-      }
-
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = data.choices?.[0]?.message?.content?.trim();
-      return text ? { ok: true, text } : { ok: false, error: 'OpenAI returned an empty response.' };
-    }
-
-    if (resolved.provider === 'anthropic') {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': resolved.apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: resolved.model,
-          max_tokens: 280,
-          temperature: 0.2,
-          messages: [{ role: 'user', content: prompt }],
-        }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        return { ok: false, error: mapProviderHttpError('anthropic', res.status) };
-      }
-
-      const data = (await res.json()) as {
-        content?: Array<{ type?: string; text?: string }>;
-      };
-      const text = data.content
-        ?.filter((c) => c.type === 'text')
-        .map((c) => c.text ?? '')
-        .join('')
-        .trim();
-      return text
-        ? { ok: true, text }
-        : { ok: false, error: 'Anthropic returned an empty response.' };
-    }
-
-    return { ok: false, error: 'Unsupported provider.' };
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
+  if (resolved.provider === 'openai' || resolved.provider === 'anthropic') {
     return {
       ok: false,
-      error: isAbort
-        ? `${resolved.provider} request timed out after ${timeoutMs}ms.`
-        : `Network error connecting to ${resolved.provider}.`,
+      error: 'POLICY_BLOCKED: Only Google models ("google/...") via OpenRouter are permitted.',
     };
-  } finally {
-    clearTimeout(timer);
   }
+  if (!resolved.isLive || !resolved.apiKey) {
+    return { ok: false, error: 'OPENROUTER_API_KEY is not configured.' };
+  }
+
+  const res = await callGoogleViaOpenRouter({
+    apiKey: resolved.apiKey,
+    model: resolved.model,
+    systemPrompt:
+      'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2].',
+    userPrompt: prompt,
+    temperature: 0.2,
+    maxTokens: 280,
+    timeoutMs,
+  });
+
+  if (!res.ok || !res.text) {
+    return {
+      ok: false,
+      error: res.error || mapProviderHttpError('gemini', res.httpStatus ?? 503),
+    };
+  }
+  return { ok: true, text: res.text };
 }
 
 /**
