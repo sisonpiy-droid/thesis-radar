@@ -1268,7 +1268,7 @@ export function ThesisRadarApp({
   const hypeCount = runResult?.summary.hypeTrapsCaught ?? 0;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col overflow-x-hidden">
       {/* Compact Floating Top Command Pill Dock (NO Left Sidebar) */}
       <header className="sticky top-0 z-30 pt-3 px-3 sm:px-5 lg:px-8">
         <div className="max-w-[1440px] mx-auto space-y-2">

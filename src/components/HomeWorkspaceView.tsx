@@ -61,18 +61,18 @@ export function HomeWorkspaceView({
   return (
     <div className="space-y-6">
       {/* Institutional Editorial Hero */}
-      <section className="espresso-card rounded-2xl p-6 sm:p-8 relative overflow-hidden">
+      <section className="espresso-card rounded-2xl p-4 sm:p-8 relative overflow-hidden">
         <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[#E07A5F]/10 blur-3xl pointer-events-none" />
         <div className="absolute -left-24 -bottom-24 h-64 w-64 rounded-full bg-[#2EC4B6]/8 blur-3xl pointer-events-none" />
 
-        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[11px] font-mono uppercase tracking-wider">
-              <Radar className="h-3.5 w-3.5" />
-              Autonomous Investment Thesis &amp; Startup Sourcing Platform
+        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4 min-w-0">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/35 text-[#E07A5F] text-[10px] sm:text-[11px] font-mono uppercase tracking-wider max-w-full flex-wrap">
+              <Radar className="h-3.5 w-3.5 shrink-0" />
+              <span className="break-words">Autonomous Investment Thesis &amp; Startup Sourcing Platform</span>
             </div>
 
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F5EFE6] leading-[1.12] tracking-tight">
+            <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#F5EFE6] leading-[1.14] tracking-tight break-words">
               Underwrite Any Sector With{' '}
               <span className="text-[#E07A5F]">Deterministic Math &amp; Audited Evidence.</span>
             </h1>
