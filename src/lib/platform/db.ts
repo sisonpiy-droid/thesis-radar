@@ -460,6 +460,19 @@ async function createSqliteAdapter(dbFilePath: string): Promise<RelationalDb> {
   return adapter;
 }
 
+function normalizePgRow<T>(row: T): T {
+  if (!row || typeof row !== 'object') return row;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row as Record<string, unknown>)) {
+    out[k] = v instanceof Date ? v.toISOString() : v;
+  }
+  return out as T;
+}
+
+function normalizePgParams(params: unknown[] = []): unknown[] {
+  return params.map((p) => (p instanceof Date ? p.toISOString() : p));
+}
+
 async function createPostgresAdapter(connectionString: string): Promise<RelationalDb> {
   const { Pool: PgPool } = await import('pg');
   const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
@@ -485,8 +498,8 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
   const adapter: RelationalDb = {
     kind: 'postgresql',
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<SqlResult<T>> {
-      const res = await pool.query(sql, params);
-      return { rows: res.rows as T[], rowCount: res.rowCount ?? res.rows.length };
+      const res = await pool.query(sql, normalizePgParams(params));
+      return { rows: (res.rows as T[]).map(normalizePgRow), rowCount: res.rowCount ?? res.rows.length };
     },
     async exec(sql: string): Promise<void> {
       await pool.query(sql);
@@ -496,8 +509,8 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
       const txAdapter: RelationalDb = {
         kind: 'postgresql',
         async query<R = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<SqlResult<R>> {
-          const res = await client.query(sql, params);
-          return { rows: res.rows as R[], rowCount: res.rowCount ?? res.rows.length };
+          const res = await client.query(sql, normalizePgParams(params));
+          return { rows: (res.rows as R[]).map(normalizePgRow), rowCount: res.rowCount ?? res.rows.length };
         },
         async exec(sql: string): Promise<void> {
           await client.query(sql);
