@@ -123,14 +123,14 @@ interface ThesisRadarAppProps {
 
 const ESPRESSO_COPPER_THEME: PlatformTheme = {
   mode: 'dark',
-  accentBg: 'bg-[#E07A5F]',
-  accentText: 'text-[#0E0C0A]',
-  accentBorder: 'border-[#E07A5F]',
-  panelBg: 'bg-[#171411]/95',
-  cardBg: 'bg-[#211C17]',
-  borderColor: 'border-[#332B23]',
-  primaryText: 'text-[#F5EFE6]',
-  mutedText: 'text-[#B8ADA0]',
+  accentBg: 'bg-[#D93A0F]',
+  accentText: 'text-[#E4EAE7]',
+  accentBorder: 'border-[#D93A0F]',
+  panelBg: 'bg-[#FBFAF6]/95',
+  cardBg: 'bg-[#DFE6E2]',
+  borderColor: 'border-[#B3C6BC]',
+  primaryText: 'text-[#14171A]',
+  mutedText: 'text-[#3F4542]',
 };
 
 type NavGroupId = 'research' | 'opportunities' | 'intelligence' | 'administration';
@@ -1270,24 +1270,24 @@ export function ThesisRadarApp({
   return (
     <div className="min-h-screen flex flex-col overflow-x-hidden">
       {/* Compact Floating Top Command Pill Dock (NO Left Sidebar) */}
-      <header className="sticky top-0 z-30 pt-3 px-3 sm:px-5 lg:px-8">
-        <div className="max-w-[1440px] mx-auto space-y-2">
+      <header className="md:sticky md:top-0 lg:static z-30 px-3 sm:px-5 lg:px-8 bg-[#E4EAE7] border-b border-[#14171A]">
+        <div className="max-w-[1440px] mx-auto">
           {/* Row 1: Floating Command Pill Dock */}
-          <div className="rounded-2xl bg-[#161310]/92 backdrop-blur-xl border border-[#2F2821] shadow-[0_12px_36px_rgba(0,0,0,0.48)] px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
+          <div className="py-3 flex items-center justify-between gap-4">
             {/* Brand Identity (White-Label Synced) */}
             <button
               type="button"
               onClick={() => setActiveView('home')}
-              className="flex items-center gap-2.5 shrink-0 group text-left"
+              className="flex items-center gap-2.5 shrink-0 group text-left lg:hidden"
             >
-              <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-[#E07A5F] to-[#B8573E] flex items-center justify-center shadow-[0_0_16px_rgba(224,122,95,0.35)]">
-                <Radar className="h-[18px] w-[18px] text-[#0E0C0A] stroke-[2.3]" />
+              <div className="h-7 w-7 bg-[#14171A] flex items-center justify-center">
+                <span className="block h-2.5 w-2.5 bg-[#D93A0F]" />
               </div>
               <div className="leading-none">
-                <div className="font-display text-sm sm:text-[15px] font-bold tracking-tight text-[#F5EFE6] group-hover:text-[#E07A5F] transition flex items-center gap-1.5">
+                <div className="font-display text-[15px] font-semibold tracking-tight text-[#14171A] group-hover:text-[#D93A0F] transition flex items-center gap-1.5">
                   <span>ThesisRadar</span>
                 </div>
-                <div className="text-[10px] font-mono text-[#857A6D] mt-0.5 hidden sm:block max-w-[150px] truncate">
+                <div className="text-[10px] font-mono text-[#626A66] mt-0.5 hidden sm:block max-w-[150px] truncate">
                   {firmBranding.firmDisplayName.toUpperCase()}
                 </div>
               </div>
@@ -1296,7 +1296,7 @@ export function ThesisRadarApp({
             {/* Desktop 4-Group Institutional Navigation (Section 17) */}
             <nav
               aria-label="Primary navigation groups"
-              className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#100E0C] border border-[#26201B]"
+              className="hidden md:flex lg:hidden items-stretch gap-6 self-stretch"
             >
               {NAV_GROUPS.map((group) => {
                 const activeGroupId = getNavGroupForView(activeView);
@@ -1305,15 +1305,16 @@ export function ThesisRadarApp({
                   <button
                     key={group.id}
                     type="button"
+                    aria-current={isGroupActive ? 'page' : undefined}
                     onClick={() => {
                       if (!isGroupActive) {
                         setActiveView(group.defaultView);
                       }
                     }}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                    className={`text-[13px] font-medium transition whitespace-nowrap border-b-2 -mb-3 pb-3 pt-1 ${
                       isGroupActive
-                        ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold shadow-[0_2px_12px_rgba(224,122,95,0.3)]'
-                        : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
+                        ? 'border-[#D93A0F] text-[#14171A]'
+                        : 'border-transparent text-[#626A66] hover:text-[#14171A]'
                     }`}
                   >
                     {group.label}
@@ -1327,12 +1328,12 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+                className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 border border-[#14171A]/30 hover:border-[#14171A] text-xs text-[#3F4542] hover:text-[#14171A] transition"
                 aria-label="Open command palette"
               >
-                <Search className="h-3.5 w-3.5 text-[#E07A5F]" />
+                <Search className="h-3.5 w-3.5 text-[#D93A0F]" />
                 <span className="hidden sm:inline">Quick Jump</span>
-                <kbd className="px-1.5 py-0.5 rounded bg-[#120F0D] border border-[#2A241E] font-mono text-[10px] text-[#D4A373]">
+                <kbd className="font-mono text-[10px] text-[#626A66]">
                   ⌘K
                 </kbd>
               </button>
@@ -1340,7 +1341,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="md:hidden p-2 rounded-xl bg-[#211C17] border border-[#332B23] text-[#F5EFE6]"
+                className="md:hidden p-2 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-[#14171A]"
                 aria-label="Open navigation menu"
               >
                 <Menu className="h-4 w-4" />
@@ -1349,10 +1350,10 @@ export function ThesisRadarApp({
           </div>
 
           {/* Row 2: Contextual Group Sub-Nav + Workspace Switcher */}
-          <div className="rounded-xl bg-[#13100E]/92 backdrop-blur-md border border-[#26201B] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="border-t border-[#BECEC6] py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {/* Contextual sub-tabs for active Section 17 group */}
-              <div className="hidden md:flex items-center gap-1">
+              <div className="hidden md:flex lg:hidden items-center gap-1">
                 {(NAV_GROUPS.find((g) => g.id === getNavGroupForView(activeView)) ?? NAV_GROUPS[0]).items.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeView === item.id;
@@ -1360,21 +1361,22 @@ export function ThesisRadarApp({
                     <button
                       key={item.id}
                       type="button"
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={() => setActiveView(item.id)}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition whitespace-nowrap ${
                         isActive
-                          ? 'bg-[#26201A] border border-[#E07A5F]/50 text-[#F5EFE6] font-semibold'
-                          : 'border border-transparent text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
+                          ? 'border border-transparent bg-[#14171A] text-[#E4EAE7] font-semibold'
+                          : 'border border-transparent text-[#3F4542] hover:text-[#14171A] hover:bg-[#D7E1DC]'
                       }`}
                     >
-                      <Icon className={`h-3 w-3 ${isActive ? 'text-[#E07A5F]' : 'text-[#857A6D]'}`} />
+                      <Icon className={`h-3 w-3 ${isActive ? 'text-[#E4EAE7]' : 'text-[#626A66]'}`} />
                       {item.label}
                     </button>
                   );
                 })}
               </div>
 
-              <span className="text-[#3A3128] hidden lg:inline">|</span>
+              <span className="text-[#A5B9AF] hidden lg:inline">|</span>
 
               {/* Crisp Multi-Fund Workspace Switcher Dropdown */}
               <div ref={wsDropdownRef} className="relative">
@@ -1383,17 +1385,17 @@ export function ThesisRadarApp({
                   onClick={() => setWsDropdownOpen((o) => !o)}
                   aria-expanded={wsDropdownOpen}
                   aria-haspopup="listbox"
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#1D1814] hover:bg-[#26201A] border border-[#3A3128] text-xs font-semibold text-[#F5EFE6] transition"
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#D7E1DC] border border-[#A5B9AF] text-xs font-semibold text-[#14171A] transition"
                 >
-                  <span className="h-2 w-2 rounded-full bg-[#2EC4B6] shrink-0" />
+                  <span className="h-2 w-2 rounded-full bg-[#17694A] shrink-0" />
                   <span className="truncate max-w-[200px] sm:max-w-[260px]">
                     {activeWorkspace.name}
                   </span>
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#13100E] border border-[#2A241E] font-mono text-[9.5px] text-[#D4A373]">
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#ECF1EE] border border-[#BECEC6] font-mono text-[9.5px] text-[#8A5A12]">
                     {activeWorkspace.badge}
                   </span>
                   <ChevronDown
-                    className={`h-3.5 w-3.5 text-[#D4A373] transition-transform ${
+                    className={`h-3.5 w-3.5 text-[#8A5A12] transition-transform ${
                       wsDropdownOpen ? 'rotate-180' : ''
                     }`}
                   />
@@ -1403,14 +1405,14 @@ export function ThesisRadarApp({
                   <div
                     role="listbox"
                     aria-label="Switch fund workspace"
-                    className="absolute left-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden z-50"
+                    className="absolute left-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-[#FBFAF6] border border-[#A5B9AF] border-[#14171A] overflow-hidden z-50"
                   >
-                    <div className="px-3.5 py-2.5 border-b border-[#26201B] flex items-center justify-between bg-[#13100E]">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D] inline-flex items-center gap-1.5">
-                        <Building2 className="h-3 w-3 text-[#E07A5F]" />
+                    <div className="px-3.5 py-2.5 border-b border-[#D7E1DC] flex items-center justify-between bg-[#ECF1EE]">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#626A66] inline-flex items-center gap-1.5">
+                        <Building2 className="h-3 w-3 text-[#D93A0F]" />
                         Fund &amp; Thesis Workspaces ({workspaces.length})
                       </span>
-                      <span className="text-[10px] font-mono text-[#D4A373]">
+                      <span className="text-[10px] font-mono text-[#8A5A12]">
                         {firmBranding.accentBadge}
                       </span>
                     </div>
@@ -1423,8 +1425,8 @@ export function ThesisRadarApp({
                             key={ws.id}
                             className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition ${
                               isActive
-                                ? 'bg-[#26201A] border border-[#E07A5F]/45'
-                                : 'border border-transparent hover:bg-[#201B16]'
+                                ? 'bg-[#D7E1DC] border border-[#D93A0F]/45'
+                                : 'border border-transparent hover:bg-[#D7E1DC]'
                             }`}
                           >
                             <button
@@ -1434,16 +1436,16 @@ export function ThesisRadarApp({
                             >
                               <span className="mt-0.5 shrink-0">
                                 {isActive ? (
-                                  <Check className="h-3.5 w-3.5 text-[#2EC4B6]" />
+                                  <Check className="h-3.5 w-3.5 text-[#17694A]" />
                                 ) : (
-                                  <span className="block h-3.5 w-3.5 rounded-full border border-[#3A3128]" />
+                                  <span className="block h-3.5 w-3.5 rounded-full border border-[#A5B9AF]" />
                                 )}
                               </span>
                               <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[#F5EFE6] truncate">
+                                <div className="text-xs font-semibold text-[#14171A] truncate">
                                   {ws.name}
                                 </div>
-                                <div className="text-[10px] font-mono text-[#857A6D] truncate">
+                                <div className="text-[10px] font-mono text-[#626A66] truncate">
                                   {ws.badge} · {ws.candidates.length} startups ·{' '}
                                   {ws.mandate.targetCheckRange}
                                 </div>
@@ -1454,7 +1456,7 @@ export function ThesisRadarApp({
                                 type="button"
                                 onClick={() => void handleDeleteWorkspace(ws.id)}
                                 title={`Delete ${ws.name}`}
-                                className="p-1 rounded-lg text-[#857A6D] hover:text-[#E63946] hover:bg-[#171411] shrink-0"
+                                className="p-1 rounded-lg text-[#626A66] hover:text-[#B3122A] hover:bg-[#FBFAF6] shrink-0"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -1464,11 +1466,11 @@ export function ThesisRadarApp({
                       })}
                     </div>
 
-                    <div className="p-2 border-t border-[#26201B] bg-[#13100E]">
+                    <div className="p-2 border-t border-[#D7E1DC] bg-[#ECF1EE]">
                       <button
                         type="button"
                         onClick={openNewWorkspaceCreator}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#E07A5F]/15 hover:bg-[#E07A5F] border border-[#E07A5F]/40 text-[#E07A5F] hover:text-[#0E0C0A] font-semibold text-xs transition"
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#D93A0F]/15 hover:bg-[#D93A0F] border border-[#D93A0F]/40 text-[#D93A0F] hover:text-[#E4EAE7] font-semibold text-xs transition"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         + New Thesis Workspace
@@ -1478,15 +1480,15 @@ export function ThesisRadarApp({
                 )}
               </div>
 
-              <span className="text-[#3A3128] hidden md:inline">|</span>
-              <span className="text-[#B8ADA0] truncate max-w-[220px] lg:max-w-[320px] hidden md:inline">
+              <span className="text-[#A5B9AF] hidden md:inline">|</span>
+              <span className="text-[#3F4542] truncate max-w-[220px] lg:max-w-[320px] hidden md:inline">
                 {mandate.mandateTitle}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               {isScanning && (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#2EC4B6]">
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#17694A]">
                   <Loader2 className="h-3 w-3 animate-spin" />
                   SCANNING
                 </span>
@@ -1494,7 +1496,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setActiveView('radar')}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#E07A5F] hover:underline"
+                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#D93A0F] hover:underline"
               >
                 <Sparkles className="h-3 w-3" />
                 Tier-1 Gems: <strong>{tier1Count}</strong>
@@ -1502,7 +1504,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setActiveView('radar')}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#E63946] hover:underline"
+                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#B3122A] hover:underline"
               >
                 <ShieldAlert className="h-3 w-3" />
                 Hype Filtered: <strong>{hypeCount}</strong>
@@ -1510,9 +1512,9 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setActiveView('settings')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[11px] font-medium text-[#F5EFE6] transition"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-[11px] font-medium text-[#14171A] transition"
               >
-                <SlidersHorizontal className="h-3 w-3 text-[#D4A373]" />
+                <SlidersHorizontal className="h-3 w-3 text-[#8A5A12]" />
                 Settings &amp; Team
               </button>
             </div>
@@ -1521,7 +1523,64 @@ export function ThesisRadarApp({
       </header>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-8 pt-5 pb-24">
+      <div className="flex-1 w-full lg:flex lg:items-start">
+        <aside
+          aria-label="Workspace navigation"
+          className="hidden lg:flex flex-col sticky top-0 self-start h-screen w-[244px] shrink-0 overflow-y-auto bg-[#14171A] text-[#E6E9F2]"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveView('guide')}
+            className="flex items-center gap-3 px-5 py-5 text-left"
+          >
+            <span className="h-7 w-7 bg-[#F2F4F8] flex items-center justify-center"><span className="block h-2.5 w-2.5 bg-[#D93A0F]" /></span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-semibold tracking-tight text-white">ThesisRadar</span>
+              <span className="block truncate text-[12px] text-[#9AA7A0]">{firmBranding.firmDisplayName}</span>
+            </span>
+          </button>
+          <nav className="flex-1 px-3 pb-4">
+            {NAV_GROUPS.map((group) => {
+              const groupOn = getNavGroupForView(activeView) === group.id;
+              return (
+                <div key={group.id} className="mt-5 first:mt-1">
+                  <p className={`px-2 pb-1.5 text-[13px] font-semibold ${groupOn ? 'text-white' : 'text-[#9AA7A0]'}`}>{group.label}</p>
+                  <ul>
+                    {group.items.map((item) => {
+                      const on = activeView === item.id && true;
+                      const Icon = item.icon;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            aria-current={on ? 'page' : undefined}
+                            onClick={() => setActiveView(item.id)}
+                            className={`group flex w-full items-center gap-2.5 px-2 py-1.5 text-left text-[13px] transition-colors ${on ? 'bg-white/12 text-white' : 'text-[#C3CAE0] hover:bg-white/6 hover:text-white'}`}
+                          >
+                            <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-white' : 'text-[#9AA7A0]'}`} />
+                            <span className="truncate">{item.label}</span>
+                            
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </nav>
+          <div className="px-3 pb-5">
+            <button
+              type="button"
+              aria-current={activeView === 'guide' ? 'page' : undefined}
+              onClick={() => setActiveView('guide')}
+              className={`w-full px-2 py-2 text-left text-[13px] border-t border-white/15 transition-colors ${activeView === 'guide' ? 'text-white' : 'text-[#C3CAE0] hover:text-white'}`}
+            >
+              How to use
+            </button>
+          </div>
+        </aside>
+      <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-10 pt-5 pb-24">
         {activeView === 'guide' && (
           <HowToUseView
             workspace={activeWorkspace}
@@ -1580,8 +1639,8 @@ export function ThesisRadarApp({
 
         {activeView === 'reader' && (
           loadingThesis ? (
-            <div className="espresso-card rounded-2xl p-10 text-center text-xs text-[#B8ADA0]">
-              <Loader2 className="h-5 w-5 animate-spin text-[#E07A5F] mx-auto mb-2" />
+            <div className="espresso-card rounded-2xl p-10 text-center text-xs text-[#3F4542]">
+              <Loader2 className="h-5 w-5 animate-spin text-[#D93A0F] mx-auto mb-2" />
               Loading full 25-section thesis document...
             </div>
           ) : activeThesis ? (
@@ -1734,6 +1793,7 @@ export function ThesisRadarApp({
           />
         )}
       </main>
+      </div>
 
       {/* "+ New Thesis Workspace" Modal */}
       {newWsModalOpen && (
@@ -1745,19 +1805,19 @@ export function ThesisRadarApp({
           aria-label="Create New Thesis Workspace"
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden"
+            className="w-full max-w-lg rounded-2xl bg-[#FBFAF6] border border-[#A5B9AF] shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-[#2A241E] flex items-center justify-between bg-[#13100E]">
+            <div className="px-5 py-4 border-b border-[#BECEC6] flex items-center justify-between bg-[#ECF1EE]">
               <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-[#E07A5F]/15 border border-[#E07A5F]/40 flex items-center justify-center text-[#E07A5F]">
+                <div className="h-8 w-8 rounded-xl bg-[#D93A0F]/15 border border-[#D93A0F]/40 flex items-center justify-center text-[#D93A0F]">
                   <Building2 className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-bold text-[#F5EFE6]">
+                  <h3 className="font-display text-base font-bold text-[#14171A]">
                     Create New Thesis Workspace
                   </h3>
-                  <p className="text-[11px] text-[#857A6D]">
+                  <p className="text-[11px] text-[#626A66]">
                     Isolated startup universe, pipeline CRM, deal owners &amp; notes
                   </p>
                 </div>
@@ -1765,7 +1825,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setNewWsModalOpen(false)}
-                className="p-1.5 rounded-lg bg-[#211C17] text-[#B8ADA0] hover:text-[#F5EFE6]"
+                className="p-1.5 rounded-lg bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -1774,7 +1834,7 @@ export function ThesisRadarApp({
 
             <form onSubmit={(e) => void handleCreateWorkspace(e)} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                   Starting Thesis Template
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1794,12 +1854,12 @@ export function ThesisRadarApp({
                         }}
                         className={`p-2.5 rounded-xl border text-left transition ${
                           selected
-                            ? 'bg-[#26201A] border-[#E07A5F] text-[#F5EFE6]'
-                            : 'bg-[#120F0D] border-[#2A241E] text-[#B8ADA0] hover:border-[#3A3128]'
+                            ? 'bg-[#D7E1DC] border-[#D93A0F] text-[#14171A]'
+                            : 'bg-[#F6F4EE] border-[#BECEC6] text-[#3F4542] hover:border-[#A5B9AF]'
                         }`}
                       >
                         <div className="text-[11px] font-semibold leading-tight">{tpl.label}</div>
-                        <div className="text-[9.5px] font-mono text-[#D4A373] mt-1">{tpl.badge}</div>
+                        <div className="text-[9.5px] font-mono text-[#8A5A12] mt-1">{tpl.badge}</div>
                       </button>
                     );
                   })}
@@ -1808,7 +1868,7 @@ export function ThesisRadarApp({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Workspace Name *
                   </label>
                   <input
@@ -1817,11 +1877,11 @@ export function ThesisRadarApp({
                     value={newWsName}
                     onChange={(e) => setNewWsName(e.target.value)}
                     placeholder="e.g. Early-Stage Consumer Workspace"
-                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Fund Entity Name
                   </label>
                   <input
@@ -1829,20 +1889,20 @@ export function ThesisRadarApp({
                     value={newWsFundName}
                     onChange={(e) => setNewWsFundName(e.target.value)}
                     placeholder="e.g. Institutional Fund I"
-                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Stage Focus
                   </label>
                   <select
                     value={newWsStage}
                     onChange={(e) => setNewWsStage(e.target.value as SourcingStage)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   >
                     <option value="Pre-Seed">Pre-Seed</option>
                     <option value="Seed">Seed</option>
@@ -1851,52 +1911,52 @@ export function ThesisRadarApp({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Geography
                   </label>
                   <input
                     type="text"
                     value={newWsGeo}
                     onChange={(e) => setNewWsGeo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Target Check
                   </label>
                   <input
                     type="text"
                     value={newWsCheck}
                     onChange={(e) => setNewWsCheck(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs font-mono text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs font-mono text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                   Core Thesis Statement
                 </label>
                 <textarea
                   rows={2}
                   value={newWsThesis}
                   onChange={(e) => setNewWsThesis(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] leading-relaxed focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] leading-relaxed focus:outline-none focus:border-[#D93A0F]"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2A241E]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#BECEC6]">
                 <button
                   type="button"
                   onClick={() => setNewWsModalOpen(false)}
-                  className="px-3.5 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] text-xs text-[#B8ADA0]"
+                  className="px-3.5 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] text-xs text-[#3F4542]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Launch Fund Workspace
@@ -1914,21 +1974,21 @@ export function ThesisRadarApp({
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-72 max-w-[82vw] h-full bg-[#15120F] border-r border-[#2F2821] p-4 flex flex-col justify-between shadow-2xl"
+            className="w-72 max-w-[82vw] h-full bg-[#0F1512] border-r border-[#C6D4CD] p-4 flex flex-col justify-between shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
-              <div className="flex items-center justify-between pb-4 border-b border-[#2A241E]">
+              <div className="flex items-center justify-between pb-4 border-b border-[#BECEC6]">
                 <div className="flex items-center gap-2">
-                  <div className="h-8 w-8 rounded-xl bg-[#E07A5F] flex items-center justify-center">
-                    <Radar className="h-[18px] w-[18px] text-[#0E0C0A]" />
+                  <div className="h-8 w-8 rounded-xl bg-[#D93A0F] flex items-center justify-center">
+                    <Radar className="h-[18px] w-[18px] text-[#E4EAE7]" />
                   </div>
-                  <span className="font-display font-bold text-[#F5EFE6]">ThesisRadar</span>
+                  <span className="font-display font-bold text-[#14171A]">ThesisRadar</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 rounded-lg bg-[#211C17] text-[#B8ADA0]"
+                  className="p-1.5 rounded-lg bg-[#DFE6E2] text-[#3F4542]"
                   aria-label="Close mobile menu"
                 >
                   <X className="h-4 w-4" />
@@ -1938,7 +1998,7 @@ export function ThesisRadarApp({
               <div className="mt-4 space-y-4 overflow-y-auto max-h-[75vh] pr-1">
                 {NAV_GROUPS.map((group) => (
                   <div key={group.id} className="space-y-1">
-                    <div className="px-3 text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                    <div className="px-3 text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
                       {group.label}
                     </div>
                     {group.items.map((item) => {
@@ -1954,8 +2014,8 @@ export function ThesisRadarApp({
                           }}
                           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
                             active
-                              ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                              : 'text-[#B8ADA0] hover:bg-[#211C17] hover:text-[#F5EFE6]'
+                              ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                              : 'text-[#3F4542] hover:bg-[#DFE6E2] hover:text-[#14171A]'
                           }`}
                         >
                           <Icon className="h-3.5 w-3.5" />
@@ -1968,8 +2028,8 @@ export function ThesisRadarApp({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#2A241E] text-xs text-[#857A6D] space-y-1">
-              <div className="font-semibold text-[#F5EFE6]">{activeWorkspace.name}</div>
+            <div className="pt-4 border-t border-[#BECEC6] text-xs text-[#626A66] space-y-1">
+              <div className="font-semibold text-[#14171A]">{activeWorkspace.name}</div>
               <div>
                 {mandate.stageFocus} · {mandate.geographyFocus}
               </div>
@@ -2033,13 +2093,13 @@ export function ThesisRadarApp({
           role="status"
           className={`fixed bottom-20 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md ${
             toast.tone === 'ok'
-              ? 'bg-[#171411]/95 border-[#2EC4B6]/50 text-[#F5EFE6]'
-              : 'bg-[#1E1314]/95 border-[#E63946]/60 text-[#F5EFE6]'
+              ? 'bg-[#FBFAF6]/95 border-[#17694A]/50 text-[#14171A]'
+              : 'bg-[#F6E4E4]/95 border-[#B3122A]/60 text-[#14171A]'
           }`}
         >
           <span
             className={`inline-block h-2 w-2 rounded-full mr-2 ${
-              toast.tone === 'ok' ? 'bg-[#2EC4B6]' : 'bg-[#E63946]'
+              toast.tone === 'ok' ? 'bg-[#17694A]' : 'bg-[#B3122A]'
             }`}
           />
           {toast.text}

@@ -173,10 +173,10 @@ export function RubricStudioView() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#D4A373]">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#8A5A12]">
             Investment Mandate &amp; Scoring Rubric Studio
           </span>
-          <h1 className="font-display text-2xl font-bold text-[#F5EFE6] mt-0.5">
+          <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
             Editable Criteria, Hard Gates &amp; Mandate Document Extractor
           </h1>
         </div>
@@ -184,7 +184,7 @@ export function RubricStudioView() {
           type="button"
           disabled={saving}
           onClick={() => void handleSaveRubric()}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
         >
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           Save Versioned Rubric
@@ -192,7 +192,7 @@ export function RubricStudioView() {
       </div>
 
       {statusMsg && (
-        <div className="p-3 rounded-xl bg-[#2EC4B6]/10 border border-[#2EC4B6]/40 text-xs text-[#F5EFE6]">
+        <div className="p-3 rounded-xl bg-[#17694A]/10 border border-[#17694A]/40 text-xs text-[#14171A]">
           {statusMsg}
         </div>
       )}
@@ -201,16 +201,16 @@ export function RubricStudioView() {
       <section className="espresso-card rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-bold text-[#F5EFE6] flex items-center gap-2">
-              <FileUp className="h-4 w-4 text-[#2EC4B6]" />
+            <h2 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
+              <FileUp className="h-4 w-4 text-[#17694A]" />
               Extract Mandate Criteria From PDF / Markdown / Partner Notes
             </h2>
-            <p className="text-xs text-[#857A6D]">
+            <p className="text-xs text-[#626A66]">
               Parses uploaded PDF (`unpdf`) or pasted text to propose mandatory gates, anti-thesis exclusions, and weight shifts for your explicit confirmation.
             </p>
           </div>
-          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#F5EFE6] cursor-pointer">
-            <FileUp className="h-3.5 w-3.5 text-[#D4A373]" />
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#14171A] cursor-pointer">
+            <FileUp className="h-3.5 w-3.5 text-[#8A5A12]" />
             Upload .PDF / .TXT / .MD
             <input type="file" accept=".pdf,.txt,.md" onChange={(e) => void handleUploadFile(e)} className="hidden" />
           </label>
@@ -222,13 +222,13 @@ export function RubricStudioView() {
             value={rawMandateText}
             onChange={(e) => setRawMandateText(e.target.value)}
             placeholder="Paste fund mandate notes (e.g., Seed ₹5 cr cheques at ₹30–50 cr post, >=55% gross margin required, exclude dropshipping & white-label imports, prioritize repeat consumption and owned IP)..."
-            className="lg:col-span-9 px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+            className="lg:col-span-9 px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
           />
           <button
             type="button"
             disabled={extracting || !rawMandateText.trim()}
             onClick={() => void handleExtractFromText()}
-            className="lg:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+            className="lg:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
           >
             {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
             Propose Rubric From Text
@@ -236,33 +236,33 @@ export function RubricStudioView() {
         </div>
 
         {proposal && (
-          <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2EC4B6]/40 space-y-3">
+          <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#17694A]/40 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-[#2EC4B6] flex items-center gap-1.5">
+              <div className="text-xs font-semibold text-[#17694A] flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4" />
                 Extracted Proposal ({proposal.sourceFilename})
               </div>
               <button
                 type="button"
                 onClick={() => applyProposal(proposal)}
-                className="px-3 py-1.5 rounded-lg bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs"
+                className="px-3 py-1.5 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-xs"
               >
                 Confirm &amp; Apply Proposal
               </button>
             </div>
-            <p className="text-xs text-[#B8ADA0]">{proposal.extractionNotes.join(' ')}</p>
+            <p className="text-xs text-[#3F4542]">{proposal.extractionNotes.join(' ')}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <div className="font-mono text-[10px] uppercase text-[#D4A373] mb-1">Proposed Mandatory Gates</div>
-                <ul className="list-disc list-inside text-[#F5EFE6] space-y-0.5">
+                <div className="font-mono text-[10px] uppercase text-[#8A5A12] mb-1">Proposed Mandatory Gates</div>
+                <ul className="list-disc list-inside text-[#14171A] space-y-0.5">
                   {proposal.proposedMandatoryGates.map((g, i) => (
                     <li key={i}>{g.label}</li>
                   ))}
                 </ul>
               </div>
               <div>
-                <div className="font-mono text-[10px] uppercase text-[#E63946] mb-1">Proposed Exclusions</div>
-                <ul className="list-disc list-inside text-[#F5EFE6] space-y-0.5">
+                <div className="font-mono text-[10px] uppercase text-[#B3122A] mb-1">Proposed Exclusions</div>
+                <ul className="list-disc list-inside text-[#14171A] space-y-0.5">
                   {proposal.proposedExclusions.map((ex, i) => (
                     <li key={i}>{ex.label}</li>
                   ))}
@@ -277,19 +277,19 @@ export function RubricStudioView() {
       <section className="espresso-card rounded-2xl p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block font-mono text-[10px] uppercase text-[#857A6D] mb-1">Rubric Name</label>
+            <label className="block font-mono text-[10px] uppercase text-[#626A66] mb-1">Rubric Name</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
             />
           </div>
           <div>
-            <label className="block font-mono text-[10px] uppercase text-[#857A6D] mb-1">
+            <label className="block font-mono text-[10px] uppercase text-[#626A66] mb-1">
               Weight Sum ({weightSum}%)
             </label>
-            <div className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-xs text-[#2EC4B6]">
+            <div className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-xs text-[#17694A]">
               {weightSum}% total (scoring engine automatically normalizes to 100%)
             </div>
           </div>
@@ -297,13 +297,13 @@ export function RubricStudioView() {
 
         <div className="space-y-2.5">
           {criteria.map((c, idx) => (
-            <div key={c.key} className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div key={c.key} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-[#F5EFE6] flex items-center gap-2">
-                  <Scale className="h-3.5 w-3.5 text-[#E07A5F]" />
-                  <span className="font-mono text-[#E07A5F]">{c.key}</span> {c.label}
+                <div className="text-xs font-semibold text-[#14171A] flex items-center gap-2">
+                  <Scale className="h-3.5 w-3.5 text-[#D93A0F]" />
+                  <span className="font-mono text-[#D93A0F]">{c.key}</span> {c.label}
                 </div>
-                <div className="text-[11px] text-[#857A6D]">{c.description}</div>
+                <div className="text-[11px] text-[#626A66]">{c.description}</div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 <input
@@ -318,25 +318,25 @@ export function RubricStudioView() {
                       prev.map((item, i) => (i === idx ? { ...item, weightPct: val } : item))
                     );
                   }}
-                  className="w-32 accent-[#E07A5F]"
+                  className="w-32 accent-[#D93A0F]"
                 />
-                <span className="w-10 text-right font-mono text-xs font-bold text-[#F5EFE6]">{c.weightPct}%</span>
+                <span className="w-10 text-right font-mono text-xs font-bold text-[#14171A]">{c.weightPct}%</span>
               </div>
             </div>
           ))}
         </div>
 
         {/* Gates & Exclusions */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#2A241E]">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#BECEC6]">
           <div className="space-y-2">
-            <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">Mandatory Gates</div>
+            <div className="font-mono text-[10px] uppercase text-[#17694A]">Mandatory Gates</div>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={newGate}
                 onChange={(e) => setNewGate(e.target.value)}
                 placeholder="Add mandatory gate..."
-                className="flex-1 px-3 py-1.5 rounded-lg bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
               />
               <button
                 type="button"
@@ -346,15 +346,15 @@ export function RubricStudioView() {
                     setNewGate('');
                   }
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-[#211C17] text-xs text-[#2EC4B6]"
+                className="px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] text-xs text-[#17694A]"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
             {mandatoryGates.map((g, i) => (
-              <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#120F0D] text-xs text-[#F5EFE6]">
+              <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F6F4EE] text-xs text-[#14171A]">
                 <span>{g}</span>
-                <button type="button" onClick={() => setMandatoryGates((p) => p.filter((_, idx) => idx !== i))} className="text-[#857A6D] hover:text-[#E63946]">
+                <button type="button" onClick={() => setMandatoryGates((p) => p.filter((_, idx) => idx !== i))} className="text-[#626A66] hover:text-[#B3122A]">
                   <Trash2 className="h-3 w-3" />
                 </button>
               </div>
@@ -362,14 +362,14 @@ export function RubricStudioView() {
           </div>
 
           <div className="space-y-2">
-            <div className="font-mono text-[10px] uppercase text-[#E63946]">Hard Exclusions</div>
+            <div className="font-mono text-[10px] uppercase text-[#B3122A]">Hard Exclusions</div>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={newExclusion}
                 onChange={(e) => setNewExclusion(e.target.value)}
                 placeholder="Add anti-thesis exclusion..."
-                className="flex-1 px-3 py-1.5 rounded-lg bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
               />
               <button
                 type="button"
@@ -379,15 +379,15 @@ export function RubricStudioView() {
                     setNewExclusion('');
                   }
                 }}
-                className="px-2.5 py-1.5 rounded-lg bg-[#211C17] text-xs text-[#E63946]"
+                className="px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] text-xs text-[#B3122A]"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
             {exclusions.map((ex, i) => (
-              <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#120F0D] text-xs text-[#F5EFE6]">
+              <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#F6F4EE] text-xs text-[#14171A]">
                 <span>{ex}</span>
-                <button type="button" onClick={() => setExclusions((p) => p.filter((_, idx) => idx !== i))} className="text-[#857A6D] hover:text-[#E63946]">
+                <button type="button" onClick={() => setExclusions((p) => p.filter((_, idx) => idx !== i))} className="text-[#626A66] hover:text-[#B3122A]">
                   <Trash2 className="h-3 w-3" />
                 </button>
               </div>
@@ -398,25 +398,25 @@ export function RubricStudioView() {
 
       {/* Saved Org Rubrics */}
       <section className="espresso-card rounded-2xl p-5 space-y-3">
-        <h3 className="font-display text-base font-bold text-[#F5EFE6]">
+        <h3 className="font-display text-base font-bold text-[#14171A]">
           Saved Workspace Rubrics ({rubrics.length})
         </h3>
         {loading ? (
-          <div className="text-xs text-[#857A6D]">Loading rubrics...</div>
+          <div className="text-xs text-[#626A66]">Loading rubrics...</div>
         ) : rubrics.length === 0 ? (
-          <div className="text-xs text-[#857A6D]">
+          <div className="text-xs text-[#626A66]">
             No custom rubrics saved yet. Adjust criteria above or extract from a mandate PDF and click Save Versioned Rubric.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {rubrics.map((r) => (
-              <div key={r.id} className="p-3.5 rounded-xl bg-[#120F0D] border border-[#26201B] text-xs space-y-1">
+              <div key={r.id} className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#F5EFE6]">{r.name}</span>
-                  <span className="font-mono text-[10px] text-[#2EC4B6]">v{r.version}</span>
+                  <span className="font-semibold text-[#14171A]">{r.name}</span>
+                  <span className="font-mono text-[10px] text-[#17694A]">v{r.version}</span>
                 </div>
-                <p className="text-[#857A6D]">{r.description}</p>
-                <div className="font-mono text-[10px] text-[#D4A373]">
+                <p className="text-[#626A66]">{r.description}</p>
+                <div className="font-mono text-[10px] text-[#8A5A12]">
                   {r.criteria.map((c) => `${c.key}:${c.weightPct}%`).join(' · ')}
                 </div>
               </div>

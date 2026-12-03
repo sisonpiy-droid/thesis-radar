@@ -3,34 +3,44 @@
 @tailwind utilities;
 
 :root {
-  --font-dm-sans: 'DM Sans', 'Inter', system-ui, sans-serif;
-  --font-inter: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --paper: #E4EAE7;
+  --ink: #14171A;
+  --signal: #D93A0F;
+  --rule: #BECEC6;
 }
 
 @layer base {
   html {
-    background-color: #0E0C0A;
-    color: #F5EFE6;
-    color-scheme: dark;
-    font-feature-settings: 'cv01', 'ss03';
+    background-color: var(--paper);
+    color: var(--ink);
+    color-scheme: light;
   }
 
+  /* Chart-recorder paper: 8px minor / 40px major graticule. Cards stay opaque on top. */
   body {
-    background-color: #0E0C0A;
     background-image:
-      radial-gradient(ellipse 75% 42% at 15% -5%, rgba(224, 122, 95, 0.11), transparent 65%),
-      radial-gradient(ellipse 55% 35% at 88% 8%, rgba(46, 196, 182, 0.08), transparent 65%);
-    background-attachment: fixed;
-    color: #F5EFE6;
-    font-feature-settings: 'cv01', 'ss03';
+      linear-gradient(to right, rgba(20, 23, 26, 0.09) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(20, 23, 26, 0.09) 1px, transparent 1px),
+      linear-gradient(to right, rgba(20, 23, 26, 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(20, 23, 26, 0.035) 1px, transparent 1px);
+    background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-feature-settings: 'ss01', 'tnum';
+    -webkit-font-smoothing: antialiased;
   }
 
   h1,
   h2,
   h3,
   .font-display {
-    font-family: var(--font-dm-sans), var(--font-inter), system-ui, sans-serif;
+    font-family: var(--font-instrument), system-ui, sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  /* Data reads as data: mono everywhere it is already requested, never faux-bold. */
+  .font-mono {
+    letter-spacing: -0.01em;
   }
 }
 
@@ -38,20 +48,63 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A sheet, not a floating card: hairline frame, ink top rule. */
 .espresso-card {
-  background-color: #171411;
-  border: 1px solid #2A241E;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 28px -18px rgba(224, 122, 95, 0.12);
+  background-color: #FBFAF6;
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--ink);
+  box-shadow: none;
+}
+
+/* Strip decorative effects left in component classes. */
+[class*='blur-3xl'],
+[class*='blur-2xl'],
+[class*='blur-xl'] {
+  display: none !important;
+}
+[class*='shadow-['] {
+  box-shadow: none !important;
+}
+[class*='bg-gradient'] {
+  background-image: none !important;
+}
+[class*='backdrop-blur'] {
+  backdrop-filter: none !important;
+}
+
+::selection {
+  background: var(--signal);
+  color: #fff;
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #120F0C;
+  background: #D7E1DC;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3A3128;
-  border-radius: 4px;
+  background: #9EB2A8;
+}
+
+/* ---- Usability floor: legible type, visible focus, forgiving targets ---- */
+.text-\[9px\], .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\] {
+  font-size: 12px !important;
+  line-height: 1.4;
+}
+:focus-visible {
+  outline: 2px solid var(--focus, #D93A0F);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  button, [role='button'], select, input:not([type='checkbox']):not([type='radio']) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Decorative kicker chips sitting directly above a view heading add noise; the heading carries the view. */
+:is(div, span, p).uppercase:has(+ :is(h1, h2)) {
+  display: none;
 }

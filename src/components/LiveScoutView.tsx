@@ -311,35 +311,35 @@ export function LiveScoutView({
         <div data-gsap-card className="xl:col-span-7 espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#2EC4B6]/15 text-[#2EC4B6] border border-[#2EC4B6]/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#17694A]/15 text-[#17694A] border border-[#17694A]/30">
                 <Zap className="h-3.5 w-3.5" />
                 5-Second Universal Smart Scout
               </span>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5EFE6] mt-2">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#14171A] mt-2">
                 Single-Target Live Startup Scout
               </h2>
-              <p className="text-xs text-[#B8ADA0] mt-0.5">
-                Paste any URL, <code className="font-mono text-[#2EC4B6]">owner/repo</code>, or startup name — hits{' '}
-                <code className="font-mono text-[#D4A373]">POST /api/scout</code> and ranks immediately.
+              <p className="text-xs text-[#3F4542] mt-0.5">
+                Paste any URL, <code className="font-mono text-[#17694A]">owner/repo</code>, or startup name — hits{' '}
+                <code className="font-mono text-[#8A5A12]">POST /api/scout</code> and ranks immediately.
               </p>
             </div>
           </div>
 
           <form onSubmit={handleScoutSubmit} className="space-y-3.5">
             {/* 1-Line Universal Smart Scout Input */}
-            <div className="p-3.5 rounded-2xl bg-[#120F0D] border border-[#332B23] space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-[#F6F4EE] border border-[#B3C6BC] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-[#857A6D]">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#626A66]">
                   Universal Smart Scout Input
                 </label>
                 {smartInput.trim() ? (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] border ${
                       detectedTarget.scoutMode === 'github'
-                        ? 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35'
+                        ? 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/35'
                         : detectedTarget.scoutMode === 'url'
-                          ? 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/35'
-                          : 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35'
+                          ? 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/35'
+                          : 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/35'
                     }`}
                   >
                     {detectedTarget.scoutMode === 'github' && <Github className="h-3 w-3" />}
@@ -352,7 +352,7 @@ export function LiveScoutView({
                         : `Startup Name · ${detectedTarget.companyName}`}
                   </span>
                 ) : (
-                  <span className="text-[10px] font-mono text-[#857A6D]">
+                  <span className="text-[10px] font-mono text-[#626A66]">
                     AUTO-DETECTS URL / GITHUB / NAME
                   </span>
                 )}
@@ -374,12 +374,12 @@ export function LiveScoutView({
                     }
                   }}
                   placeholder="Paste a website URL, owner/repo GitHub link, or startup name..."
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#1C1814] border border-[#2F2821] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#E1E8E4] border border-[#C6D4CD] text-sm text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#17694A]"
                 />
                 <button
                   type="submit"
                   disabled={isScouting}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] disabled:opacity-60 text-[#E4EAE7] font-semibold text-sm transition shrink-0"
                 >
                   {isScouting ? (
                     <>
@@ -397,13 +397,13 @@ export function LiveScoutView({
 
               {/* 1-Click Live Examples */}
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[11px] text-[#857A6D] mr-1">Try live:</span>
+                <span className="text-[11px] text-[#626A66] mr-1">Try live:</span>
                 {SCOUT_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
                     type="button"
                     onClick={() => applyPreset(preset.data)}
-                    className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-[11px] font-mono text-[#B8ADA0] hover:text-[#F5EFE6] transition"
+                    className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#BECEC6] text-[11px] font-mono text-[#3F4542] hover:text-[#14171A] transition"
                   >
                     {preset.label}
                   </button>
@@ -412,32 +412,32 @@ export function LiveScoutView({
             </div>
 
             {/* Optional Collapsible Founder / Traction Details */}
-            <div className="rounded-xl bg-[#13100E] border border-[#2A241E] overflow-hidden">
+            <div className="rounded-xl bg-[#ECF1EE] border border-[#BECEC6] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowDetails((v) => !v)}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-[#D4A373] hover:bg-[#1B1713] transition"
+                className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-[#8A5A12] hover:bg-[#E3EAE6] transition"
               >
                 <span className="inline-flex items-center gap-2">
                   <span>Add Founder / Traction Details (Optional)</span>
                   {(founderSummary || pitchDescription || companyName) && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#2EC4B6]/15 text-[#2EC4B6] font-mono text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-[#17694A]/15 text-[#17694A] font-mono text-[10px]">
                       Enriched
                     </span>
                   )}
                 </span>
                 {showDetails ? (
-                  <ChevronUp className="h-4 w-4 text-[#857A6D]" />
+                  <ChevronUp className="h-4 w-4 text-[#626A66]" />
                 ) : (
-                  <ChevronDown className="h-4 w-4 text-[#857A6D]" />
+                  <ChevronDown className="h-4 w-4 text-[#626A66]" />
                 )}
               </button>
 
               {showDetails && (
-                <div className="p-4 pt-2 border-t border-[#241E19] space-y-3">
+                <div className="p-4 pt-2 border-t border-[#DBE3DF] space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Company Name Override
                       </label>
                       <input
@@ -445,11 +445,11 @@ export function LiveScoutView({
                         value={companyName}
                         onChange={(e) => setCompanyName(e.target.value)}
                         placeholder={detectedTarget.companyName || 'Auto-inferred'}
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Website URL (Optional)
                       </label>
                       <input
@@ -457,14 +457,14 @@ export function LiveScoutView({
                         value={websiteUrl}
                         onChange={(e) => setWebsiteUrl(e.target.value)}
                         placeholder="https://linear.app"
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm font-mono text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#17694A]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         GitHub Repo (owner/repo)
                       </label>
                       <input
@@ -472,28 +472,28 @@ export function LiveScoutView({
                         value={githubRepo}
                         onChange={(e) => setGithubRepo(e.target.value)}
                         placeholder="vercel/ai"
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm font-mono text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#17694A]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Sector
                       </label>
                       <input
                         type="text"
                         value={sector}
                         onChange={(e) => setSector(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Stage
                       </label>
                       <select
                         value={stage}
                         onChange={(e) => setStage(e.target.value as SourcingStage)}
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                       >
                         <option value="Pre-Seed">Pre-Seed</option>
                         <option value="Seed">Seed</option>
@@ -505,7 +505,7 @@ export function LiveScoutView({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Founders / Pedigree Notes
                       </label>
                       <input
@@ -513,24 +513,24 @@ export function LiveScoutView({
                         value={founderSummary}
                         onChange={(e) => setFounderSummary(e.target.value)}
                         placeholder="Ex-Stripe Staff Eng, IIT Bombay..."
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                      <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                         Geography
                       </label>
                       <input
                         type="text"
                         value={geography}
                         onChange={(e) => setGeography(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                        className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                    <label className="block text-[11px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                       Traction / Pitch Notes (Enriched with live HTML &amp; GitHub signals)
                     </label>
                     <textarea
@@ -538,7 +538,7 @@ export function LiveScoutView({
                       value={pitchDescription}
                       onChange={(e) => setPitchDescription(e.target.value)}
                       placeholder="Describe ARR, enterprise pilots, pricing signals, or technical differentiation..."
-                      className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                      className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-sm text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
                     />
                   </div>
                 </div>
@@ -546,7 +546,7 @@ export function LiveScoutView({
             </div>
 
             {formError && (
-              <div className="text-xs text-[#E63946] flex items-center gap-1.5">
+              <div className="text-xs text-[#B3122A] flex items-center gap-1.5">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {formError}
               </div>
@@ -555,22 +555,22 @@ export function LiveScoutView({
 
           {/* Live Harvest Result Card */}
           {lastScoutResult && (
-            <div className="mt-4 p-4 rounded-2xl bg-[#120F0D] border border-[#2EC4B6]/40 space-y-3">
+            <div className="mt-4 p-4 rounded-2xl bg-[#F6F4EE] border border-[#17694A]/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#2EC4B6]" />
-                  <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                  <CheckCircle2 className="h-4 w-4 text-[#17694A]" />
+                  <h3 className="font-display text-sm font-bold text-[#14171A]">
                     Live Scout Complete: {lastScoutResult.dossier.candidate.companyName}
                   </h3>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                  <span className="px-2 py-0.5 rounded bg-[#E07A5F]/15 text-[#E07A5F]">
+                  <span className="px-2 py-0.5 rounded bg-[#D93A0F]/15 text-[#D93A0F]">
                     FIT {lastScoutResult.dossier.thesisFitScore}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/15 text-[#2EC4B6]">
+                  <span className="px-2 py-0.5 rounded bg-[#17694A]/15 text-[#17694A]">
                     VEL {lastScoutResult.dossier.momentumVelocityScore}
                   </span>
-                  <span className="text-[#857A6D]">
+                  <span className="text-[#626A66]">
                     {lastScoutResult.harvest.latencyMs}ms
                   </span>
                 </div>
@@ -578,49 +578,49 @@ export function LiveScoutView({
 
               {/* Harvested Telemetry */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                <div className="p-3 rounded-xl bg-[#191512] border border-[#2A241E]">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#2EC4B6] mb-1">
+                <div className="p-3 rounded-xl bg-[#EAEFEC] border border-[#BECEC6]">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#17694A] mb-1">
                     <Github className="h-3.5 w-3.5" />
                     GitHub Live Telemetry
                   </div>
                   {lastScoutResult.harvest.githubFetched ? (
-                    <div className="space-y-1 font-mono text-[11px] text-[#F5EFE6]">
+                    <div className="space-y-1 font-mono text-[11px] text-[#14171A]">
                       <div>Repo: {lastScoutResult.harvest.githubRepo}</div>
-                      <div className="text-[#B8ADA0]">
+                      <div className="text-[#3F4542]">
                         ★ {lastScoutResult.harvest.githubStars?.toLocaleString() ?? 0} · Forks{' '}
                         {lastScoutResult.harvest.githubForks?.toLocaleString() ?? 0} ·{' '}
                         {lastScoutResult.harvest.githubLanguage ?? 'N/A'}
                       </div>
                     </div>
                   ) : (
-                    <div className="text-[#857A6D]">No GitHub repo harvested for this target.</div>
+                    <div className="text-[#626A66]">No GitHub repo harvested for this target.</div>
                   )}
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#191512] border border-[#2A241E]">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#D4A373] mb-1">
+                <div className="p-3 rounded-xl bg-[#EAEFEC] border border-[#BECEC6]">
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#8A5A12] mb-1">
                     <Globe className="h-3.5 w-3.5" />
                     Website Live Harvest
                   </div>
                   {lastScoutResult.harvest.websiteFetched ? (
                     <div className="space-y-1 text-[11px]">
-                      <div className="text-[#F5EFE6] font-medium truncate">
+                      <div className="text-[#14171A] font-medium truncate">
                         {lastScoutResult.harvest.websiteTitle || lastScoutResult.harvest.websiteUrl}
                       </div>
-                      <div className="text-[#857A6D] line-clamp-2">
+                      <div className="text-[#626A66] line-clamp-2">
                         {lastScoutResult.harvest.websiteMeta || lastScoutResult.harvest.note}
                       </div>
                     </div>
                   ) : (
-                    <div className="text-[#857A6D]">{lastScoutResult.harvest.note}</div>
+                    <div className="text-[#626A66]">{lastScoutResult.harvest.note}</div>
                   )}
                 </div>
               </div>
 
               {/* Immediate Warm-Intro Note Preview */}
-              <div className="p-3 rounded-xl bg-[#191512] border border-[#2A241E] space-y-2">
+              <div className="p-3 rounded-xl bg-[#EAEFEC] border border-[#BECEC6] space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase text-[#D4A373]">
+                  <span className="text-[10px] font-mono uppercase text-[#8A5A12]">
                     Grounded Partner Cold Note ({lastScoutResult.dossier.warmIntro.bestPathType.replaceAll('_', ' ')})
                   </span>
                   <button
@@ -628,11 +628,11 @@ export function LiveScoutView({
                     onClick={() =>
                       copyOutreachNote(lastScoutResult.dossier.warmIntro.partnerColdNote)
                     }
-                    className="inline-flex items-center gap-1 text-[11px] text-[#B8ADA0] hover:text-[#F5EFE6]"
+                    className="inline-flex items-center gap-1 text-[11px] text-[#3F4542] hover:text-[#14171A]"
                   >
                     {copiedNote ? (
                       <>
-                        <Check className="h-3 w-3 text-[#2EC4B6]" /> Copied
+                        <Check className="h-3 w-3 text-[#17694A]" /> Copied
                       </>
                     ) : (
                       <>
@@ -641,7 +641,7 @@ export function LiveScoutView({
                     )}
                   </button>
                 </div>
-                <p className="text-xs text-[#F5EFE6]/90 whitespace-pre-line leading-relaxed">
+                <p className="text-xs text-[#14171A]/90 whitespace-pre-line leading-relaxed">
                   {lastScoutResult.dossier.warmIntro.partnerColdNote}
                 </p>
               </div>
@@ -650,7 +650,7 @@ export function LiveScoutView({
                 <button
                   type="button"
                   onClick={() => onOpenDossier(lastScoutResult.dossier)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E07A5F] text-[#0E0C0A] font-semibold text-xs"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   Inspect Full Ranked Dossier
@@ -658,7 +658,7 @@ export function LiveScoutView({
                 <button
                   type="button"
                   onClick={onGoToRadar}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#211C17] border border-[#3A3128] text-xs text-[#F5EFE6]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#A5B9AF] text-xs text-[#14171A]"
                 >
                   Open Discovery Radar
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -671,16 +671,16 @@ export function LiveScoutView({
         {/* Right: Batch Sourcing CSV Importer */}
         <div data-gsap-card className="xl:col-span-5 espresso-card rounded-2xl p-5 sm:p-6 flex flex-col space-y-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#D4A373]/15 text-[#D4A373] border border-[#D4A373]/30">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#8A5A12]/15 text-[#8A5A12] border border-[#8A5A12]/30">
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Batch Associate Deal Sheet
             </span>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5EFE6] mt-2">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#14171A] mt-2">
               Batch Sourcing CSV Importer
             </h2>
-            <p className="text-xs text-[#B8ADA0] mt-0.5">
+            <p className="text-xs text-[#3F4542] mt-0.5">
               Columns:{' '}
-              <code className="font-mono text-[#D4A373]">
+              <code className="font-mono text-[#8A5A12]">
                 company,website,github,sector,stage,founders,pitch
               </code>
             </p>
@@ -690,7 +690,7 @@ export function LiveScoutView({
             <button
               type="button"
               onClick={() => setCsvText(SAMPLE_CSV)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#D4A373] transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-xs font-medium text-[#8A5A12] transition"
             >
               <Sparkles className="h-3.5 w-3.5" />
               1-Click Load Sample CSV
@@ -698,9 +698,9 @@ export function LiveScoutView({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs font-medium text-[#F5EFE6] transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#BECEC6] text-xs font-medium text-[#14171A] transition"
             >
-              <Upload className="h-3.5 w-3.5 text-[#2EC4B6]" />
+              <Upload className="h-3.5 w-3.5 text-[#17694A]" />
               Upload .csv File
             </button>
             <input
@@ -717,19 +717,19 @@ export function LiveScoutView({
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
             placeholder="Paste CSV rows here or click '1-Click Load Sample CSV'..."
-            className="w-full flex-1 px-3.5 py-2.5 rounded-xl bg-[#120F0D] border border-[#2A241E] text-xs font-mono text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#D4A373] leading-relaxed"
+            className="w-full flex-1 px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#BECEC6] text-xs font-mono text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#8A5A12] leading-relaxed"
           />
 
           {/* Live Parsed Preview */}
-          <div className="p-3 rounded-xl bg-[#13100E] border border-[#2A241E]">
+          <div className="p-3 rounded-xl bg-[#ECF1EE] border border-[#BECEC6]">
             <div className="flex items-center justify-between text-xs mb-2">
-              <span className="font-mono text-[#857A6D]">PARSED PREVIEW</span>
-              <span className="font-mono font-semibold text-[#2EC4B6] tabular-nums">
+              <span className="font-mono text-[#626A66]">PARSED PREVIEW</span>
+              <span className="font-mono font-semibold text-[#17694A] tabular-nums">
                 {parsedCsv.length} startup{parsedCsv.length === 1 ? '' : 's'} ready
               </span>
             </div>
             {parsedCsv.length === 0 ? (
-              <p className="text-xs text-[#857A6D]">
+              <p className="text-xs text-[#626A66]">
                 Include header row + at least 1 company row to preview.
               </p>
             ) : (
@@ -737,12 +737,12 @@ export function LiveScoutView({
                 {parsedCsv.map((row) => (
                   <div
                     key={row.id}
-                    className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg bg-[#1B1713]"
+                    className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg bg-[#E3EAE6]"
                   >
-                    <span className="font-medium text-[#F5EFE6] truncate">
+                    <span className="font-medium text-[#14171A] truncate">
                       {row.companyName}
                     </span>
-                    <span className="font-mono text-[10px] text-[#B8ADA0] shrink-0">
+                    <span className="font-mono text-[10px] text-[#3F4542] shrink-0">
                       {row.sector} · {row.stage}
                     </span>
                   </div>
@@ -755,7 +755,7 @@ export function LiveScoutView({
             type="button"
             disabled={parsedCsv.length === 0 || isScanning}
             onClick={() => void onImportCsvCandidates(parsedCsv)}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-50 text-[#0E0C0A] font-semibold text-sm transition"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#17694A] hover:bg-[#125A3E] disabled:opacity-50 text-[#E4EAE7] font-semibold text-sm transition"
           >
             {isScanning ? (
               <>
@@ -776,17 +776,17 @@ export function LiveScoutView({
       <div data-gsap-card className="espresso-card rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
-            <h3 className="font-display text-base font-semibold text-[#F5EFE6]">
+            <h3 className="font-display text-base font-semibold text-[#14171A]">
               Active Workspace Sourcing Universe ({candidates.length} Startups)
             </h3>
-            <p className="text-xs text-[#857A6D]">
+            <p className="text-xs text-[#626A66]">
               Every target listed below is evaluated on each Discovery Radar scan
             </p>
           </div>
           <button
             type="button"
             onClick={onResetCandidates}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs text-[#B8ADA0] hover:text-[#F5EFE6]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#BECEC6] text-xs text-[#3F4542] hover:text-[#14171A]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Restore Starter Universe
@@ -797,21 +797,21 @@ export function LiveScoutView({
           {candidates.map((c) => (
             <div
               key={c.id}
-              className="p-3.5 rounded-xl bg-[#13100E] border border-[#2A241E] flex items-start justify-between gap-2"
+              className="p-3.5 rounded-xl bg-[#ECF1EE] border border-[#BECEC6] flex items-start justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="font-display text-sm font-semibold text-[#F5EFE6] truncate">
+                <div className="font-display text-sm font-semibold text-[#14171A] truncate">
                   {c.companyName}
                 </div>
-                <div className="text-[11px] text-[#B8ADA0] mt-0.5 truncate">
+                <div className="text-[11px] text-[#3F4542] mt-0.5 truncate">
                   {c.sector} · {c.stage} · {c.geography}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="px-2 py-0.5 rounded bg-[#211C17] font-mono text-[10px] text-[#D4A373]">
+                  <span className="px-2 py-0.5 rounded bg-[#DFE6E2] font-mono text-[10px] text-[#8A5A12]">
                     {c.sourceChannel}
                   </span>
                   {c.githubRepo && (
-                    <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/12 font-mono text-[10px] text-[#2EC4B6]">
+                    <span className="px-2 py-0.5 rounded bg-[#17694A]/12 font-mono text-[10px] text-[#17694A]">
                       gh:{c.githubRepo}
                     </span>
                   )}
@@ -821,7 +821,7 @@ export function LiveScoutView({
                 type="button"
                 onClick={() => onRemoveCandidate(c.id)}
                 title={`Remove ${c.companyName}`}
-                className="p-1.5 rounded-lg text-[#857A6D] hover:text-[#E63946] hover:bg-[#211C17] shrink-0 transition"
+                className="p-1.5 rounded-lg text-[#626A66] hover:text-[#B3122A] hover:bg-[#DFE6E2] shrink-0 transition"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

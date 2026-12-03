@@ -116,6 +116,9 @@ export function AscensionPlatformDock({
 }: AscensionPlatformDockProps) {
   const [drawer, setDrawer] = useState<DrawerMode>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia('(max-width: 767px)').matches) setDockCollapsed(true);
+  }, []);
   const [opsTab, setOpsTab] = useState<OpsSubTab>('runs');
 
   const [principal, setPrincipal] = useState<RequestPrincipal | null>(null);

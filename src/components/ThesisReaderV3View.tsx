@@ -82,22 +82,22 @@ const EPISTEMIC_V4_BADGES: Record<
   EpistemicClassV4,
   { tier: number; code: string; label: string; style: string }
 > = {
-  independently_verified_fact: { tier: 1, code: 'IVF', label: 'Independently Verified Fact', style: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/45' },
-  primary_source_statement: { tier: 2, code: 'PSS', label: 'Primary-Source Statement', style: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35' },
-  company_reported_information: { tier: 3, code: 'CRI', label: 'Company-Reported', style: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/40' },
-  founder_reported_information: { tier: 4, code: 'FRI', label: 'Founder-Reported', style: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35' },
-  secondary_estimate: { tier: 5, code: 'SEC', label: 'Secondary Estimate', style: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/40' },
-  analytical_inference: { tier: 6, code: 'INF', label: 'Analytical Inference', style: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/35' },
-  user_provided_assumption: { tier: 7, code: 'UPA', label: 'User-Provided Assumption', style: 'bg-[#857A6D]/20 text-[#F5EFE6] border-[#857A6D]/45' },
-  hypothetical_scenario: { tier: 8, code: 'HYP', label: 'Hypothetical Scenario', style: 'bg-[#857A6D]/20 text-[#B8ADA0] border-[#857A6D]/40' },
-  unknown_information: { tier: 9, code: 'UNK', label: 'Unknown Information', style: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/45' },
+  independently_verified_fact: { tier: 1, code: 'IVF', label: 'Independently Verified Fact', style: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/45' },
+  primary_source_statement: { tier: 2, code: 'PSS', label: 'Primary-Source Statement', style: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/35' },
+  company_reported_information: { tier: 3, code: 'CRI', label: 'Company-Reported', style: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/40' },
+  founder_reported_information: { tier: 4, code: 'FRI', label: 'Founder-Reported', style: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/35' },
+  secondary_estimate: { tier: 5, code: 'SEC', label: 'Secondary Estimate', style: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/40' },
+  analytical_inference: { tier: 6, code: 'INF', label: 'Analytical Inference', style: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/35' },
+  user_provided_assumption: { tier: 7, code: 'UPA', label: 'User-Provided Assumption', style: 'bg-[#626A66]/20 text-[#14171A] border-[#626A66]/45' },
+  hypothetical_scenario: { tier: 8, code: 'HYP', label: 'Hypothetical Scenario', style: 'bg-[#626A66]/20 text-[#3F4542] border-[#626A66]/40' },
+  unknown_information: { tier: 9, code: 'UNK', label: 'Unknown Information', style: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/45' },
 };
 
 const VERDICT_BADGE_STYLE: Record<InvestabilityVerdictV4, { label: string; cls: string }> = {
-  investable_high_conviction: { label: 'INVESTABLE · HIGH CONVICTION', cls: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/45' },
-  investable_conditional: { label: 'INVESTABLE · CONDITIONAL', cls: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/45' },
-  monitor_only: { label: 'MONITOR ONLY', cls: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/45' },
-  not_investable: { label: 'NOT INVESTABLE (DO NOT INVEST)', cls: 'bg-[#E63946]/20 text-[#E63946] border-[#E63946]/60' },
+  investable_high_conviction: { label: 'INVESTABLE · HIGH CONVICTION', cls: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/45' },
+  investable_conditional: { label: 'INVESTABLE · CONDITIONAL', cls: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/45' },
+  monitor_only: { label: 'MONITOR ONLY', cls: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/45' },
+  not_investable: { label: 'NOT INVESTABLE (DO NOT INVEST)', cls: 'bg-[#B3122A]/20 text-[#B3122A] border-[#B3122A]/60' },
 };
 
 interface IcAssistantMessage {
@@ -110,13 +110,13 @@ interface IcAssistantMessage {
 }
 
 const EVIDENCE_TAG_COLORS: Record<EvidenceTag, string> = {
-  V: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/40',
-  F: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/40',
-  S: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/40',
-  I: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/40',
-  A: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/40',
-  H: 'bg-[#857A6D]/20 text-[#B8ADA0] border-[#857A6D]/40',
-  U: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/40',
+  V: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/40',
+  F: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/40',
+  S: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/40',
+  I: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/40',
+  A: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/40',
+  H: 'bg-[#626A66]/20 text-[#3F4542] border-[#626A66]/40',
+  U: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/40',
 };
 
 export function ThesisReaderV3View({
@@ -606,22 +606,22 @@ export function ThesisReaderV3View({
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1 text-xs font-mono text-[#D4A373] hover:text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 text-xs font-mono text-[#8A5A12] hover:text-[#14171A]"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Research Library
             </button>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="px-2 py-0.5 rounded bg-[#E07A5F]/15 border border-[#E07A5F]/40 text-[#E07A5F] font-mono text-[10px] uppercase">
+              <span className="px-2 py-0.5 rounded bg-[#D93A0F]/15 border border-[#D93A0F]/40 text-[#D93A0F] font-mono text-[10px] uppercase">
                 {thesis.provenance}
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#211C17] border border-[#332B23] text-[#B8ADA0] font-mono text-[10px]">
+              <span className="px-2 py-0.5 rounded bg-[#DFE6E2] border border-[#B3C6BC] text-[#3F4542] font-mono text-[10px]">
                 v{thesis.version} · {thesis.preparedDate} · {thesis.geography}
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/15 border border-[#2EC4B6]/35 text-[#2EC4B6] font-mono text-[10px]">
+              <span className="px-2 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/35 text-[#17694A] font-mono text-[10px]">
                 Conviction: {thesis.executiveSummary.convictionLevel}
               </span>
               {thesis.researchMode && (
-                <span className="px-2 py-0.5 rounded bg-[#211C17] border border-[#332B23] text-[#D4A373] font-mono text-[10px] uppercase">
+                <span className="px-2 py-0.5 rounded bg-[#DFE6E2] border border-[#B3C6BC] text-[#8A5A12] font-mono text-[10px] uppercase">
                   Mode: {thesis.researchMode.replace(/_/g, ' ')}
                 </span>
               )}
@@ -629,11 +629,11 @@ export function ThesisReaderV3View({
                 {verdictMeta.label}
               </span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#F5EFE6]">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#14171A]">
               {thesis.title}
             </h1>
-            <p className="text-xs text-[#B8ADA0] max-w-3xl">{thesis.subtitle}</p>
-            <p className="text-[11px] font-mono text-[#857A6D]">{thesis.provenanceDisclaimer}</p>
+            <p className="text-xs text-[#3F4542] max-w-3xl">{thesis.subtitle}</p>
+            <p className="text-[11px] font-mono text-[#626A66]">{thesis.provenanceDisclaimer}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -642,7 +642,7 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={isCloningRef}
                 onClick={onCloneReference}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] text-xs font-semibold"
               >
                 {isCloningRef ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}
                 Clone to Editable Workspace
@@ -650,40 +650,40 @@ export function ThesisReaderV3View({
             )}
             <a
               href={`${exportBase}?format=pdf`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs font-mono text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs font-mono text-[#14171A]"
             >
-              <Download className="h-3.5 w-3.5 text-[#E07A5F]" /> .PDF
+              <Download className="h-3.5 w-3.5 text-[#D93A0F]" /> .PDF
             </a>
             <a
               href={`${exportBase}?format=docx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs font-mono text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs font-mono text-[#14171A]"
             >
-              <FileText className="h-3.5 w-3.5 text-[#2EC4B6]" /> .DOCX
+              <FileText className="h-3.5 w-3.5 text-[#17694A]" /> .DOCX
             </a>
             <a
               href={`${exportBase}?format=pptx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs font-mono text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs font-mono text-[#14171A]"
             >
-              <Presentation className="h-3.5 w-3.5 text-[#D4A373]" /> .PPTX
+              <Presentation className="h-3.5 w-3.5 text-[#8A5A12]" /> .PPTX
             </a>
             <a
               href={`${exportBase}?format=xlsx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs font-mono text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs font-mono text-[#14171A]"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-[#2EC4B6]" /> .XLSX
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#17694A]" /> .XLSX
             </a>
             <a
               href={`${exportBase}?format=csv`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs font-mono text-[#F5EFE6]"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs font-mono text-[#14171A]"
             >
-              <Table2 className="h-3.5 w-3.5 text-[#B8ADA0]" /> .CSV
+              <Table2 className="h-3.5 w-3.5 text-[#3F4542]" /> .CSV
             </a>
           </div>
         </div>
 
         {/* 3 Institutional Reading Modes + Evidence Graph Side Panel Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#2A241E]">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#100E0C] border border-[#26201B]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#BECEC6]">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#EAEFEC] border border-[#D7E1DC]">
             {(
               [
                 { id: 'partner_brief', label: 'Partner Brief' },
@@ -697,8 +697,8 @@ export function ThesisReaderV3View({
                 onClick={() => setReadingMode(m.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   readingMode === m.id
-                    ? 'bg-[#2EC4B6] text-[#0E0C0A] font-semibold'
-                    : 'text-[#B8ADA0] hover:text-[#F5EFE6]'
+                    ? 'bg-[#17694A] text-[#E4EAE7] font-semibold'
+                    : 'text-[#3F4542] hover:text-[#14171A]'
                 }`}
               >
                 {m.label}
@@ -711,8 +711,8 @@ export function ThesisReaderV3View({
             onClick={() => setShowGraphDrawer((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition ${
               isGraphSideOpen
-                ? 'bg-[#26201A] border-[#D4A373] text-[#D4A373]'
-                : 'bg-[#211C17] border-[#332B23] text-[#B8ADA0] hover:text-[#F5EFE6]'
+                ? 'bg-[#D7E1DC] border-[#8A5A12] text-[#8A5A12]'
+                : 'bg-[#DFE6E2] border-[#B3C6BC] text-[#3F4542] hover:text-[#14171A]'
             }`}
           >
             <PanelRight className="h-3.5 w-3.5" />
@@ -722,7 +722,7 @@ export function ThesisReaderV3View({
 
         {/* Section Tabs */}
         {readingMode !== 'partner_brief' && (
-          <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#2A241E]">
+          <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#BECEC6]">
             {(
               [
                 { id: 'executive', label: '1. Executive & Thesis', icon: BookOpen },
@@ -745,8 +745,8 @@ export function ThesisReaderV3View({
                   onClick={() => setActiveTab(t.id)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
                     activeTab === t.id
-                      ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                      : 'bg-[#211C17] text-[#B8ADA0] hover:text-[#F5EFE6]'
+                      ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                      : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -758,7 +758,7 @@ export function ThesisReaderV3View({
         )}
 
         {mutationNotice && (
-          <div className="rounded-xl border border-[#2EC4B6]/40 bg-[#2EC4B6]/10 px-3.5 py-2 text-xs text-[#F5EFE6]">
+          <div className="rounded-xl border border-[#17694A]/40 bg-[#17694A]/10 px-3.5 py-2 text-xs text-[#14171A]">
             {mutationNotice}
           </div>
         )}
@@ -774,53 +774,53 @@ export function ThesisReaderV3View({
                 {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
                   <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase text-[#857A6D]">{m.label}</span>
+                      <span className="font-mono text-[10px] uppercase text-[#626A66]">{m.label}</span>
                       <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
                         [{m.tag}]
                       </span>
                     </div>
-                    <div className="font-mono text-lg font-bold text-[#F5EFE6]">{m.value}</div>
+                    <div className="font-mono text-lg font-bold text-[#14171A]">{m.value}</div>
                   </div>
                 ))}
               </div>
               <section className="espresso-card rounded-2xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+                  <h2 className="font-display text-xl font-bold text-[#14171A]">
                     Partner Brief · 60-Second Investment Verdict
                   </h2>
                   <span className={`px-2.5 py-1 rounded border font-mono text-[10px] font-semibold ${verdictMeta.cls}`}>
                     {verdictMeta.label}
                   </span>
                 </div>
-                <p className="text-sm text-[#E5DDD0] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
-                <div className="rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-4 space-y-1">
-                  <div className="font-mono text-[10px] uppercase text-[#E07A5F]">Non-Consensus View</div>
-                  <div className="font-display text-base font-bold text-[#F5EFE6]">
+                <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
+                <div className="rounded-xl border border-[#D93A0F]/40 bg-[#D93A0F]/10 p-4 space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#D93A0F]">Non-Consensus View</div>
+                  <div className="font-display text-base font-bold text-[#14171A]">
                     {thesis.centralThesis.nonConsensusView.headline}
                   </div>
-                  <p className="text-xs text-[#E5DDD0]">{thesis.centralThesis.nonConsensusView.explanation}</p>
+                  <p className="text-xs text-[#262A28]">{thesis.centralThesis.nonConsensusView.explanation}</p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">Top Ranked Candidates</div>
+                  <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
+                    <div className="font-mono text-[10px] uppercase text-[#17694A]">Top Ranked Candidates</div>
                     {liveCompanies.slice(0, 4).map((c, i) => (
-                      <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#26201B] pb-1.5 last:border-0">
+                      <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#D7E1DC] pb-1.5 last:border-0">
                         <div>
-                          <span className="font-mono text-[#857A6D] mr-1.5">#{i + 1}</span>
-                          <span className="font-semibold text-[#F5EFE6]">{c.companyName}</span>
+                          <span className="font-mono text-[#626A66] mr-1.5">#{i + 1}</span>
+                          <span className="font-semibold text-[#14171A]">{c.companyName}</span>
                         </div>
-                        <span className="font-mono text-[#2EC4B6]">
+                        <span className="font-mono text-[#17694A]">
                           {c.centreScore} [{c.minScore}–{c.maxScore}]
                         </span>
                       </div>
                     ))}
                   </div>
-                  <div className="p-4 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#E63946]">
+                  <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
+                    <div className="font-mono text-[10px] uppercase text-[#B3122A]">
                       Falsification Conditions
                     </div>
                     {thesis.centralThesis.falsificationConditions.slice(0, 4).map((f, i) => (
-                      <div key={i} className="text-[11px] text-[#C7BDB0]">• {f}</div>
+                      <div key={i} className="text-[11px] text-[#353A38]">• {f}</div>
                     ))}
                   </div>
                 </div>
@@ -831,7 +831,7 @@ export function ThesisReaderV3View({
                       setReadingMode('full_thesis');
                       setActiveTab('assassination');
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#E07A5F] font-medium"
+                    className="px-3.5 py-2 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#D93A0F] font-medium"
                   >
                     Open Thesis Assassination →
                   </button>
@@ -841,14 +841,14 @@ export function ThesisReaderV3View({
                       setReadingMode('full_thesis');
                       setActiveTab('voi');
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#2EC4B6] font-medium"
+                    className="px-3.5 py-2 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#17694A] font-medium"
                   >
                     Inspect Information Value Priorities →
                   </button>
                   <button
                     type="button"
                     onClick={() => setReadingMode('full_thesis')}
-                    className="px-3.5 py-2 rounded-xl bg-[#E07A5F] text-[#0E0C0A] text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#D93A0F] text-[#E4EAE7] text-xs font-semibold"
                   >
                     Expand Full 25-Section Thesis
                   </button>
@@ -864,27 +864,27 @@ export function ThesisReaderV3View({
             {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
               <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] uppercase text-[#857A6D]">{m.label}</span>
+                  <span className="font-mono text-[10px] uppercase text-[#626A66]">{m.label}</span>
                   <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
                     [{m.tag}]
                   </span>
                 </div>
-                <div className="font-mono text-lg font-bold text-[#F5EFE6]">{m.value}</div>
+                <div className="font-mono text-lg font-bold text-[#14171A]">{m.value}</div>
               </div>
             ))}
           </div>
 
           <section className="espresso-card rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Section 1 · Executive Investment Verdict
             </h2>
-            <p className="text-sm text-[#E5DDD0] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
+            <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
             <div className="space-y-2">
-              <div className="font-mono text-[10px] uppercase text-[#D4A373]">Immediate Recommendations</div>
-              <ul className="space-y-1.5 text-xs text-[#C7BDB0]">
+              <div className="font-mono text-[10px] uppercase text-[#8A5A12]">Immediate Recommendations</div>
+              <ul className="space-y-1.5 text-xs text-[#353A38]">
                 {thesis.executiveSummary.recommendations.map((rec, i) => (
                   <li key={i} className="flex items-start gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#2EC4B6] mt-0.5 shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#17694A] mt-0.5 shrink-0" />
                     <span>{rec}</span>
                   </li>
                 ))}
@@ -892,21 +892,21 @@ export function ThesisReaderV3View({
             </div>
 
             {thesis.executiveSummary.versionComparisonTable && thesis.executiveSummary.versionComparisonTable.length > 0 && (
-              <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+              <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#1B1713] text-[#857A6D] font-mono text-[10px] uppercase">
+                  <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
                     <tr>
                       <th className="px-3 py-2">Investment Question</th>
                       <th className="px-3 py-2">Prior Version</th>
                       <th className="px-3 py-2">Current Revised Conclusion</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#2A241E]">
+                  <tbody className="divide-y divide-[#BECEC6]">
                     {thesis.executiveSummary.versionComparisonTable.map((row, idx) => (
                       <tr key={idx}>
-                        <td className="px-3 py-2 font-semibold text-[#F5EFE6]">{row.question}</td>
-                        <td className="px-3 py-2 text-[#857A6D]">{row.priorVersion}</td>
-                        <td className="px-3 py-2 text-[#2EC4B6]">{row.currentVersion}</td>
+                        <td className="px-3 py-2 font-semibold text-[#14171A]">{row.question}</td>
+                        <td className="px-3 py-2 text-[#626A66]">{row.priorVersion}</td>
+                        <td className="px-3 py-2 text-[#17694A]">{row.currentVersion}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -916,62 +916,62 @@ export function ThesisReaderV3View({
           </section>
 
           <section className="espresso-card rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Section 2 &amp; 3 · Central Non-Consensus Thesis &amp; Geography Analysis
             </h2>
-            <div className="rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-4 space-y-1.5">
+            <div className="rounded-xl border border-[#D93A0F]/40 bg-[#D93A0F]/10 p-4 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase text-[#E07A5F]">Non-Consensus Insight</span>
+                <span className="font-mono text-[10px] uppercase text-[#D93A0F]">Non-Consensus Insight</span>
                 <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[thesis.centralThesis.nonConsensusView.tag]}`}>
                   [{thesis.centralThesis.nonConsensusView.tag}]
                 </span>
               </div>
-              <div className="font-display text-base font-bold text-[#F5EFE6]">
+              <div className="font-display text-base font-bold text-[#14171A]">
                 {thesis.centralThesis.nonConsensusView.headline}
               </div>
-              <p className="text-xs text-[#E5DDD0] leading-relaxed">
+              <p className="text-xs text-[#262A28] leading-relaxed">
                 {thesis.centralThesis.nonConsensusView.explanation}
               </p>
             </div>
-            <p className="text-xs text-[#C7BDB0] leading-relaxed">{thesis.centralThesis.whyNowAndHistory}</p>
+            <p className="text-xs text-[#353A38] leading-relaxed">{thesis.centralThesis.whyNowAndHistory}</p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {thesis.centralThesis.whatIsChanging.map((s, idx) => (
-                <div key={idx} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
+                <div key={idx} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <strong className="text-[#F5EFE6]">{s.shift}</strong>
+                    <strong className="text-[#14171A]">{s.shift}</strong>
                     <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[s.tag]}`}>
                       [{s.tag}]
                     </span>
                   </div>
-                  <p className="text-[#B8ADA0]">{s.evidence}</p>
+                  <p className="text-[#3F4542]">{s.evidence}</p>
                 </div>
               ))}
             </div>
-            <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-4 space-y-2 text-xs">
-              <div className="font-semibold text-[#F5EFE6]">{thesis.geographyAnalysis.title}</div>
-              <p className="text-[#B8ADA0]">{thesis.geographyAnalysis.verdict}</p>
+            <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-4 space-y-2 text-xs">
+              <div className="font-semibold text-[#14171A]">{thesis.geographyAnalysis.title}</div>
+              <p className="text-[#3F4542]">{thesis.geographyAnalysis.verdict}</p>
             </div>
           </section>
 
           <section className="espresso-card rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Section 10 &amp; 11 · {thesis.sectorFramework.frameworkName} &amp; Defensibility
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {thesis.sectorFramework.gates.map((g) => (
-                <div key={g.code} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
-                  <div className="font-mono text-[10px] text-[#E07A5F] uppercase">
+                <div key={g.code} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
+                  <div className="font-mono text-[10px] text-[#D93A0F] uppercase">
                     {g.code} · {g.label}
                   </div>
-                  <div className="text-[#F5EFE6] font-medium">{g.revisedGate}</div>
-                  <div className="text-[11px] text-[#857A6D]">{g.basis}</div>
+                  <div className="text-[#14171A] font-medium">{g.revisedGate}</div>
+                  <div className="text-[11px] text-[#626A66]">{g.basis}</div>
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-[#857A6D]">{thesis.sectorFramework.caveatNote}</p>
-            <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-4 text-xs space-y-1.5">
-              <div className="font-semibold text-[#F5EFE6]">{thesis.defensibility.regulatoryTitle}</div>
-              <p className="text-[#B8ADA0]">{thesis.defensibility.regulatoryAnalysis}</p>
+            <p className="text-[11px] text-[#626A66]">{thesis.sectorFramework.caveatNote}</p>
+            <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-4 text-xs space-y-1.5">
+              <div className="font-semibold text-[#14171A]">{thesis.defensibility.regulatoryTitle}</div>
+              <p className="text-[#3F4542]">{thesis.defensibility.regulatoryAnalysis}</p>
             </div>
           </section>
         </div>
@@ -983,10 +983,10 @@ export function ThesisReaderV3View({
           <div className="espresso-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-xl font-bold text-[#14171A]">
                   Interactive Deterministic Financial &amp; Robustness Laboratory
                 </h2>
-                <p className="text-xs text-[#B8ADA0]">
+                <p className="text-xs text-[#3F4542]">
                   Edit TAM base, AOV/CAC/GM/Repeat, or Entry Post-Money below — every calculation runs deterministically in TypeScript (zero LLM arithmetic).
                 </p>
               </div>
@@ -994,7 +994,7 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={savingMutation}
                 onClick={() => void handleSaveFinancialsAndWeights()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] text-xs font-semibold"
               >
                 {savingMutation ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 Save &amp; Version Changes
@@ -1004,102 +1004,102 @@ export function ThesisReaderV3View({
             {/* Editable Inputs */}
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">Base TAM ({sym}{unit})</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">Base TAM ({sym}{unit})</span>
                 <input
                   type="number"
                   value={mktInput.baseMarketRetailValue}
                   onChange={(e) => setMktInput({ ...mktInput, baseMarketRetailValue: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">Net AOV ({sym})</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">Net AOV ({sym})</span>
                 <input
                   type="number"
                   value={ueInput.netOrderValue}
                   onChange={(e) => setUeInput({ ...ueInput, netOrderValue: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">Gross Margin (%)</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">Gross Margin (%)</span>
                 <input
                   type="number"
                   value={ueInput.grossMarginPct}
                   onChange={(e) => setUeInput({ ...ueInput, grossMarginPct: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">Paid CAC ({sym})</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">Paid CAC ({sym})</span>
                 <input
                   type="number"
                   value={ueInput.paidCac}
                   onChange={(e) => setUeInput({ ...ueInput, paidCac: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">12m Orders/Cust</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">12m Orders/Cust</span>
                 <input
                   type="number"
                   step="0.1"
                   value={ueInput.ordersPerCustomer12m}
                   onChange={(e) => setUeInput({ ...ueInput, ordersPerCustomer12m: Number(e.target.value) })}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-mono text-[10px] text-[#857A6D]">Entry Post ({sym}{unit})</span>
+                <span className="block font-mono text-[10px] text-[#626A66]">Entry Post ({sym}{unit})</span>
                 <input
                   type="number"
                   value={vrEntryPost}
                   onChange={(e) => setVrEntryPost(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[#F5EFE6]"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[#14171A]"
                 />
               </label>
             </div>
 
             {/* Live Computed KPI Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono">
-              <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5">
-                <div className="text-[10px] uppercase text-[#857A6D]">Base Leader SOM</div>
-                <div className="text-xl font-bold text-[#2EC4B6]">
+              <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5">
+                <div className="text-[10px] uppercase text-[#626A66]">Base Leader SOM</div>
+                <div className="text-xl font-bold text-[#17694A]">
                   {sym}{liveMarket.scenarios[1].somBrandNetRevenue} {unit}
                 </div>
-                <div className="text-[10px] text-[#857A6D]">
+                <div className="text-[10px] text-[#626A66]">
                   SAM Share for target: {liveMarket.scenarios[1].shareSamLikeForLikePct}%
                 </div>
               </div>
-              <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5">
-                <div className="text-[10px] uppercase text-[#857A6D]">Pre-Mktg CM / Order</div>
-                <div className="text-xl font-bold text-[#F5EFE6]">
+              <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5">
+                <div className="text-[10px] uppercase text-[#626A66]">Pre-Mktg CM / Order</div>
+                <div className="text-xl font-bold text-[#14171A]">
                   {sym}{liveUnitEcon.contributionBeforeMarketing} ({liveUnitEcon.contributionMarginPct}%)
                 </div>
-                <div className="text-[10px] text-[#857A6D]">
+                <div className="text-[10px] text-[#626A66]">
                   Break-even: {liveUnitEcon.breakEvenOrdersPaid} orders
                 </div>
               </div>
-              <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5">
-                <div className="text-[10px] uppercase text-[#857A6D]">12m LTV : Paid CAC</div>
-                <div className="text-xl font-bold text-[#D4A373]">{liveUnitEcon.ltvToPaidCac}x</div>
-                <div className="text-[10px] text-[#857A6D]">
+              <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5">
+                <div className="text-[10px] uppercase text-[#626A66]">12m LTV : Paid CAC</div>
+                <div className="text-xl font-bold text-[#8A5A12]">{liveUnitEcon.ltvToPaidCac}x</div>
+                <div className="text-[10px] text-[#626A66]">
                   Payback: {liveUnitEcon.paybackMonthsPaid} months
                 </div>
               </div>
-              <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5">
-                <div className="text-[10px] uppercase text-[#857A6D]">Expected Venture MOIC</div>
-                <div className="text-xl font-bold text-[#E07A5F]">{liveVenture.expectedMoic}x</div>
-                <div className="text-[10px] text-[#857A6D]">
+              <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5">
+                <div className="text-[10px] uppercase text-[#626A66]">Expected Venture MOIC</div>
+                <div className="text-xl font-bold text-[#D93A0F]">{liveVenture.expectedMoic}x</div>
+                <div className="text-[10px] text-[#626A66]">
                   Prob sum: {liveVenture.probabilitySumPct}% ({liveVenture.probabilityValid ? 'Valid' : 'Invalid'})
                 </div>
               </div>
             </div>
 
             {/* 6-Outcome Venture Return Table */}
-            <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+            <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
               <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-[#1B1713] text-[#857A6D] text-[10px] uppercase">
+                <thead className="bg-[#E3EAE6] text-[#626A66] text-[10px] uppercase">
                   <tr>
                     <th className="px-3 py-2">Outcome Scenario</th>
                     <th className="px-3 py-2">Prob %</th>
@@ -1111,32 +1111,32 @@ export function ThesisReaderV3View({
                     <th className="px-3 py-2">Scenario IRR</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#2A241E]">
+                <tbody className="divide-y divide-[#BECEC6]">
                   {liveVenture.outcomes.map((o) => (
                     <tr key={o.id}>
-                      <td className="px-3 py-2 font-sans text-[#F5EFE6]">{o.outcome}</td>
-                      <td className="px-3 py-2 text-[#D4A373]">{o.probabilityPct}%</td>
+                      <td className="px-3 py-2 font-sans text-[#14171A]">{o.outcome}</td>
+                      <td className="px-3 py-2 text-[#8A5A12]">{o.probabilityPct}%</td>
                       <td className="px-3 py-2">{sym}{o.exitRevenue}{unit}</td>
                       <td className="px-3 py-2">{o.evMultiple}x</td>
                       <td className="px-3 py-2">{o.ownershipAtExitPct}%</td>
-                      <td className="px-3 py-2 text-[#2EC4B6]">{sym}{o.proceeds}{unit}</td>
+                      <td className="px-3 py-2 text-[#17694A]">{sym}{o.proceeds}{unit}</td>
                       <td className="px-3 py-2 font-bold">{o.moic}x</td>
-                      <td className="px-3 py-2 text-[#857A6D]">{o.scenarioIrrPct !== null ? `${o.scenarioIrrPct}%` : 'n/a'}</td>
+                      <td className="px-3 py-2 text-[#626A66]">{o.scenarioIrrPct !== null ? `${o.scenarioIrrPct}%` : 'n/a'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="text-[11px] text-[#857A6D]">{liveVenture.irrMethodologyNote}</p>
+            <p className="text-[11px] text-[#626A66]">{liveVenture.irrMethodologyNote}</p>
 
             {/* 2D Sensitivity Grid: AOV vs CAC */}
             <div className="space-y-2">
-              <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+              <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                 {liveUnitEcon.sensitivityGrids.aovByCac.title}
               </div>
-              <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+              <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
                 <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-[#1B1713] text-[#857A6D]">
+                  <thead className="bg-[#E3EAE6] text-[#626A66]">
                     <tr>
                       <th className="px-3 py-2">
                         {liveUnitEcon.sensitivityGrids.aovByCac.rowLabel} \ {liveUnitEcon.sensitivityGrids.aovByCac.colLabel}
@@ -1146,19 +1146,19 @@ export function ThesisReaderV3View({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#2A241E]">
+                  <tbody className="divide-y divide-[#BECEC6]">
                     {liveUnitEcon.sensitivityGrids.aovByCac.rowValues.map((rv, rIdx) => (
                       <tr key={rv}>
-                        <td className="px-3 py-2 font-bold text-[#F5EFE6]">{rv}</td>
+                        <td className="px-3 py-2 font-bold text-[#14171A]">{rv}</td>
                         {liveUnitEcon.sensitivityGrids.aovByCac.cells[rIdx].map((cell, cIdx) => (
                           <td
                             key={cIdx}
                             className={`px-3 py-2 ${
                               cell.status === 'strong'
-                                ? 'text-[#2EC4B6]'
+                                ? 'text-[#17694A]'
                                 : cell.status === 'marginal'
-                                  ? 'text-[#D4A373]'
-                                  : 'text-[#E63946]'
+                                  ? 'text-[#8A5A12]'
+                                  : 'text-[#B3122A]'
                             }`}
                           >
                             {cell.formatted}
@@ -1172,26 +1172,26 @@ export function ThesisReaderV3View({
             </div>
 
             {/* Seeded Monte Carlo Tornado Verdict-Flip Summary */}
-            <div className="rounded-xl border border-[#2A241E] bg-[#191512] p-4 space-y-2 text-xs">
+            <div className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-4 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase text-[#E07A5F]">
+                <span className="font-mono text-[10px] uppercase text-[#D93A0F]">
                   Seeded Mulberry32 Robustness &amp; Verdict-Flip Lab (Seed {mcSeed} · {liveRobustness.iterations} runs)
                 </span>
                 <input
                   type="number"
                   value={mcSeed}
                   onChange={(e) => setMcSeed(Number(e.target.value) || 42)}
-                  className="w-24 px-2 py-1 rounded bg-[#211C17] border border-[#332B23] font-mono text-[11px]"
+                  className="w-24 px-2 py-1 rounded bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[11px]"
                 />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {liveRobustness.tornadoVariables.map((tv) => (
-                  <div key={tv.variable} className="rounded-lg bg-[#211C17] p-2.5 border border-[#2A241E]">
-                    <div className="font-semibold text-[#F5EFE6]">{tv.variable}</div>
-                    <div className="text-[11px] text-[#B8ADA0]">
+                  <div key={tv.variable} className="rounded-lg bg-[#DFE6E2] p-2.5 border border-[#BECEC6]">
+                    <div className="font-semibold text-[#14171A]">{tv.variable}</div>
+                    <div className="text-[11px] text-[#3F4542]">
                       Low {tv.lowMetric} → Base {tv.baseMetric} → High {tv.highMetric} ({tv.metricImpacted})
                     </div>
-                    <div className="text-[10px] font-mono text-[#D4A373] mt-0.5">{tv.verdictFlipThreshold}</div>
+                    <div className="text-[10px] font-mono text-[#8A5A12] mt-0.5">{tv.verdictFlipThreshold}</div>
                   </div>
                 ))}
               </div>
@@ -1207,9 +1207,9 @@ export function ThesisReaderV3View({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {thesis.screeningFunnel.stages.map((s) => (
               <div key={s.stage} className="espresso-card rounded-xl p-4 space-y-1">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">{s.stage}</div>
-                <div className="font-mono text-2xl font-bold text-[#E07A5F]">{s.count}</div>
-                <div className="text-[11px] text-[#B8ADA0]">{s.rule}</div>
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">{s.stage}</div>
+                <div className="font-mono text-2xl font-bold text-[#D93A0F]">{s.count}</div>
+                <div className="text-[11px] text-[#3F4542]">{s.rule}</div>
               </div>
             ))}
           </div>
@@ -1217,23 +1217,23 @@ export function ThesisReaderV3View({
           {/* Live Weight Sliders */}
           <section className="espresso-card rounded-2xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-display text-base font-bold text-[#F5EFE6]">
+              <div className="font-display text-base font-bold text-[#14171A]">
                 Live Rubric Weight Sensitivity Re-Ranker (Sum: {totalLiveWeight}%)
               </div>
               <button
                 type="button"
                 disabled={savingMutation || totalLiveWeight !== 100}
                 onClick={() => void handleSaveFinancialsAndWeights()}
-                className="px-3 py-1.5 rounded-lg bg-[#E07A5F] text-[#0E0C0A] text-xs font-semibold disabled:opacity-50"
+                className="px-3 py-1.5 rounded-lg bg-[#D93A0F] text-[#E4EAE7] text-xs font-semibold disabled:opacity-50"
               >
                 Persist Rubric Weights
               </button>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-7 gap-2.5 text-xs">
               {liveCriteria.map((crit) => (
-                <label key={crit.key} className="rounded-lg bg-[#191512] border border-[#2A241E] p-2.5 space-y-1">
-                  <span className="block font-mono text-[10px] text-[#D4A373]">{crit.key} · {crit.weightPct}%</span>
-                  <span className="block text-[10px] text-[#857A6D] truncate">{crit.label}</span>
+                <label key={crit.key} className="rounded-lg bg-[#EAEFEC] border border-[#BECEC6] p-2.5 space-y-1">
+                  <span className="block font-mono text-[10px] text-[#8A5A12]">{crit.key} · {crit.weightPct}%</span>
+                  <span className="block text-[10px] text-[#626A66] truncate">{crit.label}</span>
                   <input
                     type="range"
                     min={0}
@@ -1245,7 +1245,7 @@ export function ThesisReaderV3View({
                         prev.map((c) => (c.key === crit.key ? { ...c, weightPct: v } : c))
                       );
                     }}
-                    className="w-full accent-[#E07A5F]"
+                    className="w-full accent-[#D93A0F]"
                   />
                 </label>
               ))}
@@ -1255,7 +1255,7 @@ export function ThesisReaderV3View({
           {/* Ranked Universe Table */}
           <section className="espresso-card rounded-2xl p-5 overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#1B1713] text-[#857A6D] font-mono text-[10px] uppercase">
+              <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
                 <tr>
                   <th className="px-3 py-2">#</th>
                   <th className="px-3 py-2">Company</th>
@@ -1266,23 +1266,23 @@ export function ThesisReaderV3View({
                   <th className="px-3 py-2">Revenue / Funding</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#2A241E]">
+              <tbody className="divide-y divide-[#BECEC6]">
                 {liveCompanies.map((c, idx) => (
-                  <tr key={c.id} className="hover:bg-[#1E1A16]">
-                    <td className="px-3 py-2 font-mono text-[#857A6D]">{idx + 1}</td>
+                  <tr key={c.id} className="hover:bg-[#DFE6E2]">
+                    <td className="px-3 py-2 font-mono text-[#626A66]">{idx + 1}</td>
                     <td className="px-3 py-2">
-                      <div className="font-semibold text-[#F5EFE6]">{c.companyName}</div>
-                      <div className="text-[10px] text-[#857A6D]">{c.subCategory} · {c.stage}</div>
+                      <div className="font-semibold text-[#14171A]">{c.companyName}</div>
+                      <div className="text-[10px] text-[#626A66]">{c.subCategory} · {c.stage}</div>
                     </td>
-                    <td className="px-3 py-2 font-mono text-[10px] uppercase text-[#D4A373]">
+                    <td className="px-3 py-2 font-mono text-[10px] uppercase text-[#8A5A12]">
                       {c.funnelStatus.replace(/_/g, ' ')}
                     </td>
-                    <td className="px-3 py-2 font-mono font-bold text-[#2EC4B6]">{c.centreScore}</td>
-                    <td className="px-3 py-2 font-mono text-[#B8ADA0]">
+                    <td className="px-3 py-2 font-mono font-bold text-[#17694A]">{c.centreScore}</td>
+                    <td className="px-3 py-2 font-mono text-[#3F4542]">
                       [{c.minScore} – {c.maxScore}]
                     </td>
-                    <td className="px-3 py-2 font-mono text-[#B8ADA0]">{c.knownWeightPct}%</td>
-                    <td className="px-3 py-2 text-[#C7BDB0] max-w-xs truncate">{c.revenueSummary}</td>
+                    <td className="px-3 py-2 font-mono text-[#3F4542]">{c.knownWeightPct}%</td>
+                    <td className="px-3 py-2 text-[#353A38] max-w-xs truncate">{c.revenueSummary}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1296,19 +1296,19 @@ export function ThesisReaderV3View({
                 <div key={memo.companyId} className="espresso-card rounded-2xl p-5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="font-display text-lg font-bold text-[#F5EFE6]">{memo.companyName}</h3>
-                      <p className="text-xs text-[#857A6D]">{memo.subtitle}</p>
+                      <h3 className="font-display text-lg font-bold text-[#14171A]">{memo.companyName}</h3>
+                      <p className="text-xs text-[#626A66]">{memo.subtitle}</p>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/15 text-[#2EC4B6] font-mono text-[10px]">
+                    <span className="px-2 py-0.5 rounded bg-[#17694A]/15 text-[#17694A] font-mono text-[10px]">
                       {memo.verdictBadge}
                     </span>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     {memo.lines.slice(0, 6).map((l, i) => (
-                      <div key={i} className="flex items-start justify-between gap-2 border-b border-[#2A241E]/60 pb-1">
+                      <div key={i} className="flex items-start justify-between gap-2 border-b border-[#BECEC6]/60 pb-1">
                         <div>
-                          <strong className="text-[#D4A373]">{l.item}:</strong>{' '}
-                          <span className="text-[#C7BDB0]">{l.content}</span>
+                          <strong className="text-[#8A5A12]">{l.item}:</strong>{' '}
+                          <span className="text-[#353A38]">{l.content}</span>
                         </div>
                         <span className={`px-1 rounded border font-mono text-[9px] shrink-0 ${EVIDENCE_TAG_COLORS[l.tag]}`}>
                           [{l.tag}]
@@ -1328,22 +1328,22 @@ export function ThesisReaderV3View({
         <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#E63946]">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#B3122A]">
                 Adversarial Thesis Assassination Engine (POST /api/assassinate)
               </span>
-              <h2 className="font-display text-xl font-bold text-[#F5EFE6] mt-0.5 flex items-center gap-2">
-                <Flame className="h-5 w-5 text-[#E63946]" />
+              <h2 className="font-display text-xl font-bold text-[#14171A] mt-0.5 flex items-center gap-2">
+                <Flame className="h-5 w-5 text-[#B3122A]" />
                 Disproof Stress Test, Downside Math &amp; Investability Verdict
               </h2>
-              <p className="text-xs text-[#B8ADA0] mt-1">
-                Actively attempts to disprove this thesis across 9 pillars and explicitly supports a <code className="font-mono text-[#E63946]">not_investable</code> verdict when unit economics or fund math break.
+              <p className="text-xs text-[#3F4542] mt-1">
+                Actively attempts to disprove this thesis across 9 pillars and explicitly supports a <code className="font-mono text-[#B3122A]">not_investable</code> verdict when unit economics or fund math break.
               </p>
             </div>
             <button
               type="button"
               disabled={runningAssassination}
               onClick={() => void handleRunAssassination()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E63946] hover:bg-[#F04A57] text-[#F5EFE6] font-semibold text-xs disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#B3122A] hover:bg-[#8F0E21] text-white font-semibold text-xs disabled:opacity-60"
             >
               {runningAssassination ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Flame className="h-3.5 w-3.5" />}
               {assassination ? 'Re-Run Thesis Assassination' : 'Run Thesis Assassination'}
@@ -1351,56 +1351,56 @@ export function ThesisReaderV3View({
           </div>
 
           {!assassination ? (
-            <div className="p-6 rounded-xl bg-[#120F0D] border border-dashed border-[#332B23] text-center text-xs text-[#857A6D]">
+            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
               Click &ldquo;Run Thesis Assassination&rdquo; to execute counterargument generation, downside financial stress, and investability verdict checks.
             </div>
           ) : (
             <div className="space-y-4">
               <div
                 className={`p-4 rounded-xl border space-y-2 ${
-                  assassination.doNotInvest ? 'bg-[#E63946]/15 border-[#E63946]/60' : 'bg-[#120F0D] border-[#2F2821]'
+                  assassination.doNotInvest ? 'bg-[#B3122A]/15 border-[#B3122A]/60' : 'bg-[#F6F4EE] border-[#C6D4CD]'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`px-2.5 py-1 rounded border font-mono text-xs font-bold ${VERDICT_BADGE_STYLE[assassination.investabilityVerdict].cls}`}>
                     {VERDICT_BADGE_STYLE[assassination.investabilityVerdict].label}
                   </span>
-                  <span className="font-mono text-[11px] text-[#D4A373]">
+                  <span className="font-mono text-[11px] text-[#8A5A12]">
                     Conviction: {assassination.priorConviction} → {assassination.revisedConviction}
                     {assassination.convictionDowngraded ? ' (DOWNGRADED)' : ''}
                   </span>
                 </div>
-                <p className="text-xs text-[#F5EFE6] leading-relaxed">{assassination.verdictRationale}</p>
+                <p className="text-xs text-[#14171A] leading-relaxed">{assassination.verdictRationale}</p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
-                <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-                  <div className="text-[10px] text-[#857A6D]">Stressed CM %</div>
-                  <div className="text-base font-bold text-[#E07A5F]">
+                <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+                  <div className="text-[10px] text-[#626A66]">Stressed CM %</div>
+                  <div className="text-base font-bold text-[#D93A0F]">
                     {assassination.financialDownsideStress.stressedContributionMarginPct !== null
                       ? `${assassination.financialDownsideStress.stressedContributionMarginPct}%`
                       : 'Unknown'}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-                  <div className="text-[10px] text-[#857A6D]">Stressed LTV:CAC</div>
-                  <div className="text-base font-bold text-[#D4A373]">
+                <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+                  <div className="text-[10px] text-[#626A66]">Stressed LTV:CAC</div>
+                  <div className="text-base font-bold text-[#8A5A12]">
                     {assassination.financialDownsideStress.stressedLtvToBlendedCac !== null
                       ? `${assassination.financialDownsideStress.stressedLtvToBlendedCac}x`
                       : 'Unknown'}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-                  <div className="text-[10px] text-[#857A6D]">Stressed MOIC</div>
-                  <div className="text-base font-bold text-[#E63946]">
+                <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+                  <div className="text-[10px] text-[#626A66]">Stressed MOIC</div>
+                  <div className="text-base font-bold text-[#B3122A]">
                     {assassination.financialDownsideStress.stressedExpectedMoic !== null
                       ? `${assassination.financialDownsideStress.stressedExpectedMoic}x`
                       : 'Unknown'}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-                  <div className="text-[10px] text-[#857A6D]">Breaks Unit / Fund?</div>
-                  <div className="text-xs font-bold text-[#F5EFE6] mt-1">
+                <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+                  <div className="text-[10px] text-[#626A66]">Breaks Unit / Fund?</div>
+                  <div className="text-xs font-bold text-[#14171A] mt-1">
                     UE: {assassination.financialDownsideStress.downsideBreaksUnitEconomics ? 'YES' : 'NO'} · Fund:{' '}
                     {assassination.financialDownsideStress.downsideBreaksFundMath ? 'YES' : 'NO'}
                   </div>
@@ -1408,52 +1408,52 @@ export function ThesisReaderV3View({
               </div>
 
               {assassination.fatalFlaws.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-[#E63946]/10 border border-[#E63946]/40 space-y-1 text-xs">
-                  <div className="font-mono text-[10px] uppercase text-[#E63946] font-semibold">
+                <div className="p-3.5 rounded-xl bg-[#B3122A]/10 border border-[#B3122A]/40 space-y-1 text-xs">
+                  <div className="font-mono text-[10px] uppercase text-[#B3122A] font-semibold">
                     Fatal Flaws Identified ({assassination.fatalFlaws.length})
                   </div>
                   {assassination.fatalFlaws.map((flaw, i) => (
-                    <div key={i} className="text-[#F5EFE6]">• {flaw}</div>
+                    <div key={i} className="text-[#14171A]">• {flaw}</div>
                   ))}
                 </div>
               )}
 
               <div className="space-y-2.5">
-                <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+                <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                   Adversarial Counterarguments &amp; Counter-Evidence ({assassination.challenges.length})
                 </div>
                 {assassination.challenges.map((ch) => (
-                  <div key={ch.id} className="p-4 rounded-xl bg-[#120F0D] border border-[#26201B] text-xs space-y-2">
+                  <div key={ch.id} className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] text-xs space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase text-[#E07A5F]">
+                      <span className="font-mono text-[10px] uppercase text-[#D93A0F]">
                         {ch.pillar.replace(/_/g, ' ')}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded font-mono text-[10px] uppercase ${
                           ch.severity === 'fatal'
-                            ? 'bg-[#E63946]/20 text-[#E63946]'
+                            ? 'bg-[#B3122A]/20 text-[#B3122A]'
                             : ch.severity === 'severe'
-                              ? 'bg-[#E07A5F]/15 text-[#E07A5F]'
-                              : 'bg-[#D4A373]/15 text-[#D4A373]'
+                              ? 'bg-[#D93A0F]/15 text-[#D93A0F]'
+                              : 'bg-[#8A5A12]/15 text-[#8A5A12]'
                         }`}
                       >
                         {ch.severity}
                       </span>
                     </div>
-                    <div className="font-semibold text-[#F5EFE6]">Claim Challenged: {ch.challengedClaim}</div>
-                    <div className="text-[#E63946]">
+                    <div className="font-semibold text-[#14171A]">Claim Challenged: {ch.challengedClaim}</div>
+                    <div className="text-[#B3122A]">
                       <strong>Counterargument:</strong> {ch.strongestCounterargument}
                     </div>
-                    <div className="text-[#D4A373]">
+                    <div className="text-[#8A5A12]">
                       <strong>Financial Implication:</strong> {ch.financialImplication}
                     </div>
-                    <div className="text-[#2EC4B6]">
+                    <div className="text-[#17694A]">
                       <strong>Falsification Condition:</strong> {ch.falsificationCondition}
                     </div>
                     {ch.counterEvidence.length > 0 && (
-                      <div className="space-y-1 pt-1 border-t border-[#26201B]">
+                      <div className="space-y-1 pt-1 border-t border-[#D7E1DC]">
                         {ch.counterEvidence.map((ce, idx) => (
-                          <div key={idx} className="text-[11px] text-[#B8ADA0] flex items-center justify-between gap-2">
+                          <div key={idx} className="text-[11px] text-[#3F4542] flex items-center justify-between gap-2">
                             <span>• {ce.summary} ({ce.source})</span>
                             <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] shrink-0 ${EPISTEMIC_V4_BADGES[ce.epistemicClass]?.style ?? ''}`}>
                               {EPISTEMIC_V4_BADGES[ce.epistemicClass]?.code ?? 'UNK'}
@@ -1475,13 +1475,13 @@ export function ThesisReaderV3View({
         <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6]">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
                 Value-of-Information Diligence Engine (POST /api/info-value)
               </span>
-              <h2 className="font-display text-xl font-bold text-[#F5EFE6] mt-0.5">
+              <h2 className="font-display text-xl font-bold text-[#14171A] mt-0.5">
                 Decision-Flipping Priority Questions, Founder Requests &amp; Interview Prompts
               </h2>
-              <p className="font-mono text-[11px] text-[#D4A373] mt-1">
+              <p className="font-mono text-[11px] text-[#8A5A12] mt-1">
                 Formula: VOI = (verdictFlipImpact × uncertaintyScore) ÷ verificationCost
               </p>
             </div>
@@ -1489,7 +1489,7 @@ export function ThesisReaderV3View({
               type="button"
               disabled={runningVoi}
               onClick={() => void handleRunInfoValue()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
             >
               {runningVoi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HelpCircle className="h-3.5 w-3.5" />}
               {voiPlan ? 'Refresh VOI Ranking' : 'Compute VOI Priorities'}
@@ -1497,21 +1497,21 @@ export function ThesisReaderV3View({
           </div>
 
           {!voiPlan ? (
-            <div className="p-6 rounded-xl bg-[#120F0D] border border-dashed border-[#332B23] text-center text-xs text-[#857A6D]">
+            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
               Click &ldquo;Compute VOI Priorities&rdquo; to rank unanswered research gaps by verdict-flip impact and generate founder diligence checklists.
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-[#E07A5F]/10 border border-[#E07A5F]/40 text-xs text-[#F5EFE6]">
-                <strong className="text-[#E07A5F] font-mono uppercase text-[10px] block mb-1">
+              <div className="p-4 rounded-xl bg-[#D93A0F]/10 border border-[#D93A0F]/40 text-xs text-[#14171A]">
+                <strong className="text-[#D93A0F] font-mono uppercase text-[10px] block mb-1">
                   #1 Decision Bottleneck
                 </strong>
                 {voiPlan.topDecisionBottleneck}
               </div>
 
-              <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+              <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#1B1713] text-[#857A6D] font-mono text-[10px] uppercase">
+                  <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
                     <tr>
                       <th className="px-3 py-2">#</th>
                       <th className="px-3 py-2">VOI Score</th>
@@ -1520,23 +1520,23 @@ export function ThesisReaderV3View({
                       <th className="px-3 py-2">Epistemic</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#2A241E]">
+                  <tbody className="divide-y divide-[#BECEC6]">
                     {voiPlan.prioritizedQuestions.map((item) => {
                       const eb = EPISTEMIC_V4_BADGES[item.currentEpistemicClass] ?? EPISTEMIC_V4_BADGES.unknown_information;
                       return (
-                        <tr key={item.id} className="hover:bg-[#1E1A16]">
-                          <td className="px-3 py-2 font-mono text-[#857A6D]">{item.rank}</td>
-                          <td className="px-3 py-2 font-mono font-bold text-[#2EC4B6]">
+                        <tr key={item.id} className="hover:bg-[#DFE6E2]">
+                          <td className="px-3 py-2 font-mono text-[#626A66]">{item.rank}</td>
+                          <td className="px-3 py-2 font-mono font-bold text-[#17694A]">
                             {item.voiScore.toFixed(1)}
-                            <div className="text-[9px] font-normal text-[#857A6D]">
+                            <div className="text-[9px] font-normal text-[#626A66]">
                               Imp {item.verdictFlipImpact} · Unc {item.uncertaintyScore} · Cost {item.verificationCost}
                             </div>
                           </td>
                           <td className="px-3 py-2">
-                            <div className="font-semibold text-[#F5EFE6]">{item.question}</div>
-                            <div className="text-[11px] text-[#857A6D] mt-0.5">{item.decisionImpactExplanation}</div>
+                            <div className="font-semibold text-[#14171A]">{item.question}</div>
+                            <div className="text-[11px] text-[#626A66] mt-0.5">{item.decisionImpactExplanation}</div>
                           </td>
-                          <td className="px-3 py-2 font-mono text-[10px] text-[#D4A373] whitespace-nowrap">
+                          <td className="px-3 py-2 font-mono text-[10px] text-[#8A5A12] whitespace-nowrap">
                             {item.recommendedChannel.replace(/_/g, ' ')}
                           </td>
                           <td className="px-3 py-2">
@@ -1552,22 +1552,22 @@ export function ThesisReaderV3View({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-1.5">
-                  <div className="font-mono text-[10px] uppercase text-[#E07A5F]">Founder Questions</div>
+                <div className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-1.5">
+                  <div className="font-mono text-[10px] uppercase text-[#D93A0F]">Founder Questions</div>
                   {voiPlan.founderQuestions.slice(0, 5).map((q, i) => (
-                    <div key={i} className="text-[11px] text-[#C7BDB0]">• {q}</div>
+                    <div key={i} className="text-[11px] text-[#353A38]">• {q}</div>
                   ))}
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-1.5">
-                  <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">Required Data-Room Docs</div>
+                <div className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-1.5">
+                  <div className="font-mono text-[10px] uppercase text-[#17694A]">Required Data-Room Docs</div>
                   {voiPlan.requiredDocuments.slice(0, 5).map((d, i) => (
-                    <div key={i} className="text-[11px] text-[#C7BDB0]">• {d}</div>
+                    <div key={i} className="text-[11px] text-[#353A38]">• {d}</div>
                   ))}
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-1.5">
-                  <div className="font-mono text-[10px] uppercase text-[#D4A373]">Customer &amp; Channel Prompts</div>
+                <div className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-1.5">
+                  <div className="font-mono text-[10px] uppercase text-[#8A5A12]">Customer &amp; Channel Prompts</div>
                   {voiPlan.customerAndChannelInterviewPrompts.slice(0, 5).map((p, i) => (
-                    <div key={i} className="text-[11px] text-[#C7BDB0]">• {p}</div>
+                    <div key={i} className="text-[11px] text-[#353A38]">• {p}</div>
                   ))}
                 </div>
               </div>
@@ -1581,7 +1581,7 @@ export function ThesisReaderV3View({
         <div className="space-y-5">
           <div className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+              <h2 className="font-display text-xl font-bold text-[#14171A]">
                 Adversarial IC Red-Team ({thesis.redTeamReview.questions.length} Objections)
               </h2>
               <div className="flex flex-wrap gap-1">
@@ -1592,8 +1592,8 @@ export function ThesisReaderV3View({
                     onClick={() => setQAreaFilter(area)}
                     className={`px-2.5 py-1 rounded-lg font-mono text-[10px] ${
                       qAreaFilter === area
-                        ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                        : 'bg-[#211C17] text-[#B8ADA0]'
+                        ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                        : 'bg-[#DFE6E2] text-[#3F4542]'
                     }`}
                   >
                     {area}
@@ -1604,23 +1604,23 @@ export function ThesisReaderV3View({
 
             <div className="space-y-3">
               {filteredQuestions.map((q) => (
-                <div key={q.id} className="rounded-xl border border-[#2A241E] bg-[#191512] p-4 space-y-2 text-xs">
+                <div key={q.id} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] text-[#E07A5F] uppercase">
+                    <span className="font-mono text-[10px] text-[#D93A0F] uppercase">
                       Q{q.number} · {q.area}
                     </span>
-                    <span className="font-mono text-[10px] text-[#D4A373]">
+                    <span className="font-mono text-[10px] text-[#8A5A12]">
                       Uncertainty: {q.uncertainty}
                     </span>
                   </div>
-                  <div className="font-semibold text-[#F5EFE6]">{q.question}</div>
-                  <div className="text-[#E63946]/90">
+                  <div className="font-semibold text-[#14171A]">{q.question}</div>
+                  <div className="text-[#B3122A]/90">
                     <strong>Strongest Counter:</strong> {q.strongestCounter}
                   </div>
-                  <div className="text-[#C7BDB0]">
+                  <div className="text-[#353A38]">
                     <strong>Current Response:</strong> {q.response}
                   </div>
-                  <div className="text-[#2EC4B6]">
+                  <div className="text-[#17694A]">
                     <strong>Verification Needed:</strong> {q.researchNeeded}
                   </div>
                 </div>
@@ -1630,7 +1630,7 @@ export function ThesisReaderV3View({
 
           {/* Primary Research Input Form -> Triggers Re-Evaluation */}
           <form onSubmit={handleAddPrimaryResearch} className="espresso-card rounded-2xl p-5 space-y-3">
-            <h3 className="font-display text-lg font-bold text-[#F5EFE6]">
+            <h3 className="font-display text-lg font-bold text-[#14171A]">
               Ingest Primary Research Evidence &amp; Recompute Thesis
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
@@ -1640,12 +1640,12 @@ export function ThesisReaderV3View({
                 value={prTitle}
                 onChange={(e) => setPrTitle(e.target.value)}
                 placeholder="Primary research title (e.g., 30-Parent Repeat Survey)"
-                className="px-3 py-2 rounded-lg bg-[#211C17] border border-[#332B23] text-[#F5EFE6]"
+                className="px-3 py-2 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-[#14171A]"
               />
               <select
                 value={prSourceType}
                 onChange={(e) => setPrSourceType(e.target.value as PrimaryResearchEntry['sourceType'])}
-                className="px-3 py-2 rounded-lg bg-[#211C17] border border-[#332B23] text-[#F5EFE6]"
+                className="px-3 py-2 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-[#14171A]"
               >
                 <option value="parent_or_customer_survey">Customer / Parent Survey</option>
                 <option value="founder_data_room">Founder Data Room</option>
@@ -1656,7 +1656,7 @@ export function ThesisReaderV3View({
               <select
                 value={prTag}
                 onChange={(e) => setPrTag(e.target.value as EvidenceTag)}
-                className="px-3 py-2 rounded-lg bg-[#211C17] border border-[#332B23] text-[#F5EFE6]"
+                className="px-3 py-2 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-[#14171A]"
               >
                 <option value="V">[V] Verified Primary Fact</option>
                 <option value="F">[F] Founder / Company Reported</option>
@@ -1669,12 +1669,12 @@ export function ThesisReaderV3View({
               value={prSummary}
               onChange={(e) => setPrSummary(e.target.value)}
               placeholder="Verified quantitative findings, repeat rates, audited margin, or contradiction resolution..."
-              className="w-full px-3 py-2 rounded-lg bg-[#211C17] border border-[#332B23] text-xs text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#14171A]"
             />
             <button
               type="submit"
               disabled={savingMutation}
-              className="px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] text-xs font-semibold"
             >
               Add Primary Evidence &amp; Recompute
             </button>
@@ -1686,7 +1686,7 @@ export function ThesisReaderV3View({
       {readingMode !== 'partner_brief' && activeTab === 'evidence' && (
         <div className="espresso-card rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Inspectable Evidence Register ({filteredEvidence.length})
             </h2>
             <div className="flex flex-wrap gap-1">
@@ -1696,7 +1696,7 @@ export function ThesisReaderV3View({
                   type="button"
                   onClick={() => setTagFilter(t)}
                   className={`px-2 py-1 rounded font-mono text-[10px] ${
-                    tagFilter === t ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold' : 'bg-[#211C17] text-[#B8ADA0]'
+                    tagFilter === t ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold' : 'bg-[#DFE6E2] text-[#3F4542]'
                   }`}
                 >
                   {t === 'ALL' ? 'ALL' : `[${t}] ${EVIDENCE_TAG_LABELS[t]}`}
@@ -1707,17 +1707,17 @@ export function ThesisReaderV3View({
 
           <div className="space-y-2">
             {filteredEvidence.map((item) => (
-              <div key={item.id} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
+              <div key={item.id} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-[#857A6D]">
+                  <span className="font-mono text-[10px] text-[#626A66]">
                     {item.id} · {item.period}
                   </span>
                   <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[item.tag]}`}>
                     [{item.tag}] {EVIDENCE_TAG_LABELS[item.tag]}
                   </span>
                 </div>
-                <div className="text-[#F5EFE6]">{item.claim}</div>
-                <div className="text-[11px] text-[#857A6D]">Source: {item.source}</div>
+                <div className="text-[#14171A]">{item.claim}</div>
+                <div className="text-[11px] text-[#626A66]">Source: {item.source}</div>
               </div>
             ))}
           </div>
@@ -1730,10 +1730,10 @@ export function ThesisReaderV3View({
           <section className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="font-mono text-[10px] uppercase text-[#2EC4B6]">
+                <span className="font-mono text-[10px] uppercase text-[#17694A]">
                   Continuous Thesis Evolution Engine (/api/monitoring/evolution)
                 </span>
-                <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-xl font-bold text-[#14171A]">
                   Belief Evolution &amp; Incremental Revision Proposals
                 </h2>
               </div>
@@ -1742,14 +1742,14 @@ export function ThesisReaderV3View({
                   type="button"
                   disabled={seedingGraph}
                   onClick={() => void handleSeedEvidenceGraph()}
-                  className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#D4A373]"
+                  className="px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#8A5A12]"
                 >
                   {seedingGraph ? 'Seeding...' : 'Seed Evidence Graph'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void loadGraphAndEvolution()}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#F5EFE6]"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#14171A]"
                 >
                   <RefreshCw className={`h-3 w-3 ${loadingEvolution ? 'animate-spin' : ''}`} />
                   Refresh
@@ -1759,31 +1759,31 @@ export function ThesisReaderV3View({
 
             {revisionProposals.length > 0 && (
               <div className="space-y-2">
-                <div className="font-mono text-[10px] uppercase text-[#E07A5F]">
+                <div className="font-mono text-[10px] uppercase text-[#D93A0F]">
                   Incremental Revision Proposals ({revisionProposals.length})
                 </div>
                 {revisionProposals.map((p) => (
-                  <div key={p.id} className="p-3.5 rounded-xl bg-[#120F0D] border border-[#E07A5F]/35 text-xs space-y-2">
+                  <div key={p.id} className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D93A0F]/35 text-xs space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase text-[#E07A5F]">
+                      <span className="font-mono text-[10px] uppercase text-[#D93A0F]">
                         {p.materiality} materiality · {p.status} · {p.affectedNodeIds.length} affected claim(s)
                       </span>
-                      <span className="font-mono text-[10px] text-[#857A6D]">{p.createdAt.slice(0, 10)}</span>
+                      <span className="font-mono text-[10px] text-[#626A66]">{p.createdAt.slice(0, 10)}</span>
                     </div>
-                    <div className="text-[#F5EFE6]">{p.summary}</div>
+                    <div className="text-[#14171A]">{p.summary}</div>
                     {p.status === 'pending_review' && (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => void handleReviewProposal(p.id, 'accepted')}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-[11px]"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-[11px]"
                         >
                           <CheckCircle2 className="h-3 w-3" /> Accept Revision
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleReviewProposal(p.id, 'rejected')}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#211C17] border border-[#332B23] text-[#E63946] text-[11px]"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-[#B3122A] text-[11px]"
                         >
                           <XCircle className="h-3 w-3" /> Reject
                         </button>
@@ -1795,32 +1795,32 @@ export function ThesisReaderV3View({
             )}
 
             <div className="space-y-2">
-              <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">
+              <div className="font-mono text-[10px] uppercase text-[#17694A]">
                 Thesis Evolution Timeline ({evolutionEvents.length})
               </div>
               {evolutionEvents.length === 0 ? (
-                <p className="text-xs text-[#857A6D]">
+                <p className="text-xs text-[#626A66]">
                   No post-publication evolution events recorded yet. Log a monitoring signal below to propagate an incremental revision without overwriting history.
                 </p>
               ) : (
                 evolutionEvents.map((ev) => (
-                  <div key={ev.id} className="p-4 rounded-xl bg-[#120F0D] border border-[#26201B] text-xs space-y-1.5">
+                  <div key={ev.id} className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] text-xs space-y-1.5">
                     <div className="flex justify-between font-mono text-[10px]">
-                      <span className="text-[#D4A373] uppercase">{ev.materiality} materiality · {ev.sourceCategory}</span>
-                      <span className="text-[#857A6D]">{ev.createdAt.slice(0, 10)}</span>
+                      <span className="text-[#8A5A12] uppercase">{ev.materiality} materiality · {ev.sourceCategory}</span>
+                      <span className="text-[#626A66]">{ev.createdAt.slice(0, 10)}</span>
                     </div>
-                    <div className="text-[#857A6D]"><strong>What we believed:</strong> {ev.whatWeBelieved}</div>
-                    <div className="text-[#F5EFE6]"><strong>What we learned:</strong> {ev.whatWeLearned}</div>
-                    <div className="text-[#2EC4B6]"><strong>What changed:</strong> {ev.whatChanged}</div>
-                    <div className="text-[#B8ADA0]"><strong>Why it changed:</strong> {ev.whyItChanged}</div>
-                    <div className="text-[#E07A5F]"><strong>Decision implication:</strong> {ev.decisionImplication}</div>
+                    <div className="text-[#626A66]"><strong>What we believed:</strong> {ev.whatWeBelieved}</div>
+                    <div className="text-[#14171A]"><strong>What we learned:</strong> {ev.whatWeLearned}</div>
+                    <div className="text-[#17694A]"><strong>What changed:</strong> {ev.whatChanged}</div>
+                    <div className="text-[#3F4542]"><strong>Why it changed:</strong> {ev.whyItChanged}</div>
+                    <div className="text-[#D93A0F]"><strong>Decision implication:</strong> {ev.decisionImplication}</div>
                   </div>
                 ))
               )}
             </div>
 
-            <form onSubmit={(e) => void handleLogEvolutionSignal(e)} className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] space-y-2.5 text-xs">
-              <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+            <form onSubmit={(e) => void handleLogEvolutionSignal(e)} className="p-4 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] space-y-2.5 text-xs">
+              <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                 Log New Thesis Evolution Signal (Triggers Incremental Propagation)
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -1830,12 +1830,12 @@ export function ThesisReaderV3View({
                   value={sigTitle}
                   onChange={(e) => setSigTitle(e.target.value)}
                   placeholder="Signal headline"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                 />
                 <select
                   value={sigImpact}
                   onChange={(e) => setSigImpact(e.target.value as typeof sigImpact)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                 >
                   <option value="challenges">Challenges existing claim</option>
                   <option value="contradicts">Contradicts existing claim</option>
@@ -1845,7 +1845,7 @@ export function ThesisReaderV3View({
                 <select
                   value={sigMateriality}
                   onChange={(e) => setSigMateriality(e.target.value as typeof sigMateriality)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                 >
                   <option value="critical">Critical materiality</option>
                   <option value="high">High materiality</option>
@@ -1859,12 +1859,12 @@ export function ThesisReaderV3View({
                   value={sigBelieved}
                   onChange={(e) => setSigBelieved(e.target.value)}
                   placeholder="What we previously believed..."
-                  className="px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                 />
                 <select
                   value={sigEpistemic}
                   onChange={(e) => setSigEpistemic(e.target.value as EpistemicClassV4)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                 >
                   <option value="independently_verified_fact">[IVF] Independently Verified Fact</option>
                   <option value="primary_source_statement">[PSS] Primary-Source Statement</option>
@@ -1878,19 +1878,19 @@ export function ThesisReaderV3View({
                 value={sigLearned}
                 onChange={(e) => setSigLearned(e.target.value)}
                 placeholder="What we learned (specific verified evidence, metric shift, or regulatory change)..."
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
               />
               <input
                 type="text"
                 value={sigWhy}
                 onChange={(e) => setSigWhy(e.target.value)}
                 placeholder="Why it changed our thesis or conviction..."
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
               />
               <button
                 type="submit"
                 disabled={loggingSignal}
-                className="px-4 py-2 rounded-xl bg-[#E07A5F] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+                className="px-4 py-2 rounded-xl bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
               >
                 {loggingSignal ? 'Propagating...' : 'Record Signal & Queue Revision Proposal'}
               </button>
@@ -1898,29 +1898,29 @@ export function ThesisReaderV3View({
           </section>
 
           <section className="espresso-card rounded-2xl p-5 space-y-3">
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Thesis Version Evolution ({thesis.versionHistory.length} Versions)
             </h2>
             {thesis.versionHistory.map((v) => (
-              <div key={v.version} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
-                <div className="flex justify-between font-mono text-[10px] text-[#D4A373]">
+              <div key={v.version} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
+                <div className="flex justify-between font-mono text-[10px] text-[#8A5A12]">
                   <span>v{v.version} · {v.updatedBy}</span>
                   <span>{v.updatedAt.slice(0, 10)} · SOM {sym}{v.somBaseRevenue}{unit} · MOIC {v.expectedMoic}x</span>
                 </div>
-                <div className="font-semibold text-[#F5EFE6]">{v.changeReason}</div>
-                <div className="text-[#B8ADA0]">{v.diffSummary}</div>
+                <div className="font-semibold text-[#14171A]">{v.changeReason}</div>
+                <div className="text-[#3F4542]">{v.diffSummary}</div>
               </div>
             ))}
           </section>
 
           {thesis.revisionLog.length > 0 && (
             <section className="espresso-card rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold text-[#F5EFE6]">Methodological Revision Audit Log</h3>
+              <h3 className="font-display text-lg font-bold text-[#14171A]">Methodological Revision Audit Log</h3>
               {thesis.revisionLog.map((r, i) => (
-                <div key={i} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
-                  <div className="text-[#E63946]"><strong>Prior Flaw:</strong> {r.wasWrong}</div>
-                  <div className="text-[#2EC4B6]"><strong>Revised Position:</strong> {r.now}</div>
-                  <div className="text-[#857A6D]"><strong>Open Verification:</strong> {r.open}</div>
+                <div key={i} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
+                  <div className="text-[#B3122A]"><strong>Prior Flaw:</strong> {r.wasWrong}</div>
+                  <div className="text-[#17694A]"><strong>Revised Position:</strong> {r.now}</div>
+                  <div className="text-[#626A66]"><strong>Open Verification:</strong> {r.open}</div>
                 </div>
               ))}
             </section>
@@ -1931,13 +1931,13 @@ export function ThesisReaderV3View({
       {/* TAB 9: DYNAMIC ANALYST IC PREPARATION PACK + INTERACTIVE IC PREP ASSISTANT */}
       {readingMode !== 'partner_brief' && activeTab === 'icprep' && (
         <div className="space-y-4">
-          <section className="espresso-card rounded-2xl p-5 space-y-3 border-[#2EC4B6]/35">
+          <section className="espresso-card rounded-2xl p-5 space-y-3 border-[#17694A]/35">
             <div>
-              <span className="font-mono text-[10px] uppercase text-[#2EC4B6]">
+              <span className="font-mono text-[10px] uppercase text-[#17694A]">
                 Interactive IC Prep Assistant (POST /api/assistant · Grounded in Active Thesis)
               </span>
-              <h2 className="font-display text-lg font-bold text-[#F5EFE6] flex items-center gap-2 mt-0.5">
-                <MessageSquare className="h-4 w-4 text-[#2EC4B6]" />
+              <h2 className="font-display text-lg font-bold text-[#14171A] flex items-center gap-2 mt-0.5">
+                <MessageSquare className="h-4 w-4 text-[#17694A]" />
                 Rehearse Partner Pushback &amp; Number Defences
               </h2>
             </div>
@@ -1953,7 +1953,7 @@ export function ThesisReaderV3View({
                   type="button"
                   disabled={askingAssistant}
                   onClick={() => void handleAskIcAssistant(chip)}
-                  className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[11px] text-[#D4A373]"
+                  className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-[11px] text-[#8A5A12]"
                 >
                   {chip}
                 </button>
@@ -1972,12 +1972,12 @@ export function ThesisReaderV3View({
                 value={icPrompt}
                 onChange={(e) => setIcPrompt(e.target.value)}
                 placeholder="Ask a hostile IC partner question grounded in this thesis..."
-                className="flex-1 px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
               />
               <button
                 type="submit"
                 disabled={askingAssistant || !icPrompt.trim()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
               >
                 {askingAssistant ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 Ask IC Assistant
@@ -1987,21 +1987,21 @@ export function ThesisReaderV3View({
             {icThread.length > 0 && (
               <div className="space-y-2.5 pt-1">
                 {icThread.map((m) => (
-                  <div key={m.id} className="p-3.5 rounded-xl bg-[#120F0D] border border-[#26201B] text-xs space-y-1.5">
+                  <div key={m.id} className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[#D4A373]">Q: {m.question}</span>
+                      <span className="font-semibold text-[#8A5A12]">Q: {m.question}</span>
                       {m.gatewayMode && (
-                        <span className="font-mono text-[9px] text-[#857A6D] uppercase">{m.gatewayMode}</span>
+                        <span className="font-mono text-[9px] text-[#626A66] uppercase">{m.gatewayMode}</span>
                       )}
                     </div>
-                    <div className="text-[#F5EFE6] whitespace-pre-wrap leading-relaxed">{m.answer}</div>
+                    <div className="text-[#14171A] whitespace-pre-wrap leading-relaxed">{m.answer}</div>
                     {m.citedEvidenceIds.length > 0 && (
-                      <div className="font-mono text-[10px] text-[#2EC4B6]">
+                      <div className="font-mono text-[10px] text-[#17694A]">
                         Cited evidence: {m.citedEvidenceIds.join(', ')}
                       </div>
                     )}
                     {m.knowledgeGaps.length > 0 && (
-                      <div className="text-[11px] text-[#E07A5F]">
+                      <div className="text-[11px] text-[#D93A0F]">
                         Gaps flagged: {m.knowledgeGaps.join(' · ')}
                       </div>
                     )}
@@ -2014,47 +2014,47 @@ export function ThesisReaderV3View({
           <div className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <span className="font-mono text-[10px] uppercase text-[#D4A373]">
+                <span className="font-mono text-[10px] uppercase text-[#8A5A12]">
                   Private Analyst Preparation Workspace · Dynamically Derived From v{liveIcPrep.thesisVersion}
                 </span>
-                <h2 className="font-display text-xl font-bold text-[#F5EFE6] mt-0.5">
+                <h2 className="font-display text-xl font-bold text-[#14171A] mt-0.5">
                   Investment Committee Preparation Pack
                 </h2>
               </div>
             </div>
 
-            <div className="rounded-xl border border-[#E07A5F]/40 bg-[#E07A5F]/10 p-4 text-xs text-[#F5EFE6]">
+            <div className="rounded-xl border border-[#D93A0F]/40 bg-[#D93A0F]/10 p-4 text-xs text-[#14171A]">
               <strong>60-Second Executive Opener:</strong> {liveIcPrep.oneLineVerdict}
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
               {liveIcPrep.keyFiguresQuickRef.map((kf, i) => (
-                <div key={i} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3">
-                  <div className="font-mono text-[10px] text-[#857A6D]">{kf.label}</div>
-                  <div className="font-mono text-sm font-bold text-[#2EC4B6] mt-0.5">{kf.value}</div>
+                <div key={i} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3">
+                  <div className="font-mono text-[10px] text-[#626A66]">{kf.label}</div>
+                  <div className="font-mono text-sm font-bold text-[#17694A] mt-0.5">{kf.value}</div>
                 </div>
               ))}
             </div>
 
             <div className="space-y-2.5">
-              <div className="font-mono text-[10px] uppercase text-[#D4A373]">Number-Defence Cards</div>
+              <div className="font-mono text-[10px] uppercase text-[#8A5A12]">Number-Defence Cards</div>
               {liveIcPrep.numberDefenceCards.map((card, i) => (
-                <div key={i} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
-                  <div className="font-semibold text-[#F5EFE6]">{card.figure}</div>
-                  <div className="text-[#857A6D]"><strong>Origin:</strong> {card.origin}</div>
-                  <div className="text-[#2EC4B6]"><strong>Concise Answer:</strong> {card.conciseAnswer}</div>
-                  <div className="text-[#D4A373]"><strong>Weakness &amp; Honest Fallback:</strong> {card.weaknessAndFallback}</div>
+                <div key={i} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
+                  <div className="font-semibold text-[#14171A]">{card.figure}</div>
+                  <div className="text-[#626A66]"><strong>Origin:</strong> {card.origin}</div>
+                  <div className="text-[#17694A]"><strong>Concise Answer:</strong> {card.conciseAnswer}</div>
+                  <div className="text-[#8A5A12]"><strong>Weakness &amp; Honest Fallback:</strong> {card.weaknessAndFallback}</div>
                 </div>
               ))}
             </div>
 
             <div className="space-y-2.5">
-              <div className="font-mono text-[10px] uppercase text-[#E63946]">Top 5 Hostile Attacks &amp; Calibrated Rebuttals</div>
+              <div className="font-mono text-[10px] uppercase text-[#B3122A]">Top 5 Hostile Attacks &amp; Calibrated Rebuttals</div>
               {liveIcPrep.fiveStrongestAttacks.map((atk, i) => (
-                <div key={i} className="rounded-xl border border-[#2A241E] bg-[#191512] p-3.5 text-xs space-y-1">
-                  <div className="font-semibold text-[#E63946]">{atk.attack}</div>
-                  <div className="text-[#F5EFE6]">{atk.rebuttal}</div>
-                  <div className="text-[#2EC4B6]"><strong>What stays true:</strong> {atk.whatStaysTrue}</div>
+                <div key={i} className="rounded-xl border border-[#BECEC6] bg-[#EAEFEC] p-3.5 text-xs space-y-1">
+                  <div className="font-semibold text-[#B3122A]">{atk.attack}</div>
+                  <div className="text-[#14171A]">{atk.rebuttal}</div>
+                  <div className="text-[#17694A]"><strong>What stays true:</strong> {atk.whatStaysTrue}</div>
                 </div>
               ))}
             </div>
@@ -2066,19 +2066,19 @@ export function ThesisReaderV3View({
       {readingMode !== 'partner_brief' && activeTab === 'handoff' && (
         <div className="espresso-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-[#E07A5F]" />
-            <h2 className="font-display text-xl font-bold text-[#F5EFE6]">
+            <Target className="h-5 w-5 text-[#D93A0F]" />
+            <h2 className="font-display text-xl font-bold text-[#14171A]">
               Open Shortlisted Opportunity in MeridianVC (Ascension Handoff 1.0)
             </h2>
           </div>
-          <p className="text-xs text-[#B8ADA0]">
+          <p className="text-xs text-[#3F4542]">
             Transfers the shortlisted company together with its full industry thesis, fund rubric, uncertainty-bounded score, evidence register, financial assumptions, known unknowns, and diligence checklist directly into MeridianVC without repeating research.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <select
               value={selectedHandoffCompanyId}
               onChange={(e) => setSelectedHandoffCompanyId(e.target.value)}
-              className="flex-1 min-w-[240px] px-3 py-2 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#F5EFE6]"
+              className="flex-1 min-w-[240px] px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#14171A]"
             >
               {liveCompanies.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -2090,14 +2090,14 @@ export function ThesisReaderV3View({
               type="button"
               disabled={sendingHandoff || !selectedHandoffCompanyId}
               onClick={() => void handlePromoteToMeridian()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] text-xs font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] text-xs font-semibold disabled:opacity-50"
             >
               {sendingHandoff ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               Open in MeridianVC
             </button>
           </div>
           {handoffResult && (
-            <div className="rounded-xl border border-[#2EC4B6]/40 bg-[#2EC4B6]/10 p-3.5 text-xs text-[#F5EFE6]">
+            <div className="rounded-xl border border-[#17694A]/40 bg-[#17694A]/10 p-3.5 text-xs text-[#14171A]">
               {handoffResult}
             </div>
           )}
@@ -2108,12 +2108,12 @@ export function ThesisReaderV3View({
         {/* INSPECTABLE EVIDENCE GRAPH SIDE PANEL (9-TIER EPISTEMIC BADGES) */}
         {isGraphSideOpen && (
           <aside className="xl:col-span-4 espresso-card rounded-2xl p-4 space-y-3 sticky top-28">
-            <div className="flex items-center justify-between gap-2 border-b border-[#2A241E] pb-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#BECEC6] pb-2.5">
               <div>
-                <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">
+                <div className="font-mono text-[10px] uppercase text-[#17694A]">
                   9-Tier Epistemic Evidence Graph
                 </div>
-                <div className="text-xs font-semibold text-[#F5EFE6]">
+                <div className="text-xs font-semibold text-[#14171A]">
                   {graphNodes.length} Nodes · {graphEdges.length} Edges
                 </div>
               </div>
@@ -2121,7 +2121,7 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={seedingGraph}
                 onClick={() => void handleSeedEvidenceGraph()}
-                className="px-2.5 py-1 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[10px] text-[#D4A373]"
+                className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12]"
               >
                 {seedingGraph ? 'Seeding...' : 'Seed Graph'}
               </button>
@@ -2145,8 +2145,8 @@ export function ThesisReaderV3View({
                   onClick={() => setGraphNodeTypeFilter(nt)}
                   className={`px-2 py-0.5 rounded font-mono text-[9.5px] uppercase ${
                     graphNodeTypeFilter === nt
-                      ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                      : 'bg-[#120F0D] text-[#857A6D]'
+                      ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                      : 'bg-[#F6F4EE] text-[#626A66]'
                   }`}
                 >
                   {nt}
@@ -2156,13 +2156,13 @@ export function ThesisReaderV3View({
 
             <div className="space-y-2 max-h-[58vh] overflow-y-auto pr-1">
               {filteredGraphNodes.length === 0 ? (
-                <div className="p-3 rounded-xl bg-[#120F0D] border border-dashed border-[#332B23] text-[11px] text-[#857A6D] space-y-2">
+                <div className="p-3 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-[11px] text-[#626A66] space-y-2">
                   <div>No Evidence Graph nodes seeded for this thesis yet.</div>
                   <button
                     type="button"
                     disabled={seedingGraph}
                     onClick={() => void handleSeedEvidenceGraph()}
-                    className="px-3 py-1 rounded-lg bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-[11px]"
+                    className="px-3 py-1 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-[11px]"
                   >
                     Seed 9-Tier Graph From Thesis
                   </button>
@@ -2172,15 +2172,15 @@ export function ThesisReaderV3View({
                   const eb = EPISTEMIC_V4_BADGES[n.epistemicClass] ?? EPISTEMIC_V4_BADGES.unknown_information;
                   const linkedCount = graphEdges.filter((e) => e.fromNodeId === n.id || e.toNodeId === n.id).length;
                   return (
-                    <div key={n.id} className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B] text-xs space-y-1">
+                    <div key={n.id} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] text-xs space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-semibold text-[#F5EFE6] leading-snug">{n.label}</span>
+                        <span className="font-semibold text-[#14171A] leading-snug">{n.label}</span>
                         <span title={eb.label} className={`px-1.5 py-0.5 rounded border font-mono text-[9px] shrink-0 ${eb.style}`}>
                           T{eb.tier}·{eb.code}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#B8ADA0] leading-relaxed">{n.content}</p>
-                      <div className="flex items-center justify-between font-mono text-[9.5px] text-[#857A6D]">
+                      <p className="text-[11px] text-[#3F4542] leading-relaxed">{n.content}</p>
+                      <div className="flex items-center justify-between font-mono text-[9.5px] text-[#626A66]">
                         <span>{n.nodeType} · {n.verificationStatus}</span>
                         <span>{linkedCount} edge{linkedCount === 1 ? '' : 's'}</span>
                       </div>
@@ -2191,12 +2191,12 @@ export function ThesisReaderV3View({
             </div>
 
             {thesis.unresolvedContradictions.length > 0 && (
-              <div className="p-3 rounded-xl bg-[#E63946]/10 border border-[#E63946]/35 space-y-1 text-[11px]">
-                <div className="font-mono text-[9.5px] uppercase text-[#E63946] flex items-center gap-1">
+              <div className="p-3 rounded-xl bg-[#B3122A]/10 border border-[#B3122A]/35 space-y-1 text-[11px]">
+                <div className="font-mono text-[9.5px] uppercase text-[#B3122A] flex items-center gap-1">
                   <AlertTriangle className="h-3 w-3" /> Unresolved Contradictions ({thesis.unresolvedContradictions.length})
                 </div>
                 {thesis.unresolvedContradictions.slice(0, 3).map((c, i) => (
-                  <div key={i} className="text-[#F5EFE6]">• {c}</div>
+                  <div key={i} className="text-[#14171A]">• {c}</div>
                 ))}
               </div>
             )}

@@ -352,17 +352,17 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
     <div className="max-w-4xl mx-auto space-y-5">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#E07A5F]">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F]">
             5-Step Autonomous Research Control Plane
           </span>
-          <h1 className="font-display text-2xl font-bold text-[#F5EFE6] mt-0.5">
+          <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
             Create New Investment Thesis
           </h1>
         </div>
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#332B23] text-xs text-[#B8ADA0] hover:text-[#F5EFE6]"
+          className="px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#3F4542] hover:text-[#14171A]"
         >
           Back to Home
         </button>
@@ -384,10 +384,10 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             onClick={() => setStep(item.n)}
             className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition ${
               step === item.n
-                ? 'bg-[#E07A5F] text-[#0E0C0A] border-[#E07A5F] font-semibold'
+                ? 'bg-[#D93A0F] text-[#E4EAE7] border-[#D93A0F] font-semibold'
                 : step > item.n
-                  ? 'bg-[#2EC4B6]/10 text-[#2EC4B6] border-[#2EC4B6]/40'
-                  : 'bg-[#171411] text-[#857A6D] border-[#2A241E]'
+                  ? 'bg-[#17694A]/10 text-[#17694A] border-[#17694A]/40'
+                  : 'bg-[#FBFAF6] text-[#626A66] border-[#BECEC6]'
             }`}
           >
             {item.label}
@@ -398,10 +398,10 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
       <div className="espresso-card rounded-2xl p-6 space-y-5">
         {step === 1 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#F5EFE6]">
+            <h2 className="font-display text-lg font-semibold text-[#14171A]">
               Step 1: Define Target Industry &amp; Business Model Archetype
             </h2>
-            <p className="text-xs text-[#B8ADA0]">
+            <p className="text-xs text-[#3F4542]">
               Every industry generates its own tailored taxonomy, regulatory audit, unit economics waterfall, sector gate framework, and 24-question red-team — never inheriting toy figures.
             </p>
 
@@ -411,7 +411,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   key={p.label}
                   type="button"
                   onClick={() => applyQuickPick(p)}
-                  className="px-3 py-1.5 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#D4A373] transition"
+                  className="px-3 py-1.5 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#8A5A12] transition"
                 >
                   {p.label}
                 </button>
@@ -420,7 +420,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Industry / Sector *
                 </label>
                 <input
@@ -428,11 +428,11 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
                   placeholder="e.g., Pet Nutrition, Healthy Snacks, Vertical Fintech..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Geography Focus
                 </label>
                 <input
@@ -440,14 +440,14 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={geography}
                   onChange={(e) => setGeography(e.target.value)}
                   placeholder="e.g., India, US & India, Europe..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Sub-Sector / Wedge Description
                 </label>
                 <input
@@ -455,17 +455,17 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={subSector}
                   onChange={(e) => setSubSector(e.target.value)}
                   placeholder="e.g., Clean-label consumable refills, regulated EHR workflows..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm text-[#F5EFE6]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Business Model Archetype
                 </label>
                 <select
                   value={archetype}
                   onChange={(e) => setArchetype(e.target.value as BusinessModelArchetype)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm text-[#F5EFE6]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
                 >
                   <option value="consumer_repeat_cpg">Consumer Brand / Repeat CPG</option>
                   <option value="b2b_saas">B2B SaaS / Vertical Software</option>
@@ -478,8 +478,8 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-[#2A241E]">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6]">
+            <div className="space-y-2 pt-2 border-t border-[#BECEC6]">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
                 Research Execution Mode (Controls Real Loop Depth, Counter-Evidence &amp; Monte Carlo Budget)
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -495,16 +495,16 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                       }}
                       className={`p-3.5 rounded-xl border text-left transition space-y-1.5 ${
                         active
-                          ? 'bg-[#26201A] border-[#E07A5F] shadow-[0_4px_16px_rgba(224,122,95,0.18)]'
-                          : 'bg-[#120F0D] border-[#26201B] hover:border-[#3A3128]'
+                          ? 'bg-[#D7E1DC] border-[#D93A0F] shadow-[0_4px_16px_rgba(224,122,95,0.18)]'
+                          : 'bg-[#F6F4EE] border-[#D7E1DC] hover:border-[#A5B9AF]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold text-[#F5EFE6]">{m.label}</span>
-                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#E07A5F] shrink-0" />}
+                        <span className="font-display text-sm font-bold text-[#14171A]">{m.label}</span>
+                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#D93A0F] shrink-0" />}
                       </div>
-                      <div className="font-mono text-[10px] text-[#D4A373]">{m.badge}</div>
-                      <p className="text-[11px] text-[#B8ADA0] leading-relaxed">{m.details}</p>
+                      <div className="font-mono text-[10px] text-[#8A5A12]">{m.badge}</div>
+                      <p className="text-[11px] text-[#3F4542] leading-relaxed">{m.details}</p>
                     </button>
                   );
                 })}
@@ -515,90 +515,90 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 2 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#F5EFE6]">
+            <h2 className="font-display text-lg font-semibold text-[#14171A]">
               Step 2: Fund Economics &amp; Optional Explicit Model Assumptions
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Reporting Currency</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Reporting Currency</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
                 >
                   <option value="INR_CR">INR Crore (₹ cr)</option>
                   <option value="USD_M">USD Millions ($M)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Initial Cheque ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Initial Cheque ({sym} {unit})</label>
                 <input
                   type="number"
                   min={0.5}
                   step={0.5}
                   value={checkSize}
                   onChange={(e) => setCheckSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm font-mono text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Entry Post-Money ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Entry Post-Money ({sym} {unit})</label>
                 <input
                   type="number"
                   min={1}
                   value={entryPostMoney}
                   onChange={(e) => setEntryPostMoney(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm font-mono text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Fund Size ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Fund Size ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={fundSize}
                   onChange={(e) => setFundSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm font-mono text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Breakout Scale Target ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Breakout Scale Target ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={targetRevenueScale}
                   onChange={(e) => setTargetRevenueScale(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm font-mono text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">Model Horizon (Years)</label>
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Model Horizon (Years)</label>
                 <input
                   type="number"
                   min={6}
                   max={10}
                   value={horizonYears}
                   onChange={(e) => setHorizonYears(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-sm font-mono text-[#F5EFE6]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
                 />
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] space-y-3">
+            <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-[#F5EFE6] flex items-center gap-1.5">
-                    <Sliders className="h-3.5 w-3.5 text-[#D4A373]" />
+                  <div className="text-xs font-semibold text-[#14171A] flex items-center gap-1.5">
+                    <Sliders className="h-3.5 w-3.5 text-[#8A5A12]" />
                     Optional Explicit Model Assumptions ({enteredAssumptionsCount} entered)
                   </div>
-                  <p className="text-[11px] text-[#857A6D]">
-                    Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#E07A5F]">unknown</code> until researched — never fabricated.
+                  <p className="text-[11px] text-[#626A66]">
+                    Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#D93A0F]">unknown</code> until researched — never fabricated.
                   </p>
                 </div>
                 <select
                   value={assumptionTag}
                   onChange={(e) => setAssumptionTag(e.target.value as 'user_provided' | 'explicit_scenario_assumption')}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#1B1713] border border-[#332B23] font-mono text-[10px] text-[#D4A373]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#E3EAE6] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12]"
                 >
                   <option value="user_provided">Tag: User-Provided Assumption (UPA)</option>
                   <option value="explicit_scenario_assumption">Tag: Explicit Scenario Assumption (HYP)</option>
@@ -616,14 +616,14 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   ] as Array<{ key: keyof OptionalAssumptionDraft; label: string }>
                 ).map((f) => (
                   <label key={f.key} className="space-y-1">
-                    <span className="block text-[10px] text-[#857A6D]">{f.label}</span>
+                    <span className="block text-[10px] text-[#626A66]">{f.label}</span>
                     <input
                       type="number"
                       step="any"
                       value={assumptionDraft[f.key]}
                       onChange={(e) => setAssumptionDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
                       placeholder="Blank (unknown)"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#2A241E] text-[#F5EFE6] placeholder:text-[#5E554B]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#BECEC6] text-[#14171A] placeholder:text-[#4B5E55]"
                     />
                   </label>
                 ))}
@@ -635,15 +635,15 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
         {step === 3 && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#F5EFE6] flex items-center gap-2">
-                <Scale className="h-4 w-4 text-[#D4A373]" />
+              <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
+                <Scale className="h-4 w-4 text-[#8A5A12]" />
                 Step 3: 7-Criterion Scoring Rubric Weights
               </h2>
               <span
                 className={`px-2.5 py-1 rounded-lg font-mono text-xs font-semibold ${
                   Math.abs(weightTotal - 100) < 0.5
-                    ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
-                    : 'bg-[#D4A373]/15 text-[#D4A373]'
+                    ? 'bg-[#17694A]/15 text-[#17694A]'
+                    : 'bg-[#8A5A12]/15 text-[#8A5A12]'
                 }`}
               >
                 Sum: {weightTotal}% (auto-normalizes to 100%)
@@ -651,13 +651,13 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             </div>
             <div className="space-y-3">
               {criteria.map((c, idx) => (
-                <div key={c.key} className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={c.key} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-[#F5EFE6]">
-                      <span className="font-mono text-[#E07A5F] mr-1.5">{c.key}</span>
+                    <div className="text-xs font-semibold text-[#14171A]">
+                      <span className="font-mono text-[#D93A0F] mr-1.5">{c.key}</span>
                       {c.label}
                     </div>
-                    <div className="text-[11px] text-[#857A6D]">{c.description}</div>
+                    <div className="text-[11px] text-[#626A66]">{c.description}</div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <input
@@ -672,9 +672,9 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                           prev.map((item, i) => (i === idx ? { ...item, weightPct: val } : item))
                         );
                       }}
-                      className="w-32 accent-[#E07A5F]"
+                      className="w-32 accent-[#D93A0F]"
                     />
-                    <span className="w-10 text-right font-mono text-xs font-bold text-[#F5EFE6]">
+                    <span className="w-10 text-right font-mono text-xs font-bold text-[#14171A]">
                       {c.weightPct}%
                     </span>
                   </div>
@@ -687,15 +687,15 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
         {step === 4 && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-[#F5EFE6] flex items-center gap-2">
-                <Globe className="h-4 w-4 text-[#2EC4B6]" />
+              <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#17694A]" />
                 Step 4: Live Dynamic Research Plan Preview &amp; Sources
               </h2>
               <button
                 type="button"
                 disabled={loadingPlan || !industry.trim()}
                 onClick={() => void handlePreviewResearchPlan()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
               >
                 {loadingPlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Compass className="h-3.5 w-3.5" />}
                 Preview Dynamic Plan (/api/research/plan)
@@ -703,65 +703,65 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             </div>
 
             {planPreview && (
-              <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2EC4B6]/40 space-y-3 text-xs">
+              <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#17694A]/40 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-[#F5EFE6]">
-                    Vertical: <span className="text-[#2EC4B6]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
-                    <span className="text-[#D4A373]">{planPreview.modeBudget.label}</span>
+                  <div className="font-semibold text-[#14171A]">
+                    Vertical: <span className="text-[#17694A]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
+                    <span className="text-[#8A5A12]">{planPreview.modeBudget.label}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#2EC4B6]">
+                  <span className="font-mono text-[10px] text-[#17694A]">
                     {planPreview.modeBudget.maxIterations} iters · {planPreview.modeBudget.maxQueries} queries · 0 hardcoded facts
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <div className="font-mono text-[10px] uppercase text-[#857A6D] mb-1">
+                    <div className="font-mono text-[10px] uppercase text-[#626A66] mb-1">
                       Primary Source Categories ({planPreview.sourcePlan.primaryCategories.length})
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {planPreview.sourcePlan.primaryCategories.map((c) => (
-                        <span key={c} className="px-1.5 py-0.5 rounded bg-[#2EC4B6]/10 border border-[#2EC4B6]/30 font-mono text-[9.5px] text-[#2EC4B6]">
+                        <span key={c} className="px-1.5 py-0.5 rounded bg-[#17694A]/10 border border-[#17694A]/30 font-mono text-[9.5px] text-[#17694A]">
                           {c.replace(/_/g, ' ')}
                         </span>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <div className="font-mono text-[10px] uppercase text-[#E63946] mb-1">
+                    <div className="font-mono text-[10px] uppercase text-[#B3122A] mb-1">
                       Excluded Sources ({planPreview.sourcePlan.excludedCategories.length})
                     </div>
                     {planPreview.sourcePlan.excludedCategories.slice(0, 3).map((ex) => (
-                      <div key={ex.category} className="text-[11px] text-[#B8ADA0]">
-                        <span className="font-mono text-[#E63946]">{ex.category}:</span> {ex.reason}
+                      <div key={ex.category} className="text-[11px] text-[#3F4542]">
+                        <span className="font-mono text-[#B3122A]">{ex.category}:</span> {ex.reason}
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="text-[11px] text-[#B8ADA0]">
-                  <strong className="text-[#D4A373]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
+                <div className="text-[11px] text-[#3F4542]">
+                  <strong className="text-[#8A5A12]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
                 </div>
               </div>
             )}
 
-            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#120F0D] border border-[#2F2821] cursor-pointer">
+            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] cursor-pointer">
               <input
                 type="checkbox"
                 checked={enableLivePublicDiscovery}
                 onChange={(e) => setEnableLivePublicDiscovery(e.target.checked)}
-                className="accent-[#2EC4B6] h-4 w-4"
+                className="accent-[#17694A] h-4 w-4"
               />
               <div>
-                <div className="text-xs font-semibold text-[#F5EFE6]">
+                <div className="text-xs font-semibold text-[#14171A]">
                   Enable Live Vertical-Aware Source Harvesting
                 </div>
-                <div className="text-[11px] text-[#857A6D]">
+                <div className="text-[11px] text-[#626A66]">
                   Executes SSRF-guarded live fetches across industry-appropriate registries (OpenAlex, CrossRef, SEC EDGAR, RSS, Tavily/Exa when configured; GitHub/HN strictly restricted to tech verticals).
                 </div>
               </div>
             </label>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                 Optional Target Public URLs (one per line)
               </label>
               <textarea
@@ -769,12 +769,12 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={targetUrlsText}
                 onChange={(e) => setTargetUrlsText(e.target.value)}
                 placeholder="https://example-company.com"
-                className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
+                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                 Optional Seed Startup CSV (companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote)
               </label>
               <textarea
@@ -782,12 +782,12 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={seedCsvText}
                 onChange={(e) => setSeedCsvText(e.target.value)}
                 placeholder={'companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
-                className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
+                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                 Optional Analyst Hypothesis / Primary Context Notes
               </label>
               <textarea
@@ -795,7 +795,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={primaryNotes}
                 onChange={(e) => setPrimaryNotes(e.target.value)}
                 placeholder="Paste any partner hypotheses, survey targets, or diligence context..."
-                className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
               />
             </div>
           </div>
@@ -803,35 +803,35 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 5 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#F5EFE6] flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#E07A5F]" />
+            <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-[#D93A0F]" />
               Step 5: Execute Durable 7-Step Autonomous Thesis Pipeline
             </h2>
 
-            <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
+            <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Industry</div>
-                <div className="text-[#F5EFE6] font-semibold mt-0.5">{industry || 'Not set'}</div>
+                <div className="text-[10px] text-[#626A66] uppercase">Industry</div>
+                <div className="text-[#14171A] font-semibold mt-0.5">{industry || 'Not set'}</div>
               </div>
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Research Mode</div>
-                <div className="text-[#E07A5F] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#626A66] uppercase">Research Mode</div>
+                <div className="text-[#D93A0F] font-semibold mt-0.5">
                   {RESEARCH_MODES.find((m) => m.mode === researchMode)?.label}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Geography</div>
-                <div className="text-[#F5EFE6] font-semibold mt-0.5">{geography}</div>
+                <div className="text-[10px] text-[#626A66] uppercase">Geography</div>
+                <div className="text-[#14171A] font-semibold mt-0.5">{geography}</div>
               </div>
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Cheque / Entry</div>
-                <div className="text-[#2EC4B6] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#626A66] uppercase">Cheque / Entry</div>
+                <div className="text-[#17694A] font-semibold mt-0.5">
                   {sym}{checkSize}{unit} @ {sym}{entryPostMoney}{unit}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Explicit Inputs</div>
-                <div className="text-[#D4A373] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#626A66] uppercase">Explicit Inputs</div>
+                <div className="text-[#8A5A12] font-semibold mt-0.5">
                   {enteredAssumptionsCount === 0 ? 'None (0 fabricated)' : `${enteredAssumptionsCount} tagged`}
                 </div>
               </div>
@@ -841,23 +841,23 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               {PIPELINE_STEPS.map((st) => (
                 <div
                   key={st.key}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#120F0D] border border-[#26201B] text-xs"
+                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC] text-xs"
                 >
-                  <span className="text-[#F5EFE6] flex items-center gap-2">
+                  <span className="text-[#14171A] flex items-center gap-2">
                     {isRunning ? (
-                      <Loader2 className="h-3.5 w-3.5 text-[#2EC4B6] animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 text-[#17694A] animate-spin" />
                     ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#857A6D]" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#626A66]" />
                     )}
                     {st.label}
                   </span>
-                  <span className="font-mono text-[10px] text-[#857A6D]">{st.key}</span>
+                  <span className="font-mono text-[10px] text-[#626A66]">{st.key}</span>
                 </div>
               ))}
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-[#E63946]/15 border border-[#E63946]/40 text-xs text-[#F5EFE6]">
+              <div className="p-3 rounded-xl bg-[#B3122A]/15 border border-[#B3122A]/40 text-xs text-[#14171A]">
                 {errorMsg}
               </div>
             )}
@@ -866,7 +866,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               type="button"
               disabled={isRunning}
               onClick={() => void handleGenerate()}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-sm transition shadow-[0_8px_24px_rgba(224,122,95,0.28)]"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] disabled:opacity-60 text-[#E4EAE7] font-semibold text-sm transition shadow-[0_8px_24px_rgba(224,122,95,0.28)]"
             >
               {isRunning ? (
                 <>
@@ -884,12 +884,12 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
         )}
 
         {/* Footer Stepper Controls */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#2A241E]">
+        <div className="flex items-center justify-between pt-4 border-t border-[#BECEC6]">
           <button
             type="button"
             disabled={step === 1 || isRunning}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#211C17] disabled:opacity-40 text-xs text-[#F5EFE6]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DFE6E2] disabled:opacity-40 text-xs text-[#14171A]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Previous
@@ -898,7 +898,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] text-[#0E0C0A] font-semibold text-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] hover:bg-[#125A3E] text-[#E4EAE7] font-semibold text-xs"
             >
               Next Step
               <ArrowRight className="h-3.5 w-3.5" />

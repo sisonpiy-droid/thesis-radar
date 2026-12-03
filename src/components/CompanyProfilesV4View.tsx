@@ -27,11 +27,11 @@ import type {
 type ProfilesTab = 'profiles' | 'compare' | 'watchlist' | 'discover';
 
 const WATCHLIST_LABELS: Record<CompanyWatchlistStatusV4, { label: string; badge: string }> = {
-  active: { label: 'Active', badge: 'bg-[#211C17] text-[#F5EFE6] border-[#332B23]' },
-  diligence_priority: { label: 'Diligence Priority', badge: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/40' },
-  reconsideration_watchlist: { label: 'Reconsideration Watchlist', badge: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/40' },
-  passed: { label: 'Passed', badge: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/40' },
-  benchmark_only: { label: 'Quality Benchmark', badge: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/40' },
+  active: { label: 'Active', badge: 'bg-[#DFE6E2] text-[#14171A] border-[#B3C6BC]' },
+  diligence_priority: { label: 'Diligence Priority', badge: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/40' },
+  reconsideration_watchlist: { label: 'Reconsideration Watchlist', badge: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/40' },
+  passed: { label: 'Passed', badge: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/40' },
+  benchmark_only: { label: 'Quality Benchmark', badge: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/40' },
 };
 
 const EPISTEMIC_SHORT: Record<EpistemicClassV4, string> = {
@@ -300,13 +300,13 @@ export function CompanyProfilesV4View() {
       <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#E07A5F]">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F]">
               Startup Discovery 2.0 · Living Company Intelligence Profiles
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#F5EFE6] mt-0.5">
+            <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
               Canonical Profiles, Side-by-Side Matrix &amp; Reconsideration Watchlist
             </h1>
-            <p className="text-xs text-[#B8ADA0] mt-1 max-w-3xl">
+            <p className="text-xs text-[#3F4542] mt-1 max-w-3xl">
               Evaluated across 5 strictly separate dimensions (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) with stealth-company protection and explicit Unknown reporting.
             </p>
           </div>
@@ -314,7 +314,7 @@ export function CompanyProfilesV4View() {
             <button
               type="button"
               onClick={() => void loadProfiles()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#F5EFE6]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#14171A]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -323,7 +323,7 @@ export function CompanyProfilesV4View() {
               type="button"
               disabled={comparing || profiles.length === 0}
               onClick={() => void handleBuildComparison()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
             >
               {comparing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Columns className="h-3.5 w-3.5" />}
               Compare Selected ({compareIds.length || Math.min(profiles.length, 6)})
@@ -331,7 +331,7 @@ export function CompanyProfilesV4View() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#2A241E]">
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#BECEC6]">
           {(
             [
               { id: 'profiles', label: `Living Profiles (${profiles.length})`, icon: Building2 },
@@ -348,8 +348,8 @@ export function CompanyProfilesV4View() {
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   activeTab === t.id
-                    ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                    : 'bg-[#211C17] text-[#B8ADA0] hover:text-[#F5EFE6]'
+                    ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                    : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -363,8 +363,8 @@ export function CompanyProfilesV4View() {
           <div
             className={`rounded-xl px-3.5 py-2 text-xs border ${
               notice.tone === 'ok'
-                ? 'bg-[#2EC4B6]/10 border-[#2EC4B6]/40 text-[#F5EFE6]'
-                : 'bg-[#E63946]/15 border-[#E63946]/40 text-[#F5EFE6]'
+                ? 'bg-[#17694A]/10 border-[#17694A]/40 text-[#14171A]'
+                : 'bg-[#B3122A]/15 border-[#B3122A]/40 text-[#14171A]'
             }`}
           >
             {notice.text}
@@ -377,19 +377,19 @@ export function CompanyProfilesV4View() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[220px]">
-              <Search className="h-3.5 w-3.5 text-[#857A6D] absolute left-3 top-2.5" />
+              <Search className="h-3.5 w-3.5 text-[#626A66] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter profiles by company, sector, or geography..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#161310] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#EAEFEC] border border-[#C6D4CD] text-xs text-[#14171A]"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | CompanyWatchlistStatusV4)}
-              className="px-3 py-2 rounded-xl bg-[#161310] border border-[#2F2821] text-xs text-[#F5EFE6]"
+              className="px-3 py-2 rounded-xl bg-[#EAEFEC] border border-[#C6D4CD] text-xs text-[#14171A]"
             >
               <option value="all">All Statuses</option>
               <option value="diligence_priority">Diligence Priority</option>
@@ -402,16 +402,16 @@ export function CompanyProfilesV4View() {
 
           {filteredProfiles.length === 0 ? (
             <div className="espresso-card rounded-2xl p-8 text-center space-y-2">
-              <div className="font-display text-sm font-semibold text-[#F5EFE6]">
+              <div className="font-display text-sm font-semibold text-[#14171A]">
                 No living company intelligence profiles in this workspace yet
               </div>
-              <p className="text-xs text-[#857A6D] max-w-lg mx-auto">
+              <p className="text-xs text-[#626A66] max-w-lg mx-auto">
                 Workspaces start strictly empty with zero fabricated startups. Run Startup Discovery 2.0 or add a real target company under &ldquo;Discover / Add Companies&rdquo;.
               </p>
               <button
                 type="button"
                 onClick={() => setActiveTab('discover')}
-                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] text-[#0E0C0A] font-semibold text-xs"
+                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Discover or Add Companies
@@ -422,7 +422,7 @@ export function CompanyProfilesV4View() {
               {/* Left Dense Table */}
               <div className="xl:col-span-7 espresso-card rounded-2xl p-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#1B1713] text-[#857A6D] font-mono text-[10px] uppercase">
+                  <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
                     <tr>
                       <th className="px-2.5 py-2">Cmp</th>
                       <th className="px-2.5 py-2">Company</th>
@@ -433,7 +433,7 @@ export function CompanyProfilesV4View() {
                       <th className="px-2.5 py-2">Unknowns</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#2A241E]">
+                  <tbody className="divide-y divide-[#BECEC6]">
                     {filteredProfiles.map((p) => {
                       const dims = p.latestScoreV4?.dimensions;
                       const wl = WATCHLIST_LABELS[p.watchlistStatus] ?? WATCHLIST_LABELS.active;
@@ -442,19 +442,19 @@ export function CompanyProfilesV4View() {
                         <tr
                           key={p.id}
                           onClick={() => setSelectedId(p.id)}
-                          className={`cursor-pointer transition ${isSel ? 'bg-[#26201A]' : 'hover:bg-[#1E1A16]'}`}
+                          className={`cursor-pointer transition ${isSel ? 'bg-[#D7E1DC]' : 'hover:bg-[#DFE6E2]'}`}
                         >
                           <td className="px-2.5 py-2" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={compareIds.includes(p.id)}
                               onChange={() => toggleCompareId(p.id)}
-                              className="accent-[#2EC4B6]"
+                              className="accent-[#17694A]"
                             />
                           </td>
                           <td className="px-2.5 py-2">
-                            <div className="font-semibold text-[#F5EFE6]">{p.companyName}</div>
-                            <div className="text-[10px] text-[#857A6D]">
+                            <div className="font-semibold text-[#14171A]">{p.companyName}</div>
+                            <div className="text-[10px] text-[#626A66]">
                               {p.sector} · {p.stage} · {p.geography}
                             </div>
                           </td>
@@ -463,18 +463,18 @@ export function CompanyProfilesV4View() {
                               {wl.label}
                             </span>
                           </td>
-                          <td className="px-2.5 py-2 font-mono font-bold text-[#2EC4B6]">
+                          <td className="px-2.5 py-2 font-mono font-bold text-[#17694A]">
                             {dims?.opportunityQuality !== null && dims?.opportunityQuality !== undefined
                               ? dims.opportunityQuality
                               : 'Unknown'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#D4A373]">
+                          <td className="px-2.5 py-2 font-mono text-[#8A5A12]">
                             {dims ? `${dims.evidenceConfidence}%` : 'n/a'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#E07A5F]">
+                          <td className="px-2.5 py-2 font-mono text-[#D93A0F]">
                             {dims ? dims.fundFit : 'n/a'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#E63946]">
+                          <td className="px-2.5 py-2 font-mono text-[#B3122A]">
                             {p.knownUnknowns.length}
                           </td>
                         </tr>
@@ -487,12 +487,12 @@ export function CompanyProfilesV4View() {
               {/* Right Living Profile Inspector */}
               {selectedProfile && (
                 <div className="xl:col-span-5 espresso-card rounded-2xl p-5 space-y-4">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#2A241E] pb-3">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#BECEC6] pb-3">
                     <div>
-                      <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+                      <h2 className="font-display text-lg font-bold text-[#14171A]">
                         {selectedProfile.companyName}
                       </h2>
-                      <div className="font-mono text-[10px] text-[#857A6D]">
+                      <div className="font-mono text-[10px] text-[#626A66]">
                         {selectedProfile.sector} · {selectedProfile.stage} · {selectedProfile.geography}
                       </div>
                       {selectedProfile.websiteUrl && (
@@ -500,14 +500,14 @@ export function CompanyProfilesV4View() {
                           href={selectedProfile.websiteUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-[10px] text-[#2EC4B6] mt-1 hover:underline"
+                          className="inline-flex items-center gap-1 font-mono text-[10px] text-[#17694A] mt-1 hover:underline"
                         >
                           {selectedProfile.websiteUrl} <ExternalLink className="h-2.5 w-2.5" />
                         </a>
                       )}
                     </div>
                     {selectedProfile.latestScoreV4?.stealthProtected && (
-                      <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/15 border border-[#2EC4B6]/35 font-mono text-[9px] text-[#2EC4B6]">
+                      <span className="px-2 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/35 font-mono text-[9px] text-[#17694A]">
                         STEALTH PROTECTED
                       </span>
                     )}
@@ -517,47 +517,47 @@ export function CompanyProfilesV4View() {
                   {selectedProfile.latestScoreV4 && (
                     <div className="grid grid-cols-5 gap-1.5 font-mono text-center">
                       {[
-                        { label: 'Quality', val: selectedProfile.latestScoreV4.dimensions.opportunityQuality ?? 'UNK', color: 'text-[#2EC4B6]' },
-                        { label: 'Confid.', val: selectedProfile.latestScoreV4.dimensions.evidenceConfidence, color: 'text-[#D4A373]' },
-                        { label: 'Fund Fit', val: selectedProfile.latestScoreV4.dimensions.fundFit, color: 'text-[#E07A5F]' },
-                        { label: 'Complete', val: selectedProfile.latestScoreV4.dimensions.researchCompleteness, color: 'text-[#F5EFE6]' },
-                        { label: 'Action.', val: selectedProfile.latestScoreV4.dimensions.investmentActionability, color: 'text-[#2EC4B6]' },
+                        { label: 'Quality', val: selectedProfile.latestScoreV4.dimensions.opportunityQuality ?? 'UNK', color: 'text-[#17694A]' },
+                        { label: 'Confid.', val: selectedProfile.latestScoreV4.dimensions.evidenceConfidence, color: 'text-[#8A5A12]' },
+                        { label: 'Fund Fit', val: selectedProfile.latestScoreV4.dimensions.fundFit, color: 'text-[#D93A0F]' },
+                        { label: 'Complete', val: selectedProfile.latestScoreV4.dimensions.researchCompleteness, color: 'text-[#14171A]' },
+                        { label: 'Action.', val: selectedProfile.latestScoreV4.dimensions.investmentActionability, color: 'text-[#17694A]' },
                       ].map((d) => (
-                        <div key={d.label} className="p-2 rounded-lg bg-[#120F0D] border border-[#26201B]">
-                          <div className="text-[9px] text-[#857A6D] uppercase">{d.label}</div>
+                        <div key={d.label} className="p-2 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC]">
+                          <div className="text-[9px] text-[#626A66] uppercase">{d.label}</div>
                           <div className={`text-sm font-bold ${d.color}`}>{d.val}</div>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  <p className="text-xs text-[#C7BDB0] leading-relaxed">
+                  <p className="text-xs text-[#353A38] leading-relaxed">
                     {selectedProfile.businessSummary || 'Business summary not yet documented (Unknown).'}
                   </p>
 
                   {/* Known Unknowns (Honest Missing Data) */}
-                  <div className="p-3 rounded-xl bg-[#120F0D] border border-[#E63946]/30 space-y-1 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#E63946]">
+                  <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#B3122A]/30 space-y-1 text-xs">
+                    <div className="font-mono text-[10px] uppercase text-[#B3122A]">
                       Explicit Known Unknowns ({selectedProfile.knownUnknowns.length})
                     </div>
                     {selectedProfile.knownUnknowns.length === 0 ? (
-                      <div className="text-[11px] text-[#857A6D]">No unresolved unknowns recorded.</div>
+                      <div className="text-[11px] text-[#626A66]">No unresolved unknowns recorded.</div>
                     ) : (
                       selectedProfile.knownUnknowns.map((u, i) => (
-                        <div key={i} className="text-[11px] text-[#B8ADA0]">• {u}</div>
+                        <div key={i} className="text-[11px] text-[#3F4542]">• {u}</div>
                       ))
                     )}
                   </div>
 
                   {/* Evidence Sources */}
                   <div className="space-y-1.5">
-                    <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                       Linked Evidence Sources ({selectedProfile.evidenceSources.length})
                     </div>
                     {selectedProfile.evidenceSources.slice(0, 4).map((s) => (
-                      <div key={s.sourceId} className="p-2.5 rounded-lg bg-[#120F0D] border border-[#26201B] text-[11px] flex items-center justify-between gap-2">
-                        <span className="text-[#F5EFE6] truncate">{s.title}</span>
-                        <span className="font-mono text-[9px] text-[#2EC4B6] shrink-0">
+                      <div key={s.sourceId} className="p-2.5 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC] text-[11px] flex items-center justify-between gap-2">
+                        <span className="text-[#14171A] truncate">{s.title}</span>
+                        <span className="font-mono text-[9px] text-[#17694A] shrink-0">
                           [{EPISTEMIC_SHORT[s.epistemicClass] ?? 'UNK'}]
                         </span>
                       </div>
@@ -565,8 +565,8 @@ export function CompanyProfilesV4View() {
                   </div>
 
                   {/* Team Score Override Form */}
-                  <form onSubmit={(e) => void handleRecordOverride(e)} className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#E07A5F] flex items-center gap-1.5">
+                  <form onSubmit={(e) => void handleRecordOverride(e)} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
+                    <div className="font-mono text-[10px] uppercase text-[#D93A0F] flex items-center gap-1.5">
                       <SlidersHorizontal className="h-3 w-3" />
                       Record Team Judgment Override
                     </div>
@@ -574,7 +574,7 @@ export function CompanyProfilesV4View() {
                       <select
                         value={overrideCriterion}
                         onChange={(e) => setOverrideCriterion(e.target.value as RubricCriterionKey)}
-                        className="px-2 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] font-mono text-[#F5EFE6]"
+                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[#14171A]"
                       >
                         {CRITERIA_KEYS.map((k) => (
                           <option key={k} value={k}>{k}</option>
@@ -586,7 +586,7 @@ export function CompanyProfilesV4View() {
                           const v = e.target.value;
                           setOverrideScore(v === 'U' ? 'U' : (Number(v) as CriterionScoreValue));
                         }}
-                        className="px-2 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] font-mono text-[#F5EFE6]"
+                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[#14171A]"
                       >
                         <option value="5">5 (Strong)</option>
                         <option value="4">4 (Above Avg)</option>
@@ -602,26 +602,26 @@ export function CompanyProfilesV4View() {
                       value={overrideRationale}
                       onChange={(e) => setOverrideRationale(e.target.value)}
                       placeholder="Explicit evidence-backed rationale for team override..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                     />
                     <button
                       type="submit"
                       disabled={savingOverride}
-                      className="w-full py-1.5 rounded-lg bg-[#E07A5F] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+                      className="w-full py-1.5 rounded-lg bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
                     >
                       {savingOverride ? 'Saving Override...' : 'Apply Override & Recompute'}
                     </button>
                   </form>
 
                   {/* Watchlist & Reconsideration Trigger */}
-                  <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+                  <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
+                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                       Update Watchlist &amp; Reconsideration Trigger
                     </div>
                     <select
                       value={wlStatus}
                       onChange={(e) => setWlStatus(e.target.value as CompanyWatchlistStatusV4)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[#F5EFE6]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
                     >
                       <option value="diligence_priority">Diligence Priority</option>
                       <option value="active">Active</option>
@@ -635,14 +635,14 @@ export function CompanyProfilesV4View() {
                         value={triggerMetric}
                         onChange={(e) => setTriggerMetric(e.target.value)}
                         placeholder="Metric"
-                        className="px-2 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] font-mono text-[11px] text-[#F5EFE6]"
+                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[11px] text-[#14171A]"
                       />
                       <input
                         type="text"
                         value={triggerThreshold}
                         onChange={(e) => setTriggerThreshold(e.target.value)}
                         placeholder="Threshold"
-                        className="px-2 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[11px] text-[#F5EFE6]"
+                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[11px] text-[#14171A]"
                       />
                     </div>
                     <input
@@ -650,7 +650,7 @@ export function CompanyProfilesV4View() {
                       value={triggerRationale}
                       onChange={(e) => setTriggerRationale(e.target.value)}
                       placeholder="Reconsideration rationale..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#332B23] text-[11px] text-[#F5EFE6]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[11px] text-[#14171A]"
                     />
                     <button
                       type="button"
@@ -664,7 +664,7 @@ export function CompanyProfilesV4View() {
                           status: 'watching',
                         })
                       }
-                      className="w-full py-1.5 rounded-lg bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+                      className="w-full py-1.5 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
                     >
                       Save Watchlist Status &amp; Trigger
                     </button>
@@ -681,93 +681,93 @@ export function CompanyProfilesV4View() {
         <section className="espresso-card rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+              <h2 className="font-display text-lg font-bold text-[#14171A]">
                 Side-by-Side Comparison Matrix (Unknowns Displayed Honestly)
               </h2>
-              <p className="text-xs text-[#857A6D]">
-                Missing criteria remain explicitly <code className="font-mono text-[#E63946]">U (Unknown)</code> and widen score bands instead of being imputed.
+              <p className="text-xs text-[#626A66]">
+                Missing criteria remain explicitly <code className="font-mono text-[#B3122A]">U (Unknown)</code> and widen score bands instead of being imputed.
               </p>
             </div>
             <button
               type="button"
               disabled={comparing || profiles.length === 0}
               onClick={() => void handleBuildComparison()}
-              className="px-3.5 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
             >
               {comparing ? 'Computing...' : 'Recompute Matrix'}
             </button>
           </div>
 
           {!matrix || matrix.companies.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#120F0D] border border-dashed border-[#332B23] text-center text-xs text-[#857A6D]">
+            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
               Select companies in Living Profiles and click &ldquo;Compare Selected&rdquo; to generate the side-by-side matrix.
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+              <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
                 <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-[#1B1713] text-[#857A6D] text-[10px] uppercase">
+                  <thead className="bg-[#E3EAE6] text-[#626A66] text-[10px] uppercase">
                     <tr>
                       <th className="px-3 py-2">Dimension / Criterion</th>
                       {matrix.companies.map((c) => (
-                        <th key={c.id} className="px-3 py-2 text-[#F5EFE6] font-sans font-bold">
+                        <th key={c.id} className="px-3 py-2 text-[#14171A] font-sans font-bold">
                           {c.companyName}
-                          <div className="font-mono text-[9px] text-[#857A6D] font-normal">
+                          <div className="font-mono text-[9px] text-[#626A66] font-normal">
                             {c.stage} · {c.geography}
                           </div>
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#2A241E]">
+                  <tbody className="divide-y divide-[#BECEC6]">
                     <tr>
-                      <td className="px-3 py-2 text-[#857A6D]">Opportunity Quality</td>
+                      <td className="px-3 py-2 text-[#626A66]">Opportunity Quality</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 font-bold text-[#2EC4B6]">
+                        <td key={c.id} className="px-3 py-2 font-bold text-[#17694A]">
                           {c.dimensions?.opportunityQuality ?? 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#857A6D]">Evidence Confidence</td>
+                      <td className="px-3 py-2 text-[#626A66]">Evidence Confidence</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#D4A373]">
+                        <td key={c.id} className="px-3 py-2 text-[#8A5A12]">
                           {c.dimensions ? `${c.dimensions.evidenceConfidence}%` : 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#857A6D]">Fund Fit / Actionability</td>
+                      <td className="px-3 py-2 text-[#626A66]">Fund Fit / Actionability</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#E07A5F]">
+                        <td key={c.id} className="px-3 py-2 text-[#D93A0F]">
                           {c.dimensions ? `${c.dimensions.fundFit} / ${c.dimensions.investmentActionability}` : 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#857A6D]">Score Band [Low–High]</td>
+                      <td className="px-3 py-2 text-[#626A66]">Score Band [Low–High]</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#B8ADA0]">
+                        <td key={c.id} className="px-3 py-2 text-[#3F4542]">
                           {c.scoreBand ? `[${c.scoreBand[0]} – ${c.scoreBand[1]}]` : 'Unknown'} ({c.knownWeightPct}% known)
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#857A6D]">Known Unknowns</td>
+                      <td className="px-3 py-2 text-[#626A66]">Known Unknowns</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 font-sans text-[11px] text-[#E63946]">
+                        <td key={c.id} className="px-3 py-2 font-sans text-[11px] text-[#B3122A]">
                           {c.knownUnknownsCount} unknown(s)
                           {c.topUnknowns[0] && (
-                            <div className="text-[10px] text-[#857A6D] truncate max-w-[180px]">{c.topUnknowns[0]}</div>
+                            <div className="text-[10px] text-[#626A66] truncate max-w-[180px]">{c.topUnknowns[0]}</div>
                           )}
                         </td>
                       ))}
                     </tr>
                     {matrix.criterionMatrix.map((row) => (
                       <tr key={row.criterionKey}>
-                        <td className="px-3 py-2 text-[#F5EFE6]">
-                          <span className="text-[#E07A5F] mr-1">{row.criterionKey}</span>
-                          <span className="font-sans text-[11px] text-[#B8ADA0]">{row.criterionLabel}</span>
+                        <td className="px-3 py-2 text-[#14171A]">
+                          <span className="text-[#D93A0F] mr-1">{row.criterionKey}</span>
+                          <span className="font-sans text-[11px] text-[#3F4542]">{row.criterionLabel}</span>
                         </td>
                         {matrix.companies.map((c) => {
                           const cell = row.byCompany[c.id];
@@ -775,7 +775,7 @@ export function CompanyProfilesV4View() {
                           return (
                             <td
                               key={c.id}
-                              className={`px-3 py-2 ${isUnknown ? 'text-[#E63946]' : 'text-[#F5EFE6]'}`}
+                              className={`px-3 py-2 ${isUnknown ? 'text-[#B3122A]' : 'text-[#14171A]'}`}
                             >
                               {isUnknown ? 'U (Unknown)' : `${cell.score}/5 [${cell.range[0]}–${cell.range[1]}]`}
                             </td>
@@ -788,13 +788,13 @@ export function CompanyProfilesV4View() {
               </div>
 
               {matrix.overlapWarnings.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-[#120F0D] border border-[#D4A373]/40 space-y-1 text-xs">
-                  <div className="font-mono text-[10px] uppercase text-[#D4A373] flex items-center gap-1.5">
+                <div className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#8A5A12]/40 space-y-1 text-xs">
+                  <div className="font-mono text-[10px] uppercase text-[#8A5A12] flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5" />
                     Uncertainty Overlap Guard Warnings ({matrix.overlapWarnings.length})
                   </div>
                   {matrix.overlapWarnings.map((w, i) => (
-                    <div key={i} className="text-[11px] text-[#B8ADA0]">• {w.explanation}</div>
+                    <div key={i} className="text-[11px] text-[#3F4542]">• {w.explanation}</div>
                   ))}
                 </div>
               )}
@@ -807,47 +807,47 @@ export function CompanyProfilesV4View() {
       {activeTab === 'watchlist' && (
         <section className="espresso-card rounded-2xl p-5 space-y-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+            <h2 className="font-display text-lg font-bold text-[#14171A]">
               Reconsideration Watchlist &amp; Pass-With-Trigger Ledger ({watchlistProfiles.length})
             </h2>
-            <p className="text-xs text-[#857A6D]">
+            <p className="text-xs text-[#626A66]">
               Companies parked due to unproven repeat cohorts, entry valuation mismatch, or incomplete filings — paired with explicit re-entry triggers.
             </p>
           </div>
           {watchlistProfiles.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#120F0D] border border-dashed border-[#332B23] text-center text-xs text-[#857A6D]">
+            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
               No companies currently in Reconsideration Watchlist or Passed status.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {watchlistProfiles.map((p) => (
-                <div key={p.id} className="p-4 rounded-xl bg-[#120F0D] border border-[#26201B] space-y-2.5 text-xs">
+                <div key={p.id} className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#F5EFE6]">{p.companyName}</div>
-                      <div className="font-mono text-[10px] text-[#857A6D]">
+                      <div className="font-semibold text-[#14171A]">{p.companyName}</div>
+                      <div className="font-mono text-[10px] text-[#626A66]">
                         {p.sector} · {p.stage} · {p.geography}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleUpdateWatchlist(p.id, 'diligence_priority')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2EC4B6]/15 border border-[#2EC4B6]/40 text-[10px] font-mono text-[#2EC4B6]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#17694A]/15 border border-[#17694A]/40 text-[10px] font-mono text-[#17694A]"
                     >
                       <ShieldCheck className="h-3 w-3" /> Promote to Diligence
                     </button>
                   </div>
                   <div className="space-y-1">
-                    <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                       Reconsideration Triggers ({p.reconsiderationTriggers.length})
                     </div>
                     {p.reconsiderationTriggers.length === 0 ? (
-                      <div className="text-[11px] text-[#857A6D]">No explicit numeric triggers attached yet.</div>
+                      <div className="text-[11px] text-[#626A66]">No explicit numeric triggers attached yet.</div>
                     ) : (
                       p.reconsiderationTriggers.map((t) => (
-                        <div key={t.id} className="p-2 rounded bg-[#191512] text-[11px]">
-                          <span className="font-mono text-[#2EC4B6]">{t.metric}</span>: <strong>{t.threshold}</strong> —{' '}
-                          <span className="text-[#B8ADA0]">{t.rationale}</span>
+                        <div key={t.id} className="p-2 rounded bg-[#EAEFEC] text-[11px]">
+                          <span className="font-mono text-[#17694A]">{t.metric}</span>: <strong>{t.threshold}</strong> —{' '}
+                          <span className="text-[#3F4542]">{t.rationale}</span>
                         </div>
                       ))
                     )}
@@ -863,11 +863,11 @@ export function CompanyProfilesV4View() {
       {activeTab === 'discover' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <form onSubmit={(e) => void handleRunDiscovery(e)} className="espresso-card rounded-2xl p-5 space-y-3 text-xs">
-            <h2 className="font-display text-base font-bold text-[#F5EFE6] flex items-center gap-2">
-              <Compass className="h-4 w-4 text-[#2EC4B6]" />
+            <h2 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
+              <Compass className="h-4 w-4 text-[#17694A]" />
               Run Startup Discovery 2.0
             </h2>
-            <p className="text-[#857A6D]">
+            <p className="text-[#626A66]">
               Discovers canonical startups across vertical-appropriate sources (strictly excluding GitHub/HN on non-tech consumer sectors) and scores them across all 5 V4 dimensions.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
@@ -877,14 +877,14 @@ export function CompanyProfilesV4View() {
                 value={discIndustry}
                 onChange={(e) => setDiscIndustry(e.target.value)}
                 placeholder="Industry *"
-                className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+                className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
               />
               <input
                 type="text"
                 value={discGeo}
                 onChange={(e) => setDiscGeo(e.target.value)}
                 placeholder="Geography"
-                className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+                className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
               />
             </div>
             <textarea
@@ -892,39 +892,39 @@ export function CompanyProfilesV4View() {
               value={discUrls}
               onChange={(e) => setDiscUrls(e.target.value)}
               placeholder="Optional target company URLs (one per line)..."
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
             />
             <textarea
               rows={3}
               value={discSeedCsv}
               onChange={(e) => setDiscSeedCsv(e.target.value)}
               placeholder={'Optional seed CSV:\ncompanyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
             />
-            <label className="flex items-center gap-2 text-[#B8ADA0]">
+            <label className="flex items-center gap-2 text-[#3F4542]">
               <input
                 type="checkbox"
                 checked={discLivePublic}
                 onChange={(e) => setDiscLivePublic(e.target.checked)}
-                className="accent-[#2EC4B6]"
+                className="accent-[#17694A]"
               />
               Enable live public discovery adapters
             </label>
             <button
               type="submit"
               disabled={discovering}
-              className="w-full py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold disabled:opacity-60"
             >
               {discovering ? 'Running Startup Discovery 2.0...' : 'Execute Discovery & Score Universe'}
             </button>
           </form>
 
           <form onSubmit={(e) => void handleAddSingleCompany(e)} className="espresso-card rounded-2xl p-5 space-y-3 text-xs">
-            <h2 className="font-display text-base font-bold text-[#F5EFE6] flex items-center gap-2">
-              <Plus className="h-4 w-4 text-[#D4A373]" />
+            <h2 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
+              <Plus className="h-4 w-4 text-[#8A5A12]" />
               Add Single Living Company Profile
             </h2>
-            <p className="text-[#857A6D]">
+            <p className="text-[#626A66]">
               Creates a normalized company profile in your tenant database with unknown metrics honestly preserved until verified.
             </p>
             <input
@@ -933,14 +933,14 @@ export function CompanyProfilesV4View() {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Company Name *"
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
             />
             <input
               type="url"
               value={newWebsite}
               onChange={(e) => setNewWebsite(e.target.value)}
               placeholder="Website URL (https://...)"
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
             />
             <div className="grid grid-cols-3 gap-2">
               <input
@@ -948,21 +948,21 @@ export function CompanyProfilesV4View() {
                 value={newSector}
                 onChange={(e) => setNewSector(e.target.value)}
                 placeholder="Sector"
-                className="px-2.5 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
               />
               <input
                 type="text"
                 value={newStage}
                 onChange={(e) => setNewStage(e.target.value)}
                 placeholder="Stage"
-                className="px-2.5 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
               />
               <input
                 type="text"
                 value={newGeo}
                 onChange={(e) => setNewGeo(e.target.value)}
                 placeholder="Geography"
-                className="px-2.5 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
               />
             </div>
             <textarea
@@ -970,12 +970,12 @@ export function CompanyProfilesV4View() {
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
               placeholder="Verified business summary & product notes..."
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
             />
             <button
               type="submit"
               disabled={addingManual}
-              className="w-full py-2.5 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold disabled:opacity-60"
             >
               {addingManual ? 'Saving Profile...' : 'Create Living Profile'}
             </button>

@@ -136,17 +136,17 @@ const QUADRANT_META: Record<
     title: 'STEALTH ALPHA',
     shortTitle: 'Stealth Alpha',
     subtitle: 'High Quality, Sparse Data',
-    color: '#2EC4B6',
+    color: '#17694A',
     filterId: 'quad-glow-teal',
-    pillClass: 'bg-[#2EC4B6]/15 border-[#2EC4B6]/45 text-[#2EC4B6]',
+    pillClass: 'bg-[#17694A]/15 border-[#17694A]/45 text-[#17694A]',
   },
   tier1_meet: {
     title: 'TIER-1 MEET NOW',
     shortTitle: 'Tier-1 Meet Now',
     subtitle: 'Verified Conviction',
-    color: '#E07A5F',
+    color: '#D93A0F',
     filterId: 'quad-glow-copper',
-    pillClass: 'bg-[#E07A5F]/15 border-[#E07A5F]/45 text-[#E07A5F]',
+    pillClass: 'bg-[#D93A0F]/15 border-[#D93A0F]/45 text-[#D93A0F]',
   },
   hype_trap: {
     title: 'HYPE / NOISE TRAP',
@@ -154,15 +154,15 @@ const QUADRANT_META: Record<
     subtitle: 'High Exposure, Low Quality',
     color: '#E07A7A',
     filterId: 'quad-glow-rose',
-    pillClass: 'bg-[#E63946]/15 border-[#E63946]/40 text-[#E58B88]',
+    pillClass: 'bg-[#B3122A]/15 border-[#B3122A]/40 text-[#B3122A]',
   },
   watchlist_pass: {
     title: 'WATCHLIST / PASS',
     shortTitle: 'Watchlist / Pass',
     subtitle: 'Unproven / Early',
-    color: '#9A8F82',
+    color: '#626A66',
     filterId: 'quad-glow-muted',
-    pillClass: 'bg-[#211C17] border-[#3A3128] text-[#B8ADA0]',
+    pillClass: 'bg-[#DFE6E2] border-[#A5B9AF] text-[#3F4542]',
   },
 };
 
@@ -410,22 +410,22 @@ function OpportunityQuadrantChart({
   return (
     <div
       onMouseLeave={() => setHoveredId(null)}
-      className="rounded-2xl bg-[#171411] border border-[#2F2821] p-4 sm:p-5 space-y-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.35)]"
+      className="rounded-2xl bg-[#FBFAF6] border border-[#C6D4CD] p-4 sm:p-5 space-y-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.35)]"
     >
       {/* Header & Live Quadrant Telemetry Badges */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-base font-bold text-[#F5EFE6] tracking-tight">
+            <h2 className="font-display text-base font-bold text-[#14171A] tracking-tight">
               2×2 Conviction Matrix — Opportunity Quality vs. Research Confidence
             </h2>
             {isLoading && (
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#2EC4B6]">
+              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#17694A]">
                 <Loader2 className="h-3 w-3 animate-spin" /> Syncing
               </span>
             )}
           </div>
-          <p className="text-[11px] text-[#857A6D] mt-0.5">
+          <p className="text-[11px] text-[#626A66] mt-0.5">
             Decouples fundamental quality from public telemetry depth so stealth technical founders shine in Top-Left instead of being penalized. Click any glowing startup dot to toggle it in the Side-by-Side Comparison cards below.
           </p>
         </div>
@@ -452,7 +452,7 @@ function OpportunityQuadrantChart({
             <button
               type="button"
               onClick={onSelectFeatured}
-              className="px-2.5 py-1 rounded-full bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] font-mono text-[10px] text-[#D4A373] transition"
+              className="px-2.5 py-1 rounded-full bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] font-mono text-[10px] text-[#8A5A12] transition"
             >
               Reset Top + Stealth
             </button>
@@ -461,7 +461,7 @@ function OpportunityQuadrantChart({
       </div>
 
       {/* Interactive SVG 2x2 Quadrant Scatter Plot */}
-      <div className="rounded-xl bg-[#0E0C0A] border border-[#26201B] p-2 sm:p-3 overflow-x-auto">
+      <div className="rounded-xl bg-[#E4EAE7] border border-[#D7E1DC] p-2 sm:p-3 overflow-x-auto">
         <svg
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           className="w-full min-w-[620px] h-auto select-none"
@@ -470,20 +470,20 @@ function OpportunityQuadrantChart({
         >
           <defs>
             <linearGradient id="quad-stealth-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#2EC4B6" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0.03" />
+              <stop offset="0%" stopColor="#17694A" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#17694A" stopOpacity="0.03" />
             </linearGradient>
             <linearGradient id="quad-tier1-grad" x1="100%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#E07A5F" stopOpacity="0.19" />
-              <stop offset="100%" stopColor="#E07A5F" stopOpacity="0.03" />
+              <stop offset="0%" stopColor="#D93A0F" stopOpacity="0.19" />
+              <stop offset="100%" stopColor="#D93A0F" stopOpacity="0.03" />
             </linearGradient>
             <linearGradient id="quad-hype-grad" x1="100%" y1="100%" x2="0%" y2="0%">
-              <stop offset="0%" stopColor="#E63946" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#D4A373" stopOpacity="0.025" />
+              <stop offset="0%" stopColor="#B3122A" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#8A5A12" stopOpacity="0.025" />
             </linearGradient>
             <linearGradient id="quad-watch-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#857A6D" stopOpacity="0.09" />
-              <stop offset="100%" stopColor="#857A6D" stopOpacity="0.015" />
+              <stop offset="0%" stopColor="#626A66" stopOpacity="0.09" />
+              <stop offset="100%" stopColor="#626A66" stopOpacity="0.015" />
             </linearGradient>
 
             <filter id="quad-glow-teal" x="-60%" y="-60%" width="220%" height="220%">
@@ -561,7 +561,7 @@ function OpportunityQuadrantChart({
                 y1={PAD_TOP}
                 x2={x}
                 y2={PAD_TOP + PLOT_H}
-                stroke="#26201B"
+                stroke="#D7E1DC"
                 strokeWidth={tick === 0 || tick === 100 ? 1.1 : 0.75}
                 strokeDasharray={tick === 0 || tick === 100 ? undefined : '2 4'}
               />
@@ -577,7 +577,7 @@ function OpportunityQuadrantChart({
                 y1={y}
                 x2={PAD_LEFT + PLOT_W}
                 y2={y}
-                stroke="#26201B"
+                stroke="#D7E1DC"
                 strokeWidth={tick === 0 || tick === 100 ? 1.1 : 0.75}
                 strokeDasharray={tick === 0 || tick === 100 ? undefined : '2 4'}
               />
@@ -591,7 +591,7 @@ function OpportunityQuadrantChart({
             width={PLOT_W}
             height={PLOT_H}
             fill="none"
-            stroke="#332B23"
+            stroke="#B3C6BC"
             strokeWidth={1.2}
             rx={4}
           />
@@ -602,7 +602,7 @@ function OpportunityQuadrantChart({
             y1={PAD_TOP}
             x2={splitX}
             y2={PAD_TOP + PLOT_H}
-            stroke="#2EC4B6"
+            stroke="#17694A"
             strokeOpacity={0.45}
             strokeWidth={1.25}
             strokeDasharray="5 4"
@@ -612,7 +612,7 @@ function OpportunityQuadrantChart({
             y1={splitY}
             x2={PAD_LEFT + PLOT_W}
             y2={splitY}
-            stroke="#E07A5F"
+            stroke="#D93A0F"
             strokeOpacity={0.5}
             strokeWidth={1.25}
             strokeDasharray="5 4"
@@ -626,8 +626,8 @@ function OpportunityQuadrantChart({
               width={48}
               height={14}
               rx={4}
-              fill="#171411"
-              stroke="#2EC4B6"
+              fill="#FBFAF6"
+              stroke="#17694A"
               strokeOpacity={0.5}
               strokeWidth={0.8}
             />
@@ -635,7 +635,7 @@ function OpportunityQuadrantChart({
               x={splitX}
               y={PAD_TOP - 6}
               textAnchor="middle"
-              fill="#2EC4B6"
+              fill="#17694A"
               fontSize={9}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={600}
@@ -650,8 +650,8 @@ function OpportunityQuadrantChart({
               width={40}
               height={14}
               rx={4}
-              fill="#171411"
-              stroke="#E07A5F"
+              fill="#FBFAF6"
+              stroke="#D93A0F"
               strokeOpacity={0.55}
               strokeWidth={0.8}
             />
@@ -659,7 +659,7 @@ function OpportunityQuadrantChart({
               x={PAD_LEFT + PLOT_W - 24}
               y={splitY - 6}
               textAnchor="middle"
-              fill="#E07A5F"
+              fill="#D93A0F"
               fontSize={9}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={600}
@@ -674,7 +674,7 @@ function OpportunityQuadrantChart({
             <text
               x={PAD_LEFT + 14}
               y={PAD_TOP + 21}
-              fill="#2EC4B6"
+              fill="#17694A"
               fontSize={11}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={700}
@@ -685,7 +685,7 @@ function OpportunityQuadrantChart({
             <text
               x={PAD_LEFT + 14}
               y={PAD_TOP + 35}
-              fill="#2EC4B6"
+              fill="#17694A"
               fillOpacity={0.78}
               fontSize={9.5}
               fontFamily="var(--font-inter), sans-serif"
@@ -699,7 +699,7 @@ function OpportunityQuadrantChart({
             <text
               x={splitX + 12}
               y={PAD_TOP + 21}
-              fill="#E07A5F"
+              fill="#D93A0F"
               fontSize={11}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={700}
@@ -710,7 +710,7 @@ function OpportunityQuadrantChart({
             <text
               x={splitX + 12}
               y={PAD_TOP + 35}
-              fill="#E07A5F"
+              fill="#D93A0F"
               fillOpacity={0.82}
               fontSize={9.5}
               fontFamily="var(--font-inter), sans-serif"
@@ -724,7 +724,7 @@ function OpportunityQuadrantChart({
             <text
               x={splitX + 12}
               y={splitY + 21}
-              fill="#E58B88"
+              fill="#B3122A"
               fontSize={11}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={700}
@@ -735,7 +735,7 @@ function OpportunityQuadrantChart({
             <text
               x={splitX + 12}
               y={splitY + 35}
-              fill="#D4A373"
+              fill="#8A5A12"
               fillOpacity={0.72}
               fontSize={9.5}
               fontFamily="var(--font-inter), sans-serif"
@@ -749,7 +749,7 @@ function OpportunityQuadrantChart({
             <text
               x={PAD_LEFT + 14}
               y={PAD_TOP + PLOT_H - 25}
-              fill="#9A8F82"
+              fill="#626A66"
               fontSize={11}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={700}
@@ -760,7 +760,7 @@ function OpportunityQuadrantChart({
             <text
               x={PAD_LEFT + 14}
               y={PAD_TOP + PLOT_H - 12}
-              fill="#857A6D"
+              fill="#626A66"
               fontSize={9.5}
               fontFamily="var(--font-inter), sans-serif"
             >
@@ -775,7 +775,7 @@ function OpportunityQuadrantChart({
               x={toX(tick)}
               y={PAD_TOP + PLOT_H + 18}
               textAnchor="middle"
-              fill={tick === 60 ? '#2EC4B6' : '#857A6D'}
+              fill={tick === 60 ? '#17694A' : '#626A66'}
               fontSize={10}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={tick === 60 ? 700 : 400}
@@ -787,7 +787,7 @@ function OpportunityQuadrantChart({
             x={PAD_LEFT + PLOT_W / 2}
             y={SVG_H - 12}
             textAnchor="middle"
-            fill="#B8ADA0"
+            fill="#3F4542"
             fontSize={10.5}
             fontFamily="var(--font-jetbrains-mono), monospace"
             fontWeight={600}
@@ -803,7 +803,7 @@ function OpportunityQuadrantChart({
               x={PAD_LEFT - 10}
               y={toY(tick) + 3.5}
               textAnchor="end"
-              fill={tick === 65 ? '#E07A5F' : '#857A6D'}
+              fill={tick === 65 ? '#D93A0F' : '#626A66'}
               fontSize={10}
               fontFamily="var(--font-jetbrains-mono), monospace"
               fontWeight={tick === 65 ? 700 : 400}
@@ -815,7 +815,7 @@ function OpportunityQuadrantChart({
             x={18}
             y={PAD_TOP + PLOT_H / 2}
             textAnchor="middle"
-            fill="#B8ADA0"
+            fill="#3F4542"
             fontSize={10.5}
             fontFamily="var(--font-jetbrains-mono), monospace"
             fontWeight={600}
@@ -879,7 +879,7 @@ function OpportunityQuadrantChart({
                     cy={pt.py}
                     r={10}
                     fill="none"
-                    stroke="#2EC4B6"
+                    stroke="#17694A"
                     strokeWidth={1.6}
                     opacity={0.55}
                   >
@@ -914,7 +914,7 @@ function OpportunityQuadrantChart({
                     cy={pt.py}
                     r={dotRadius + 3.2}
                     fill="none"
-                    stroke="#F5EFE6"
+                    stroke="#14171A"
                     strokeWidth={1.5}
                     strokeOpacity={0.9}
                   />
@@ -926,7 +926,7 @@ function OpportunityQuadrantChart({
                   cy={pt.py}
                   r={dotRadius}
                   fill={meta.color}
-                  stroke="#0E0C0A"
+                  stroke="#E4EAE7"
                   strokeWidth={1.8}
                   filter={`url(#${meta.filterId})`}
                 />
@@ -936,7 +936,7 @@ function OpportunityQuadrantChart({
                   cx={pt.px - dotRadius * 0.28}
                   cy={pt.py - dotRadius * 0.28}
                   r={dotRadius * 0.26}
-                  fill="#F5EFE6"
+                  fill="#14171A"
                   fillOpacity={0.75}
                   pointerEvents="none"
                 />
@@ -949,16 +949,16 @@ function OpportunityQuadrantChart({
                     width={pt.pillW}
                     height={pt.pillH}
                     rx={5}
-                    fill={isHovered || isSelected ? '#1E1915' : '#14110E'}
+                    fill={isHovered || isSelected ? '#DFE6E2' : '#EAEFEC'}
                     fillOpacity={0.94}
-                    stroke={isHovered ? '#F5EFE6' : isSelected ? meta.color : '#332B23'}
+                    stroke={isHovered ? '#14171A' : isSelected ? meta.color : '#B3C6BC'}
                     strokeWidth={isHovered || isSelected ? 1.2 : 0.85}
                   />
                   <text
                     x={labelCenterX}
                     y={labelCenterY + 3.5}
                     textAnchor="middle"
-                    fill={isHovered || isSelected ? '#F5EFE6' : '#D6CBC0'}
+                    fill={isHovered || isSelected ? '#14171A' : '#C4D2CB'}
                     fontSize={9.6}
                     fontFamily="var(--font-inter), sans-serif"
                     fontWeight={isSelected || isHovered ? 600 : 500}
@@ -973,11 +973,11 @@ function OpportunityQuadrantChart({
       </div>
 
       {/* Live Inspection Readout / Legend Strip */}
-      <div className="rounded-xl bg-[#120F0D] border border-[#26201B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         {inspectedOp ? (
           <>
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-bold text-[#F5EFE6]">{inspectedOp.companyName}</span>
+              <span className="font-bold text-[#14171A]">{inspectedOp.companyName}</span>
               <span
                 className={`px-2 py-0.5 rounded-full border font-mono text-[9.5px] font-semibold uppercase ${
                   QUADRANT_META[classifyOpportunityQuadrant(inspectedOp)].pillClass
@@ -985,17 +985,17 @@ function OpportunityQuadrantChart({
               >
                 {QUADRANT_META[classifyOpportunityQuadrant(inspectedOp)].title}
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-[#E07A5F]">
+              <span className="font-mono text-[11px] tabular-nums text-[#D93A0F]">
                 Quality: <strong>{inspectedOp.opportunityQuality}/100</strong>
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-[#2EC4B6]">
+              <span className="font-mono text-[11px] tabular-nums text-[#17694A]">
                 Confidence: <strong>{inspectedOp.researchConfidence}%</strong>
               </span>
-              <span className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <span className="font-mono text-[10px] uppercase text-[#626A66]">
                 ({inspectedOp.evidenceSufficiency} evidence)
               </span>
               {inspectedOp.sparseDataStealthProtected && (
-                <span className="px-2 py-0.5 rounded bg-[#2EC4B6]/15 border border-[#2EC4B6]/45 font-mono text-[9.5px] font-semibold text-[#2EC4B6]">
+                <span className="px-2 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/45 font-mono text-[9.5px] font-semibold text-[#17694A]">
                   SPARSE-DATA PROTECTED
                 </span>
               )}
@@ -1009,13 +1009,13 @@ function OpportunityQuadrantChart({
                       inspectedOp.evidenceLinks[0]?.id || inspectedOp.companyName
                     )
                   }
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] font-mono text-[10px] text-[#D4A373] hover:text-[#2EC4B6] transition"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] font-mono text-[10px] text-[#8A5A12] hover:text-[#17694A] transition"
                 >
                   <FileCheck2 className="h-3 w-3" />
                   {inspectedOp.evidenceLinks[0].id}
                 </button>
               )}
-              <span className="font-mono text-[10px] text-[#B8ADA0]">
+              <span className="font-mono text-[10px] text-[#3F4542]">
                 {selectedIds.includes(inspectedOp.startupId)
                   ? 'Active in comparison · click dot to remove'
                   : 'Click dot to compare side-by-side'}
@@ -1024,17 +1024,17 @@ function OpportunityQuadrantChart({
           </>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#B8ADA0]">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#3F4542]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#E07A5F] ring-2 ring-[#F5EFE6]/80" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#D93A0F] ring-2 ring-[#14171A]/80" />
                 White Halo = Selected in Side-by-Side Comparison ({selectedIds.length} active)
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#2EC4B6] shadow-[0_0_8px_#2EC4B6]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#17694A] shadow-[0_0_8px_#17694A]" />
                 Pulsing Teal Ring = Sparse-Data Protected Stealth Alpha
               </span>
             </div>
-            <span className="font-mono text-[10px] text-[#857A6D]">
+            <span className="font-mono text-[10px] text-[#626A66]">
               Hover any dot for live breakdown · Click to toggle comparison below
             </span>
           </>
@@ -1571,27 +1571,27 @@ export function AscensionSourcingStudio({
   return (
     <div className="space-y-5">
       {/* Top Studio Header */}
-      <div className="rounded-2xl bg-[#171411] border border-[#2F2821] p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="rounded-2xl bg-[#FBFAF6] border border-[#C6D4CD] p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E07A5F]/15 border border-[#E07A5F]/40 font-mono text-[10px] font-semibold text-[#E07A5F] uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D93A0F]/15 border border-[#D93A0F]/40 font-mono text-[10px] font-semibold text-[#D93A0F] uppercase tracking-wider">
               <Sparkles className="h-3 w-3" />
               Project Ascension · Sourcing OS
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-[#211C17] border border-[#332B23] font-mono text-[10px] text-[#D4A373] uppercase">
+            <span className="px-2 py-0.5 rounded-full bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12] uppercase">
               Disclosure: {uxLayer}
             </span>
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F5EFE6] tracking-tight">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-[#14171A] tracking-tight">
             Thesis Studio, Live Discovery &amp; Institutional Compare
           </h1>
-          <p className="text-xs text-[#B8ADA0] max-w-3xl">
+          <p className="text-xs text-[#3F4542] max-w-3xl">
             Compile and critique investment mandates without silent mutations, harvest real GitHub &amp; Show HN signals with honest rate-limit telemetry, compare Quality vs. Confidence side by side, audit portfolio overlaps, and close the MeridianVC handoff feedback loop.
           </p>
         </div>
 
         {/* Sub-tab switcher */}
-        <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#100E0C] border border-[#26201B]">
+        <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-[#EAEFEC] border border-[#D7E1DC]">
           {(
             [
               { id: 'thesis', label: 'Thesis & Critique', icon: GitBranch },
@@ -1610,8 +1610,8 @@ export function AscensionSourcingStudio({
                 onClick={() => setStudioTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                   active
-                    ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                    : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
+                    ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                    : 'text-[#3F4542] hover:text-[#14171A] hover:bg-[#DFE6E2]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -1629,13 +1629,13 @@ export function AscensionSourcingStudio({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
           {/* Left: NL Thesis Editor + Editable Compiled Rules */}
           <div className="xl:col-span-7 space-y-4">
-            <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+            <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                  <h2 className="font-display text-base font-bold text-[#14171A]">
                     Natural-Language Thesis Compiler
                   </h2>
-                  <p className="text-[11px] text-[#857A6D]">
+                  <p className="text-[11px] text-[#626A66]">
                     Separates Mandatory Criteria, Preferences, and Exploratory Hypotheses. Never auto-mutates mandates.
                   </p>
                 </div>
@@ -1646,7 +1646,7 @@ export function AscensionSourcingStudio({
                       setThesisTitle('Contradictory Stress-Test Mandate');
                       setThesisText(CONTRADICTORY_SAMPLE_THESIS);
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-[11px] text-[#D4A373]"
+                    className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-[11px] text-[#8A5A12]"
                   >
                     Load Adversarial Sample
                   </button>
@@ -1658,7 +1658,7 @@ export function AscensionSourcingStudio({
                         `${mandate.stageFocus} ${mandate.geographyFocus} (${mandate.targetCheckRange}). ${mandate.thesisStatement} B2B SaaS / Usage-Based API business model preferred. Explore contrarian pre-consensus computational bio & developer telemetry. Exclude ${mandate.antiThesisExclusions.join(', ')}.`
                       );
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-[11px] text-[#B8ADA0]"
+                    className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-[11px] text-[#3F4542]"
                   >
                     Sync Active Mandate
                   </button>
@@ -1667,18 +1667,18 @@ export function AscensionSourcingStudio({
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Thesis Title
                   </label>
                   <input
                     type="text"
                     value={thesisTitle}
                     onChange={(e) => setThesisTitle(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
                     Natural-Language Investment Thesis
                   </label>
                   <textarea
@@ -1686,7 +1686,7 @@ export function AscensionSourcingStudio({
                     value={thesisText}
                     onChange={(e) => setThesisText(e.target.value)}
                     placeholder="Describe target stage, geography, sector, business model, preferences, exploratory hypotheses, and explicit exclusions..."
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6] leading-relaxed focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A] leading-relaxed focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
               </div>
@@ -1696,7 +1696,7 @@ export function AscensionSourcingStudio({
                   type="button"
                   disabled={isCompilingThesis}
                   onClick={() => void handleCompileAndCritique(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#E07A5F]/45 text-xs font-semibold text-[#E07A5F] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#D93A0F]/45 text-xs font-semibold text-[#D93A0F] disabled:opacity-50"
                 >
                   {isCompilingThesis ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1710,7 +1710,7 @@ export function AscensionSourcingStudio({
                   type="button"
                   disabled={isSavingThesis}
                   onClick={() => void handleCompileAndCritique(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
                 >
                   {isSavingThesis ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1724,41 +1724,41 @@ export function AscensionSourcingStudio({
 
             {/* Inspectable & Editable Compiled Rules */}
             {compiledPreview && (
-              <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+              <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                  <h3 className="font-display text-sm font-bold text-[#14171A]">
                     Inspectable &amp; Editable Compiled Rules
                   </h3>
-                  <span className="font-mono text-[10px] text-[#857A6D]">
+                  <span className="font-mono text-[10px] text-[#626A66]">
                     Click × on any rule before confirming save
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {/* Mandatory Criteria */}
-                  <div className="rounded-xl bg-[#120F0D] border border-[#E07A5F]/30 p-3 space-y-2">
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#E07A5F] font-semibold">
+                  <div className="rounded-xl bg-[#F6F4EE] border border-[#D93A0F]/30 p-3 space-y-2">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F] font-semibold">
                       Mandatory Criteria ({compiledPreview.mandatoryCriteria.length})
                     </div>
                     <div className="space-y-1.5">
                       {compiledPreview.mandatoryCriteria.length === 0 ? (
-                        <div className="text-[11px] text-[#857A6D]">None extracted.</div>
+                        <div className="text-[11px] text-[#626A66]">None extracted.</div>
                       ) : (
                         compiledPreview.mandatoryCriteria.map((r) => (
                           <div
                             key={r.id}
-                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#1A1613] border border-[#2A241E] px-2 py-1.5 text-[11px]"
+                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#E3EAE6] border border-[#BECEC6] px-2 py-1.5 text-[11px]"
                           >
                             <div>
-                              <span className="font-mono text-[9px] uppercase text-[#D4A373]">
+                              <span className="font-mono text-[9px] uppercase text-[#8A5A12]">
                                 {r.operator} · {r.field}
                               </span>
-                              <div className="text-[#F5EFE6] font-medium">{r.value}</div>
+                              <div className="text-[#14171A] font-medium">{r.value}</div>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleRemoveCompiledRule('mandatoryCriteria', r.id)}
-                              className="text-[#857A6D] hover:text-[#E63946] text-xs px-1"
+                              className="text-[#626A66] hover:text-[#B3122A] text-xs px-1"
                               title="Remove rule"
                             >
                               ×
@@ -1770,29 +1770,29 @@ export function AscensionSourcingStudio({
                   </div>
 
                   {/* Preferences */}
-                  <div className="rounded-xl bg-[#120F0D] border border-[#D4A373]/30 p-3 space-y-2">
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#D4A373] font-semibold">
+                  <div className="rounded-xl bg-[#F6F4EE] border border-[#8A5A12]/30 p-3 space-y-2">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#8A5A12] font-semibold">
                       Preferences ({compiledPreview.preferences.length})
                     </div>
                     <div className="space-y-1.5">
                       {compiledPreview.preferences.length === 0 ? (
-                        <div className="text-[11px] text-[#857A6D]">None extracted.</div>
+                        <div className="text-[11px] text-[#626A66]">None extracted.</div>
                       ) : (
                         compiledPreview.preferences.map((r) => (
                           <div
                             key={r.id}
-                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#1A1613] border border-[#2A241E] px-2 py-1.5 text-[11px]"
+                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#E3EAE6] border border-[#BECEC6] px-2 py-1.5 text-[11px]"
                           >
                             <div>
-                              <span className="font-mono text-[9px] uppercase text-[#B8ADA0]">
+                              <span className="font-mono text-[9px] uppercase text-[#3F4542]">
                                 {r.field} {!r.measurable ? '· SUBJECTIVE' : ''}
                               </span>
-                              <div className="text-[#F5EFE6]">{r.value}</div>
+                              <div className="text-[#14171A]">{r.value}</div>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleRemoveCompiledRule('preferences', r.id)}
-                              className="text-[#857A6D] hover:text-[#E63946] text-xs px-1"
+                              className="text-[#626A66] hover:text-[#B3122A] text-xs px-1"
                               title="Remove rule"
                             >
                               ×
@@ -1804,31 +1804,31 @@ export function AscensionSourcingStudio({
                   </div>
 
                   {/* Exploratory Hypotheses */}
-                  <div className="rounded-xl bg-[#120F0D] border border-[#2EC4B6]/35 p-3 space-y-2">
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6] font-semibold">
+                  <div className="rounded-xl bg-[#F6F4EE] border border-[#17694A]/35 p-3 space-y-2">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#17694A] font-semibold">
                       Exploratory Hypotheses ({compiledPreview.exploratoryHypotheses.length})
                     </div>
                     <div className="space-y-1.5">
                       {compiledPreview.exploratoryHypotheses.length === 0 ? (
-                        <div className="text-[11px] text-[#857A6D]">None extracted.</div>
+                        <div className="text-[11px] text-[#626A66]">None extracted.</div>
                       ) : (
                         compiledPreview.exploratoryHypotheses.map((r) => (
                           <div
                             key={r.id}
-                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#1A1613] border border-[#2A241E] px-2 py-1.5 text-[11px]"
+                            className="flex items-start justify-between gap-1.5 rounded-lg bg-[#E3EAE6] border border-[#BECEC6] px-2 py-1.5 text-[11px]"
                           >
                             <div>
-                              <span className="font-mono text-[9px] uppercase text-[#2EC4B6]">
+                              <span className="font-mono text-[9px] uppercase text-[#17694A]">
                                 explore · {r.field}
                               </span>
-                              <div className="text-[#F5EFE6]">{r.value}</div>
+                              <div className="text-[#14171A]">{r.value}</div>
                             </div>
                             <button
                               type="button"
                               onClick={() =>
                                 handleRemoveCompiledRule('exploratoryHypotheses', r.id)
                               }
-                              className="text-[#857A6D] hover:text-[#E63946] text-xs px-1"
+                              className="text-[#626A66] hover:text-[#B3122A] text-xs px-1"
                               title="Remove rule"
                             >
                               ×
@@ -1846,28 +1846,28 @@ export function AscensionSourcingStudio({
           {/* Right: Critique Agent Report + Version History */}
           <div className="xl:col-span-5 space-y-4">
             {critiquePreview && (
-              <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+              <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                    <h3 className="font-display text-sm font-bold text-[#14171A]">
                       Thesis Critique Agent Audit
                     </h3>
-                    <p className="text-[10px] font-mono text-[#857A6D]">
+                    <p className="text-[10px] font-mono text-[#626A66]">
                       {critiquePreview.advisoryNotice}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono text-2xl font-bold tabular-nums text-[#F5EFE6]">
+                    <div className="font-mono text-2xl font-bold tabular-nums text-[#14171A]">
                       {critiquePreview.healthScore}
-                      <span className="text-xs text-[#857A6D]">/100</span>
+                      <span className="text-xs text-[#626A66]">/100</span>
                     </div>
                     <span
                       className={`inline-block rounded-full px-2 py-0.5 font-mono text-[9px] uppercase font-semibold ${
                         critiquePreview.verdict === 'institutional_ready'
-                          ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
+                          ? 'bg-[#17694A]/15 text-[#17694A]'
                           : critiquePreview.verdict === 'contradictory_mandate'
-                            ? 'bg-[#E63946]/20 text-[#E63946]'
-                            : 'bg-[#D4A373]/20 text-[#D4A373]'
+                            ? 'bg-[#B3122A]/20 text-[#B3122A]'
+                            : 'bg-[#8A5A12]/20 text-[#8A5A12]'
                       }`}
                     >
                       {critiquePreview.verdict.replace(/_/g, ' ')}
@@ -1882,44 +1882,44 @@ export function AscensionSourcingStudio({
                         key={issue.id}
                         className={`rounded-xl border p-3 text-xs space-y-1 ${
                           issue.severity === 'critical'
-                            ? 'bg-[#231214] border-[#E63946]/50'
+                            ? 'bg-[#F6E4E4] border-[#B3122A]/50'
                             : issue.severity === 'warning'
-                              ? 'bg-[#211A11] border-[#D4A373]/45'
-                              : 'bg-[#120F0D] border-[#2A241E]'
+                              ? 'bg-[#EFE6D2] border-[#8A5A12]/45'
+                              : 'bg-[#F6F4EE] border-[#BECEC6]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#F5EFE6]">{issue.title}</span>
+                          <span className="font-semibold text-[#14171A]">{issue.title}</span>
                           <span
                             className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded ${
                               issue.severity === 'critical'
-                                ? 'bg-[#E63946]/25 text-[#E63946]'
-                                : 'bg-[#D4A373]/20 text-[#D4A373]'
+                                ? 'bg-[#B3122A]/25 text-[#B3122A]'
+                                : 'bg-[#8A5A12]/20 text-[#8A5A12]'
                             }`}
                           >
                             {issue.severity}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#B8ADA0]">{issue.detail}</p>
-                        <p className="text-[11px] text-[#2EC4B6]">
+                        <p className="text-[11px] text-[#3F4542]">{issue.detail}</p>
+                        <p className="text-[11px] text-[#17694A]">
                           Suggestion: {issue.suggestion}
                         </p>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-[#121D1B] border border-[#2EC4B6]/35 p-3 text-xs text-[#2EC4B6]">
+                  <div className="rounded-xl bg-[#EAEFEC] border border-[#17694A]/35 p-3 text-xs text-[#17694A]">
                     No critical contradictions or blind spots detected.
                   </div>
                 )}
 
                 {critiquePreview.strengths.length > 0 && (
-                  <div className="space-y-1 pt-2 border-t border-[#26201B]">
-                    <div className="font-mono text-[10px] uppercase text-[#2EC4B6]">
+                  <div className="space-y-1 pt-2 border-t border-[#D7E1DC]">
+                    <div className="font-mono text-[10px] uppercase text-[#17694A]">
                       Verified Strengths
                     </div>
                     {critiquePreview.strengths.map((s, idx) => (
-                      <div key={idx} className="text-[11px] text-[#B8ADA0]">
+                      <div key={idx} className="text-[11px] text-[#3F4542]">
                         • {s}
                       </div>
                     ))}
@@ -1927,13 +1927,13 @@ export function AscensionSourcingStudio({
                 )}
 
                 {diffPreview && (
-                  <div className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3 text-[11px] space-y-1">
-                    <div className="font-mono text-[10px] uppercase text-[#D4A373]">
+                  <div className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3 text-[11px] space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
                       Version Diff Preview
                     </div>
-                    <div className="text-[#F5EFE6]">{diffPreview.summary}</div>
+                    <div className="text-[#14171A]">{diffPreview.summary}</div>
                     {uxLayer === 'advanced' && diffPreview.modifiedFields.length > 0 && (
-                      <div className="space-y-0.5 pt-1 font-mono text-[10px] text-[#857A6D]">
+                      <div className="space-y-0.5 pt-1 font-mono text-[10px] text-[#626A66]">
                         {diffPreview.modifiedFields.map((mf, i) => (
                           <div key={i}>
                             {mf.field}: [{mf.before}] → [{mf.after}]
@@ -1947,15 +1947,15 @@ export function AscensionSourcingStudio({
             )}
 
             {/* Version History */}
-            <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-3">
+            <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                <h3 className="font-display text-sm font-bold text-[#14171A]">
                   Persisted Thesis Version History ({thesisVersions.length})
                 </h3>
                 <button
                   type="button"
                   onClick={() => void loadThesisVersions()}
-                  className="p-1.5 rounded-lg bg-[#211C17] border border-[#2F2821] text-[#B8ADA0]"
+                  className="p-1.5 rounded-lg bg-[#DFE6E2] border border-[#C6D4CD] text-[#3F4542]"
                   aria-label="Refresh versions"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -1967,28 +1967,28 @@ export function AscensionSourcingStudio({
                     key={v.id}
                     className={`rounded-xl border p-3 text-xs space-y-1 ${
                       v.status === 'active'
-                        ? 'bg-[#1D1814] border-[#E07A5F]/50'
-                        : 'bg-[#120F0D] border-[#26201B]'
+                        ? 'bg-[#DFE6E2] border-[#D93A0F]/50'
+                        : 'bg-[#F6F4EE] border-[#D7E1DC]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-[#F5EFE6]">
+                      <span className="font-mono font-bold text-[#14171A]">
                         v{v.version} · {v.title}
                       </span>
                       <span
                         className={`font-mono text-[9px] uppercase px-2 py-0.5 rounded-full ${
                           v.status === 'active'
-                            ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
-                            : 'bg-[#211C17] text-[#857A6D]'
+                            ? 'bg-[#17694A]/15 text-[#17694A]'
+                            : 'bg-[#DFE6E2] text-[#626A66]'
                         }`}
                       >
                         {v.status} · {v.critique.healthScore}/100
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#B8ADA0]">
+                    <div className="text-[11px] text-[#3F4542]">
                       {v.diffFromPrevious?.summary ?? 'Baseline thesis version.'}
                     </div>
-                    <div className="font-mono text-[10px] text-[#857A6D]">
+                    <div className="font-mono text-[10px] text-[#626A66]">
                       Confirmed by {v.createdBy} · {v.createdAt.slice(0, 16).replace('T', ' ')}
                     </div>
                   </div>
@@ -2009,32 +2009,32 @@ export function AscensionSourcingStudio({
             {sourcesHealth.map((sh) => (
               <div
                 key={sh.adapter}
-                className="rounded-2xl bg-[#171411] border border-[#2A241E] p-4 space-y-2"
+                className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-4 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#F5EFE6]">{sh.label}</span>
+                  <span className="text-xs font-bold text-[#14171A]">{sh.label}</span>
                   <span
                     className={`px-2 py-0.5 rounded-full font-mono text-[9px] uppercase font-semibold ${
                       sh.status === 'healthy'
-                        ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
+                        ? 'bg-[#17694A]/15 text-[#17694A]'
                         : sh.status === 'rate_limited'
-                          ? 'bg-[#D4A373]/20 text-[#D4A373]'
+                          ? 'bg-[#8A5A12]/20 text-[#8A5A12]'
                           : sh.status === 'degraded' || sh.status === 'error'
-                            ? 'bg-[#E63946]/20 text-[#E63946]'
-                            : 'bg-[#211C17] text-[#B8ADA0]'
+                            ? 'bg-[#B3122A]/20 text-[#B3122A]'
+                            : 'bg-[#DFE6E2] text-[#3F4542]'
                     }`}
                   >
                     {sh.status}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#B8ADA0] leading-snug">{sh.message}</p>
-                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-[#857A6D] pt-1 border-t border-[#26201B]">
+                <p className="text-[11px] text-[#3F4542] leading-snug">{sh.message}</p>
+                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-[#626A66] pt-1 border-t border-[#D7E1DC]">
                   <span>Items: {sh.itemCount}</span>
                   {typeof sh.latencyMs === 'number' && <span>{sh.latencyMs}ms</span>}
                   {typeof sh.rateLimitRemaining === 'number' && (
                     <span>Quota: {sh.rateLimitRemaining}</span>
                   )}
-                  {sh.cacheHit && <span className="text-[#2EC4B6]">CACHE HIT</span>}
+                  {sh.cacheHit && <span className="text-[#17694A]">CACHE HIT</span>}
                 </div>
               </div>
             ))}
@@ -2044,26 +2044,26 @@ export function AscensionSourcingStudio({
             {/* Multi-Source Harvest Control Form */}
             <form
               onSubmit={(e) => void handleRunLiveHarvest(e)}
-              className="xl:col-span-5 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4"
+              className="xl:col-span-5 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4"
             >
               <div>
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-base font-bold text-[#14171A]">
                   1-Click Real Multi-Source Discovery
                 </h2>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Queries real permitted public APIs (GitHub Search + HN Algolia Show HN + SSRF-safe website metadata + CSV intake). Never invents revenue or stars on failure.
                 </p>
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Discovery Topic / Signal Query
                 </label>
                 <input
                   type="text"
                   value={harvestQuery}
                   onChange={(e) => setHarvestQuery(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 />
               </div>
 
@@ -2080,8 +2080,8 @@ export function AscensionSourcingStudio({
                       key={src.id}
                       className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs cursor-pointer ${
                         checked
-                          ? 'bg-[#26201A] border-[#E07A5F]/50 text-[#F5EFE6]'
-                          : 'bg-[#120F0D] border-[#2A241E] text-[#857A6D]'
+                          ? 'bg-[#D7E1DC] border-[#D93A0F]/50 text-[#14171A]'
+                          : 'bg-[#F6F4EE] border-[#BECEC6] text-[#626A66]'
                       }`}
                     >
                       <input
@@ -2102,7 +2102,7 @@ export function AscensionSourcingStudio({
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Optional Startup Website URLs (SSRF-Hardened, comma/newline separated)
                 </label>
                 <input
@@ -2110,13 +2110,13 @@ export function AscensionSourcingStudio({
                   value={websiteUrlsText}
                   onChange={(e) => setWebsiteUrlsText(e.target.value)}
                   placeholder="https://linear.app, https://vercel.com"
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 />
               </div>
 
               {uxLayer !== 'executive' && (
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                     Optional Accelerator / Inbound CSV Batch
                   </label>
                   <textarea
@@ -2124,7 +2124,7 @@ export function AscensionSourcingStudio({
                     value={structuredCsvText}
                     onChange={(e) => setStructuredCsvText(e.target.value)}
                     placeholder="companyName,websiteUrl,sector,stage,geography,pitchDescription"
-                    className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                   />
                 </div>
               )}
@@ -2133,7 +2133,7 @@ export function AscensionSourcingStudio({
                 <button
                   type="submit"
                   disabled={isHarvesting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
                 >
                   {isHarvesting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2146,7 +2146,7 @@ export function AscensionSourcingStudio({
                   <button
                     type="button"
                     onClick={handlePushHarvestedToWorkspace}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#2EC4B6]/15 hover:bg-[#2EC4B6]/25 border border-[#2EC4B6]/45 text-xs font-semibold text-[#2EC4B6]"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#17694A]/15 hover:bg-[#17694A]/25 border border-[#17694A]/45 text-xs font-semibold text-[#17694A]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Push {lastHarvestReport.canonicalEntities.length} to Radar
@@ -2156,20 +2156,20 @@ export function AscensionSourcingStudio({
             </form>
 
             {/* Startup Digital Twin Longitudinal Snapshots */}
-            <div className="xl:col-span-7 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-3">
+            <div className="xl:col-span-7 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                  <h2 className="font-display text-base font-bold text-[#14171A]">
                     Persisted Startup Digital Twins ({startupTwins.length})
                   </h2>
-                  <p className="text-[11px] text-[#857A6D]">
+                  <p className="text-[11px] text-[#626A66]">
                     Deduplicated canonical entities with longitudinal snapshot history &amp; explicit epistemic unknowns.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void loadSourceTelemetry()}
-                  className="p-1.5 rounded-lg bg-[#211C17] border border-[#2F2821] text-[#B8ADA0]"
+                  className="p-1.5 rounded-lg bg-[#DFE6E2] border border-[#C6D4CD] text-[#3F4542]"
                   aria-label="Refresh digital twins"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -2185,23 +2185,23 @@ export function AscensionSourcingStudio({
                   return (
                     <div
                       key={twin.id}
-                      className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3.5 space-y-2"
+                      className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3.5 space-y-2"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="text-xs font-bold text-[#F5EFE6]">{twin.name}</span>
-                          <span className="ml-2 font-mono text-[10px] text-[#D4A373]">
+                          <span className="text-xs font-bold text-[#14171A]">{twin.name}</span>
+                          <span className="ml-2 font-mono text-[10px] text-[#8A5A12]">
                             key:{twin.canonicalKey}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-[#2EC4B6]">
+                          <span className="font-mono text-[10px] text-[#17694A]">
                             {twin.snapshots.length} longitudinal snapshot(s)
                           </span>
                           <button
                             type="button"
                             onClick={() => openEvidenceInspector(twin.name)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#1D1814] hover:bg-[#26201A] border border-[#332B23] hover:border-[#2EC4B6]/50 font-mono text-[9.5px] text-[#D4A373] hover:text-[#2EC4B6] transition"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#DFE6E2] hover:bg-[#D7E1DC] border border-[#B3C6BC] hover:border-[#17694A]/50 font-mono text-[9.5px] text-[#8A5A12] hover:text-[#17694A] transition"
                             title={`Inspect provenance ledger for ${twin.name}`}
                           >
                             <Search className="h-2.5 w-2.5" />
@@ -2211,18 +2211,18 @@ export function AscensionSourcingStudio({
                       </div>
 
                       {twin.aliases.length > 0 && (
-                        <div className="font-mono text-[10px] text-[#857A6D]">
+                        <div className="font-mono text-[10px] text-[#626A66]">
                           Aliases: {twin.aliases.slice(0, 4).join(' · ')}
                         </div>
                       )}
 
-                      <div className="space-y-1 border-l-2 border-[#332B23] pl-2.5">
+                      <div className="space-y-1 border-l-2 border-[#B3C6BC] pl-2.5">
                         {twin.snapshots.slice(-3).map((snap, idx) => (
-                          <div key={idx} className="text-[11px] text-[#B8ADA0]">
+                          <div key={idx} className="text-[11px] text-[#3F4542]">
                             <button
                               type="button"
                               onClick={() => openEvidenceInspector(twin.name)}
-                              className="font-mono text-[9.5px] text-[#D4A373] hover:text-[#2EC4B6] hover:underline mr-1.5 transition"
+                              className="font-mono text-[9.5px] text-[#8A5A12] hover:text-[#17694A] hover:underline mr-1.5 transition"
                               title="Open Evidence Provenance Inspector"
                             >
                               {snap.timestamp.slice(0, 10)} [{snap.sourceRef}]
@@ -2237,7 +2237,7 @@ export function AscensionSourcingStudio({
                           {unknowns.slice(0, 3).map((u, idx) => (
                             <span
                               key={idx}
-                              className="px-2 py-0.5 rounded bg-[#211A11] border border-[#D4A373]/30 text-[10px] text-[#D4A373]"
+                              className="px-2 py-0.5 rounded bg-[#EFE6D2] border border-[#8A5A12]/30 text-[10px] text-[#8A5A12]"
                             >
                               Unknown: {u}
                             </span>
@@ -2268,18 +2268,18 @@ export function AscensionSourcingStudio({
           />
 
           {/* Startup Picker for 2-4 Side-by-Side Comparison */}
-          <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-4 space-y-3">
+          <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-base font-bold text-[#14171A]">
                   Side-by-Side Startup Comparison Workspace (Select 2–4 Startups)
                 </h2>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Explicitly separates Opportunity Quality from Research Confidence so stealth startups with sparse public footprints are never misclassified as low-quality.
                 </p>
               </div>
               {isAnalyzingMatrix && (
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#2EC4B6]">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#17694A]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Recalculating...
                 </span>
               )}
@@ -2295,16 +2295,16 @@ export function AscensionSourcingStudio({
                     onClick={() => toggleCompareId(ev.startupId)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs transition ${
                       selected
-                        ? 'bg-[#E07A5F] text-[#0E0C0A] border-[#E07A5F] font-semibold'
+                        ? 'bg-[#D93A0F] text-[#E4EAE7] border-[#D93A0F] font-semibold'
                         : ev.sparseDataStealthProtected
-                          ? 'bg-[#121D1B] text-[#2EC4B6] border-[#2EC4B6]/45 hover:border-[#2EC4B6]'
-                          : 'bg-[#120F0D] text-[#B8ADA0] border-[#2A241E] hover:border-[#3A3128]'
+                          ? 'bg-[#EAEFEC] text-[#17694A] border-[#17694A]/45 hover:border-[#17694A]'
+                          : 'bg-[#F6F4EE] text-[#3F4542] border-[#BECEC6] hover:border-[#A5B9AF]'
                     }`}
                   >
                     {ev.sparseDataStealthProtected && (
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          selected ? 'bg-[#0E0C0A]' : 'bg-[#2EC4B6]'
+                          selected ? 'bg-[#E4EAE7]' : 'bg-[#17694A]'
                         }`}
                       />
                     )}
@@ -2322,63 +2322,63 @@ export function AscensionSourcingStudio({
                 return (
                   <div
                     key={st.startupId}
-                    className="rounded-xl bg-[#120F0D] border border-[#2F2821] p-4 flex flex-col justify-between space-y-3"
+                    className="rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] p-4 flex flex-col justify-between space-y-3"
                   >
                     <div className="space-y-3">
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-bold text-[#F5EFE6]">{st.companyName}</h3>
+                          <h3 className="text-sm font-bold text-[#14171A]">{st.companyName}</h3>
                           <span
                             className={`px-2 py-0.5 rounded-full font-mono text-[9px] uppercase ${
                               st.lane === 'mandate_match'
-                                ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
+                                ? 'bg-[#17694A]/15 text-[#17694A]'
                                 : st.lane === 'contrarian_outlier'
-                                  ? 'bg-[#D4A373]/20 text-[#D4A373]'
-                                  : 'bg-[#E63946]/20 text-[#E63946]'
+                                  ? 'bg-[#8A5A12]/20 text-[#8A5A12]'
+                                  : 'bg-[#B3122A]/20 text-[#B3122A]'
                             }`}
                           >
                             {st.lane.replace(/_/g, ' ')}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#857A6D] mt-0.5">
+                        <div className="text-[11px] text-[#626A66] mt-0.5">
                           {st.sector} · {st.stage} · {st.geography}
                         </div>
                       </div>
 
                       {/* Quality vs Confidence Split */}
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-lg bg-[#191512] border border-[#2A241E] p-2.5">
-                          <div className="font-mono text-[9px] uppercase text-[#857A6D]">
+                        <div className="rounded-lg bg-[#EAEFEC] border border-[#BECEC6] p-2.5">
+                          <div className="font-mono text-[9px] uppercase text-[#626A66]">
                             Opportunity Quality
                           </div>
-                          <div className="text-lg font-bold tabular-nums text-[#E07A5F]">
+                          <div className="text-lg font-bold tabular-nums text-[#D93A0F]">
                             {st.opportunityQuality}
-                            <span className="text-[10px] text-[#857A6D]">/100</span>
+                            <span className="text-[10px] text-[#626A66]">/100</span>
                           </div>
                           {st.activeOverride && (
-                            <div className="font-mono text-[9px] text-[#D4A373]">
+                            <div className="font-mono text-[9px] text-[#8A5A12]">
                               Override (Model {st.modelOpportunityQuality})
                             </div>
                           )}
                         </div>
-                        <div className="rounded-lg bg-[#191512] border border-[#2A241E] p-2.5">
-                          <div className="font-mono text-[9px] uppercase text-[#857A6D]">
+                        <div className="rounded-lg bg-[#EAEFEC] border border-[#BECEC6] p-2.5">
+                          <div className="font-mono text-[9px] uppercase text-[#626A66]">
                             Research Confidence
                           </div>
-                          <div className="text-lg font-bold tabular-nums text-[#2EC4B6]">
+                          <div className="text-lg font-bold tabular-nums text-[#17694A]">
                             {st.researchConfidence}
-                            <span className="text-[10px] text-[#857A6D]">/100</span>
+                            <span className="text-[10px] text-[#626A66]">/100</span>
                           </div>
-                          <div className="font-mono text-[9px] uppercase text-[#B8ADA0]">
+                          <div className="font-mono text-[9px] uppercase text-[#3F4542]">
                             {st.evidenceSufficiency} evidence
                           </div>
                         </div>
                       </div>
 
                       {st.sparseDataStealthProtected && (
-                        <div className="rounded-lg bg-[#121D1B] border border-[#2EC4B6]/45 px-2.5 py-2 text-[10.5px] text-[#2EC4B6] space-y-0.5">
+                        <div className="rounded-lg bg-[#EAEFEC] border border-[#17694A]/45 px-2.5 py-2 text-[10.5px] text-[#17694A] space-y-0.5">
                           <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#2EC4B6] shadow-[0_0_6px_#2EC4B6]" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#17694A] shadow-[0_0_6px_#17694A]" />
                             SPARSE-DATA PROTECTED
                           </div>
                           <div className="text-[#9BE4DC]">
@@ -2388,7 +2388,7 @@ export function AscensionSourcingStudio({
                       )}
 
                       {st.staleMomentumWarning && (
-                        <div className="rounded-lg bg-[#231910] border border-[#D4A373]/45 px-2.5 py-1.5 text-[10.5px] text-[#D4A373]">
+                        <div className="rounded-lg bg-[#231910] border border-[#8A5A12]/45 px-2.5 py-1.5 text-[10.5px] text-[#8A5A12]">
                           Stale Momentum Warning ({st.signalAgeDays}d old, -{st.momentumDecayPct}% decay)
                         </div>
                       )}
@@ -2396,24 +2396,24 @@ export function AscensionSourcingStudio({
                       {/* 4 Dimensions */}
                       <div className="space-y-1 text-[11px] font-mono">
                         <div className="flex justify-between">
-                          <span className="text-[#857A6D]">Founder Strength</span>
-                          <span className="text-[#F5EFE6]">{st.dimensions.founderStrength}</span>
+                          <span className="text-[#626A66]">Founder Strength</span>
+                          <span className="text-[#14171A]">{st.dimensions.founderStrength}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-[#857A6D]">Thesis Alignment</span>
-                          <span className="text-[#F5EFE6]">{st.dimensions.thesisAlignment}</span>
+                          <span className="text-[#626A66]">Thesis Alignment</span>
+                          <span className="text-[#14171A]">{st.dimensions.thesisAlignment}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-[#857A6D]">Technical Depth</span>
-                          <span className="text-[#F5EFE6]">
+                          <span className="text-[#626A66]">Technical Depth</span>
+                          <span className="text-[#14171A]">
                             {st.dimensions.technicalDepth !== null
                               ? st.dimensions.technicalDepth
                               : 'Unobserved'}
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-[#857A6D]">Commercial Momentum</span>
-                          <span className="text-[#F5EFE6]">
+                          <span className="text-[#626A66]">Commercial Momentum</span>
+                          <span className="text-[#14171A]">
                             {st.dimensions.commercialMomentum !== null
                               ? st.dimensions.commercialMomentum
                               : 'Unobserved'}
@@ -2426,12 +2426,12 @@ export function AscensionSourcingStudio({
                         <div
                           className={`rounded-lg border px-2.5 py-2 text-[10.5px] ${
                             overlap.relation === 'direct_conflict'
-                              ? 'bg-[#231214] border-[#E63946]/50 text-[#F5EFE6]'
+                              ? 'bg-[#F6E4E4] border-[#B3122A]/50 text-[#14171A]'
                               : overlap.relation === 'complementary_synergy'
-                                ? 'bg-[#121D1B] border-[#2EC4B6]/40 text-[#2EC4B6]'
+                                ? 'bg-[#EAEFEC] border-[#17694A]/40 text-[#17694A]'
                                 : overlap.relation === 'concentration_risk'
-                                  ? 'bg-[#211A11] border-[#D4A373]/40 text-[#D4A373]'
-                                  : 'bg-[#171411] border-[#26201B] text-[#857A6D]'
+                                  ? 'bg-[#EFE6D2] border-[#8A5A12]/40 text-[#8A5A12]'
+                                  : 'bg-[#FBFAF6] border-[#D7E1DC] text-[#626A66]'
                           }`}
                         >
                           <div className="font-mono text-[9px] uppercase font-bold mb-0.5">
@@ -2443,7 +2443,7 @@ export function AscensionSourcingStudio({
 
                       {/* Contradictions */}
                       {st.contradictions.length > 0 && (
-                        <div className="rounded-lg bg-[#231214] border border-[#E63946]/45 p-2 text-[10.5px] text-[#E63946] space-y-0.5">
+                        <div className="rounded-lg bg-[#F6E4E4] border border-[#B3122A]/45 p-2 text-[10.5px] text-[#B3122A] space-y-0.5">
                           <div className="font-mono text-[9px] uppercase font-bold flex items-center gap-1">
                             <FileWarning className="h-3 w-3" /> Contradiction Detected
                           </div>
@@ -2454,15 +2454,15 @@ export function AscensionSourcingStudio({
                       )}
 
                       {/* Clickable Evidence Provenance */}
-                      <div className="space-y-1.5 pt-2 border-t border-[#26201B]">
+                      <div className="space-y-1.5 pt-2 border-t border-[#D7E1DC]">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="font-mono text-[9.5px] uppercase text-[#857A6D]">
+                          <div className="font-mono text-[9.5px] uppercase text-[#626A66]">
                             Evidence Provenance ({st.evidenceLinks.length})
                           </div>
                           <button
                             type="button"
                             onClick={() => openEvidenceInspector(st.companyName)}
-                            className="inline-flex items-center gap-1 font-mono text-[9px] text-[#2EC4B6] hover:underline"
+                            className="inline-flex items-center gap-1 font-mono text-[9px] text-[#17694A] hover:underline"
                           >
                             <Search className="h-2.5 w-2.5" />
                             Inspect All
@@ -2481,7 +2481,7 @@ export function AscensionSourcingStudio({
                               }
                             }}
                             title={`Inspect provenance for ${ev.id || st.companyName}`}
-                            className="group rounded-lg bg-[#171411] hover:bg-[#1E1A16] border border-[#26201B] hover:border-[#2EC4B6]/55 p-2 text-[10.5px] cursor-pointer transition"
+                            className="group rounded-lg bg-[#FBFAF6] hover:bg-[#DFE6E2] border border-[#D7E1DC] hover:border-[#17694A]/55 p-2 text-[10.5px] cursor-pointer transition"
                           >
                             <div className="flex items-center justify-between gap-1 font-mono text-[9px]">
                               <button
@@ -2490,7 +2490,7 @@ export function AscensionSourcingStudio({
                                   e.stopPropagation();
                                   openEvidenceInspector(ev.id || st.companyName);
                                 }}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#211C17] group-hover:bg-[#121D1B] border border-[#332B23] group-hover:border-[#2EC4B6]/50 text-[#D4A373] group-hover:text-[#2EC4B6] font-semibold transition"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#DFE6E2] group-hover:bg-[#EAEFEC] border border-[#B3C6BC] group-hover:border-[#17694A]/50 text-[#8A5A12] group-hover:text-[#17694A] font-semibold transition"
                               >
                                 <FileCheck2 className="h-2.5 w-2.5 shrink-0" />
                                 {ev.id}
@@ -2502,21 +2502,21 @@ export function AscensionSourcingStudio({
                                     target="_blank"
                                     rel="noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center gap-0.5 text-[#2EC4B6] hover:underline"
+                                    className="inline-flex items-center gap-0.5 text-[#17694A] hover:underline"
                                   >
                                     Source <ExternalLink className="h-2.5 w-2.5" />
                                   </a>
                                 ) : (
-                                  <span className="text-[#857A6D] group-hover:text-[#B8ADA0]">
+                                  <span className="text-[#626A66] group-hover:text-[#3F4542]">
                                     {ev.classification}
                                   </span>
                                 )}
-                                <span className="text-[#2EC4B6] opacity-0 group-hover:opacity-100 transition">
+                                <span className="text-[#17694A] opacity-0 group-hover:opacity-100 transition">
                                   Inspect →
                                 </span>
                               </div>
                             </div>
-                            <div className="text-[#B8ADA0] group-hover:text-[#F5EFE6] mt-1 line-clamp-2 transition">
+                            <div className="text-[#3F4542] group-hover:text-[#14171A] mt-1 line-clamp-2 transition">
                               {ev.excerpt}
                             </div>
                           </div>
@@ -2528,7 +2528,7 @@ export function AscensionSourcingStudio({
                       <button
                         type="button"
                         onClick={() => onSelectDossier(matchedDossier)}
-                        className="w-full py-1.5 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[11px] font-medium text-[#F5EFE6]"
+                        className="w-full py-1.5 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-[11px] font-medium text-[#14171A]"
                       >
                         Open Full Dossier Drawer
                       </button>
@@ -2542,14 +2542,14 @@ export function AscensionSourcingStudio({
           {/* Interactive Weight Sensitivity & Manual Override */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             {/* Weight Sliders + Live Sensitivity Table */}
-            <div className="xl:col-span-7 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+            <div className="xl:col-span-7 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-[#F5EFE6] flex items-center gap-1.5">
-                    <Sliders className="h-4 w-4 text-[#E07A5F]" />
+                  <h3 className="font-display text-sm font-bold text-[#14171A] flex items-center gap-1.5">
+                    <Sliders className="h-4 w-4 text-[#D93A0F]" />
                     Configurable Fund Weights &amp; Live Sensitivity Analysis
                   </h3>
-                  <p className="text-[11px] text-[#857A6D]">
+                  <p className="text-[11px] text-[#626A66]">
                     Inspect exact rank deltas across alternative institutional weighting profiles.
                   </p>
                 </div>
@@ -2562,7 +2562,7 @@ export function AscensionSourcingStudio({
                         setWeights({ ...prof.weights });
                         void runOpportunityAnalysis(prof.weights);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-[10.5px] text-[#D4A373]"
+                      className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-[10.5px] text-[#8A5A12]"
                     >
                       {prof.label}
                     </button>
@@ -2581,11 +2581,11 @@ export function AscensionSourcingStudio({
                 ).map((item) => (
                   <div
                     key={item.key}
-                    className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3 space-y-1.5"
+                    className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3 space-y-1.5"
                   >
                     <div className="flex justify-between font-mono text-[10px]">
-                      <span className="text-[#B8ADA0]">{item.label}</span>
-                      <span className="text-[#E07A5F] font-bold">{item.pct}%</span>
+                      <span className="text-[#3F4542]">{item.label}</span>
+                      <span className="text-[#D93A0F] font-bold">{item.pct}%</span>
                     </div>
                     <input
                       type="range"
@@ -2595,7 +2595,7 @@ export function AscensionSourcingStudio({
                       onChange={(e) => handleApplyWeightSlider(item.key, Number(e.target.value))}
                       onMouseUp={() => void runOpportunityAnalysis()}
                       onTouchEnd={() => void runOpportunityAnalysis()}
-                      className="w-full accent-[#E07A5F]"
+                      className="w-full accent-[#D93A0F]"
                     />
                   </div>
                 ))}
@@ -2604,7 +2604,7 @@ export function AscensionSourcingStudio({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-[#26201B] font-mono text-[10px] uppercase text-[#857A6D]">
+                    <tr className="border-b border-[#D7E1DC] font-mono text-[10px] uppercase text-[#626A66]">
                       <th className="py-2 pr-3">Startup</th>
                       <th className="py-2 px-2">Base Rank</th>
                       <th className="py-2 px-2">Founder-1st Δ</th>
@@ -2613,7 +2613,7 @@ export function AscensionSourcingStudio({
                       <th className="py-2 pl-2 text-right">Stability</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#221D18]">
+                  <tbody className="divide-y divide-[#DFE6E2]">
                     {sensitivityRows.map((row) => {
                       const fDelta =
                         row.profileResults.find((p) => p.profileId === 'founder_first')
@@ -2628,16 +2628,16 @@ export function AscensionSourcingStudio({
                         d > 0 ? `+${d}` : d < 0 ? `${d}` : '0';
                       const deltaCls = (d: number) =>
                         d > 0
-                          ? 'text-[#2EC4B6]'
+                          ? 'text-[#17694A]'
                           : d < 0
-                            ? 'text-[#E63946]'
-                            : 'text-[#857A6D]';
+                            ? 'text-[#B3122A]'
+                            : 'text-[#626A66]';
                       return (
-                        <tr key={row.startupId} className="hover:bg-[#1C1814]">
-                          <td className="py-2 pr-3 font-medium text-[#F5EFE6]">
+                        <tr key={row.startupId} className="hover:bg-[#E1E8E4]">
+                          <td className="py-2 pr-3 font-medium text-[#14171A]">
                             {row.companyName}
                           </td>
-                          <td className="py-2 px-2 font-mono text-[#D4A373]">
+                          <td className="py-2 px-2 font-mono text-[#8A5A12]">
                             #{row.baseRank} ({row.baseQuality})
                           </td>
                           <td className={`py-2 px-2 font-mono ${deltaCls(fDelta)}`}>
@@ -2649,7 +2649,7 @@ export function AscensionSourcingStudio({
                           <td className={`py-2 px-2 font-mono ${deltaCls(sDelta)}`}>
                             {fmtDelta(sDelta)}
                           </td>
-                          <td className="py-2 pl-2 text-right font-mono text-[#F5EFE6]">
+                          <td className="py-2 pl-2 text-right font-mono text-[#14171A]">
                             {row.rankStabilityScore}%
                           </td>
                         </tr>
@@ -2661,12 +2661,12 @@ export function AscensionSourcingStudio({
             </div>
 
             {/* Audited Manual Score Override Ledger */}
-            <div className="xl:col-span-5 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+            <div className="xl:col-span-5 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
               <div>
-                <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                <h3 className="font-display text-sm font-bold text-[#14171A]">
                   Audited Partner Score Override Ledger
                 </h3>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Partner/Admin only. Requires documented investment reasoning (&ge;12 chars) and preserves original model score.
                 </p>
               </div>
@@ -2676,7 +2676,7 @@ export function AscensionSourcingStudio({
                   <select
                     value={overrideTargetId}
                     onChange={(e) => setOverrideTargetId(e.target.value)}
-                    className="col-span-2 px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                    className="col-span-2 px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                   >
                     {evaluatedList.map((e) => (
                       <option key={e.startupId} value={e.startupId}>
@@ -2691,7 +2691,7 @@ export function AscensionSourcingStudio({
                     value={overrideScore}
                     onChange={(e) => setOverrideScore(e.target.value)}
                     placeholder="Score"
-                    className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
+                    className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
                   />
                 </div>
                 <textarea
@@ -2699,12 +2699,12 @@ export function AscensionSourcingStudio({
                   value={overrideReason}
                   onChange={(e) => setOverrideReason(e.target.value)}
                   placeholder="Documented partner reasoning (e.g. Backchannel confirmed 3 Fortune-500 LOIs not yet public)..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 />
                 <button
                   type="submit"
                   disabled={isSubmittingOverride}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
                 >
                   {isSubmittingOverride ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2715,23 +2715,23 @@ export function AscensionSourcingStudio({
                 </button>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-[#26201B] max-h-48 overflow-y-auto">
+              <div className="space-y-2 pt-2 border-t border-[#D7E1DC] max-h-48 overflow-y-auto">
                 {scoreOverrides.length === 0 ? (
-                  <div className="text-[11px] text-[#857A6D]">No manual overrides recorded yet.</div>
+                  <div className="text-[11px] text-[#626A66]">No manual overrides recorded yet.</div>
                 ) : (
                   scoreOverrides.map((o) => (
                     <div
                       key={o.id}
-                      className="rounded-xl bg-[#120F0D] border border-[#26201B] p-2.5 text-[11px] space-y-1"
+                      className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-2.5 text-[11px] space-y-1"
                     >
                       <div className="flex items-center justify-between font-mono text-[10px]">
-                        <span className="font-bold text-[#F5EFE6]">{o.companyName}</span>
-                        <span className="text-[#D4A373]">
+                        <span className="font-bold text-[#14171A]">{o.companyName}</span>
+                        <span className="text-[#8A5A12]">
                           {o.previousQualityScore} → {o.overriddenQualityScore}
                         </span>
                       </div>
-                      <div className="text-[#B8ADA0]">{o.reason}</div>
-                      <div className="font-mono text-[9.5px] text-[#857A6D]">
+                      <div className="text-[#3F4542]">{o.reason}</div>
+                      <div className="font-mono text-[9.5px] text-[#626A66]">
                         {o.actorEmail} ({o.actorRole}) · {o.active ? 'ACTIVE' : 'SUPERSEDED'}
                       </div>
                     </div>
@@ -2751,12 +2751,12 @@ export function AscensionSourcingStudio({
           {/* Emerging Category Market Map */}
           {marketMap && (
             <>
-              <div className="rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-3">
+              <div className="rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-3">
                 <div>
-                  <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                  <h2 className="font-display text-base font-bold text-[#14171A]">
                     Pre-Consensus Emerging Category Market Map
                   </h2>
-                  <p className="text-[11px] text-[#857A6D]">
+                  <p className="text-[11px] text-[#626A66]">
                     Clusters discovered opportunities by technical/market architecture and distinguishes pre-consensus waves from crowded consensus.
                   </p>
                 </div>
@@ -2764,35 +2764,35 @@ export function AscensionSourcingStudio({
                   {marketMap.clusters.map((cl) => (
                     <div
                       key={cl.clusterId}
-                      className="rounded-xl bg-[#120F0D] border border-[#2A241E] p-3.5 space-y-2"
+                      className="rounded-xl bg-[#F6F4EE] border border-[#BECEC6] p-3.5 space-y-2"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-bold text-[#F5EFE6]">{cl.clusterName}</span>
+                        <span className="text-xs font-bold text-[#14171A]">{cl.clusterName}</span>
                         <span
                           className={`px-2 py-0.5 rounded-full font-mono text-[9px] uppercase shrink-0 ${
                             cl.maturity === 'pre_consensus'
-                              ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
+                              ? 'bg-[#17694A]/15 text-[#17694A]'
                               : cl.maturity === 'crowded'
-                                ? 'bg-[#E63946]/20 text-[#E63946]'
-                                : 'bg-[#D4A373]/20 text-[#D4A373]'
+                                ? 'bg-[#B3122A]/20 text-[#B3122A]'
+                                : 'bg-[#8A5A12]/20 text-[#8A5A12]'
                           }`}
                         >
                           {cl.maturity.replace(/_/g, ' ')}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 font-mono text-[10px] text-[#857A6D]">
+                      <div className="flex items-center gap-3 font-mono text-[10px] text-[#626A66]">
                         <span>Avg Q: {cl.avgQuality}</span>
                         <span>Avg C: {cl.avgConfidence}</span>
                         <span>Pre-Consensus: {cl.preConsensusRatioPct}%</span>
                       </div>
-                      <div className="space-y-1 pt-1 border-t border-[#221D18]">
+                      <div className="space-y-1 pt-1 border-t border-[#DFE6E2]">
                         {cl.startups.map((st) => (
                           <div
                             key={st.startupId}
                             className="flex items-center justify-between text-[11px]"
                           >
-                            <span className="text-[#F5EFE6] truncate pr-2">{st.companyName}</span>
-                            <span className="font-mono text-[10px] text-[#D4A373] shrink-0">
+                            <span className="text-[#14171A] truncate pr-2">{st.companyName}</span>
+                            <span className="font-mono text-[10px] text-[#8A5A12] shrink-0">
                               Q:{st.opportunityQuality} · C:{st.researchConfidence}
                             </span>
                           </div>
@@ -2805,29 +2805,29 @@ export function AscensionSourcingStudio({
 
               {/* Mandate Match Lane vs Contrarian Outlier Lane */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-[#171411] border border-[#2EC4B6]/35 p-5 space-y-3">
+                <div className="rounded-2xl bg-[#FBFAF6] border border-[#17694A]/35 p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display text-sm font-bold text-[#2EC4B6]">
+                    <h3 className="font-display text-sm font-bold text-[#17694A]">
                       Mandate Match Lane ({marketMap.mandateMatchLane.length})
                     </h3>
-                    <span className="font-mono text-[10px] text-[#857A6D]">CORE MANDATE FIT</span>
+                    <span className="font-mono text-[10px] text-[#626A66]">CORE MANDATE FIT</span>
                   </div>
                   <div className="space-y-2">
                     {marketMap.mandateMatchLane.map((item) => (
                       <div
                         key={item.startupId}
-                        className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3 text-xs flex items-center justify-between gap-2"
+                        className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3 text-xs flex items-center justify-between gap-2"
                       >
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-[#F5EFE6]">{item.companyName}</span>
+                            <span className="font-semibold text-[#14171A]">{item.companyName}</span>
                             {item.sparseDataStealthProtected && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#2EC4B6]/15 border border-[#2EC4B6]/40 font-mono text-[9px] text-[#2EC4B6]">
+                              <span className="px-1.5 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/40 font-mono text-[9px] text-[#17694A]">
                                 SPARSE-DATA PROTECTED
                               </span>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#857A6D]">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#626A66]">
                             <span>
                               {item.sector} · {item.stage} · {item.evidenceSufficiency} evidence
                             </span>
@@ -2839,7 +2839,7 @@ export function AscensionSourcingStudio({
                                     item.evidenceLinks[0]?.id || item.companyName
                                   )
                                 }
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A1613] hover:bg-[#121D1B] border border-[#332B23] hover:border-[#2EC4B6]/50 font-mono text-[9px] text-[#D4A373] hover:text-[#2EC4B6] transition"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E3EAE6] hover:bg-[#EAEFEC] border border-[#B3C6BC] hover:border-[#17694A]/50 font-mono text-[9px] text-[#8A5A12] hover:text-[#17694A] transition"
                                 title={`Inspect provenance ${item.evidenceLinks[0].id}`}
                               >
                                 <FileCheck2 className="h-2.5 w-2.5" />
@@ -2849,25 +2849,25 @@ export function AscensionSourcingStudio({
                           </div>
                         </div>
                         <div className="text-right font-mono text-[11px] shrink-0">
-                          <div className="text-[#E07A5F] font-bold">Q {item.opportunityQuality}</div>
-                          <div className="text-[#2EC4B6]">C {item.researchConfidence}</div>
+                          <div className="text-[#D93A0F] font-bold">Q {item.opportunityQuality}</div>
+                          <div className="text-[#17694A]">C {item.researchConfidence}</div>
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#171411] border border-[#D4A373]/40 p-5 space-y-3">
+                <div className="rounded-2xl bg-[#FBFAF6] border border-[#8A5A12]/40 p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display text-sm font-bold text-[#D4A373]">
+                    <h3 className="font-display text-sm font-bold text-[#8A5A12]">
                       Contrarian Outlier Lane ({marketMap.contrarianOutlierLane.length})
                     </h3>
-                    <span className="font-mono text-[10px] text-[#857A6D]">
+                    <span className="font-mono text-[10px] text-[#626A66]">
                       DISTINCT FROM MANDATE MATCH
                     </span>
                   </div>
                   {marketMap.contrarianOutlierLane.length === 0 ? (
-                    <div className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3 text-xs text-[#857A6D]">
+                    <div className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3 text-xs text-[#626A66]">
                       No contrarian outliers outside core keywords in this batch. Harvest adjacent sectors or add stealth founders to populate exploratory outliers.
                     </div>
                   ) : (
@@ -2875,10 +2875,10 @@ export function AscensionSourcingStudio({
                       {marketMap.contrarianOutlierLane.map((item) => (
                         <div
                           key={item.startupId}
-                          className="rounded-xl bg-[#120F0D] border border-[#D4A373]/30 p-3 text-xs space-y-1.5"
+                          className="rounded-xl bg-[#F6F4EE] border border-[#8A5A12]/30 p-3 text-xs space-y-1.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-[#F5EFE6]">{item.companyName}</span>
+                            <span className="font-semibold text-[#14171A]">{item.companyName}</span>
                             <div className="flex items-center gap-2">
                               {item.evidenceLinks[0] && (
                                 <button
@@ -2888,19 +2888,19 @@ export function AscensionSourcingStudio({
                                       item.evidenceLinks[0]?.id || item.companyName
                                     )
                                   }
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A1613] hover:bg-[#121D1B] border border-[#332B23] hover:border-[#2EC4B6]/50 font-mono text-[9px] text-[#D4A373] hover:text-[#2EC4B6] transition"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E3EAE6] hover:bg-[#EAEFEC] border border-[#B3C6BC] hover:border-[#17694A]/50 font-mono text-[9px] text-[#8A5A12] hover:text-[#17694A] transition"
                                   title={`Inspect provenance ${item.evidenceLinks[0].id}`}
                                 >
                                   <FileCheck2 className="h-2.5 w-2.5" />
                                   {item.evidenceLinks[0].id}
                                 </button>
                               )}
-                              <span className="font-mono text-[10px] text-[#D4A373]">
+                              <span className="font-mono text-[10px] text-[#8A5A12]">
                                 Q {item.opportunityQuality} · Thesis {item.dimensions.thesisAlignment}
                               </span>
                             </div>
                           </div>
-                          <p className="text-[11px] text-[#B8ADA0]">{item.contrarianRationale}</p>
+                          <p className="text-[11px] text-[#3F4542]">{item.contrarianRationale}</p>
                         </div>
                       ))}
                     </div>
@@ -2914,14 +2914,14 @@ export function AscensionSourcingStudio({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <form
               onSubmit={(e) => void handleImportPortfolio(e)}
-              className="xl:col-span-5 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-3"
+              className="xl:col-span-5 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-3"
             >
               <div>
-                <h3 className="font-display text-sm font-bold text-[#F5EFE6] flex items-center gap-1.5">
-                  <Upload className="h-4 w-4 text-[#E07A5F]" />
+                <h3 className="font-display text-sm font-bold text-[#14171A] flex items-center gap-1.5">
+                  <Upload className="h-4 w-4 text-[#D93A0F]" />
                   Import Fund Portfolio Companies (CSV)
                 </h3>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Compares every discovered startup for Direct Conflict, Concentration Risk, or Complementary Synergy while enforcing restricted-room ACLs.
                 </p>
               </div>
@@ -2929,12 +2929,12 @@ export function AscensionSourcingStudio({
                 rows={5}
                 value={portfolioCsvInput}
                 onChange={(e) => setPortfolioCsvInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-[11px] font-mono text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[11px] font-mono text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
               />
               <button
                 type="submit"
                 disabled={isImportingPortfolio}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
               >
                 {isImportingPortfolio ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2945,13 +2945,13 @@ export function AscensionSourcingStudio({
               </button>
             </form>
 
-            <div className="xl:col-span-7 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-3">
+            <div className="xl:col-span-7 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-[#F5EFE6]">
+                <h3 className="font-display text-sm font-bold text-[#14171A]">
                   Active Portfolio Holdings ({portfolioCompanies.length} Permitted)
                 </h3>
                 {restrictedPortfolioHidden > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#211A11] border border-[#D4A373]/40 font-mono text-[10px] text-[#D4A373]">
+                  <span className="px-2 py-0.5 rounded-full bg-[#EFE6D2] border border-[#8A5A12]/40 font-mono text-[10px] text-[#8A5A12]">
                     {restrictedPortfolioHidden} restricted holding(s) protected by ACL
                   </span>
                 )}
@@ -2961,20 +2961,20 @@ export function AscensionSourcingStudio({
                 {portfolioCompanies.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-xl bg-[#120F0D] border border-[#26201B] p-3 text-xs space-y-1"
+                    className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-3 text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-semibold text-[#F5EFE6]">{p.companyName}</span>
+                      <span className="font-semibold text-[#14171A]">{p.companyName}</span>
                       {p.restrictedRoomId && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#E63946]/15 font-mono text-[9px] text-[#E63946]">
+                        <span className="px-1.5 py-0.5 rounded bg-[#B3122A]/15 font-mono text-[9px] text-[#B3122A]">
                           {p.restrictedRoomId}
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#D4A373]">
+                    <div className="text-[11px] text-[#8A5A12]">
                       {p.sector} · {p.stage} · {p.geography}
                     </div>
-                    <div className="text-[10.5px] text-[#857A6D] line-clamp-2">{p.description}</div>
+                    <div className="text-[10.5px] text-[#626A66] line-clamp-2">{p.description}</div>
                   </div>
                 ))}
               </div>
@@ -2991,47 +2991,47 @@ export function AscensionSourcingStudio({
           {/* Discovery Precision Telemetry Strip */}
           {precisionMetrics && (
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <div className="rounded-xl bg-[#171411] border border-[#2A241E] p-3.5">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="rounded-xl bg-[#FBFAF6] border border-[#BECEC6] p-3.5">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   Promoted Packets
                 </div>
-                <div className="text-xl font-bold tabular-nums text-[#F5EFE6]">
+                <div className="text-xl font-bold tabular-nums text-[#14171A]">
                   {precisionMetrics.totalPromoted}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#171411] border border-[#2A241E] p-3.5">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="rounded-xl bg-[#FBFAF6] border border-[#BECEC6] p-3.5">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   IC Progression Rate
                 </div>
-                <div className="text-xl font-bold tabular-nums text-[#2EC4B6]">
+                <div className="text-xl font-bold tabular-nums text-[#17694A]">
                   {precisionMetrics.icProgressionRatePct !== null
                     ? `${precisionMetrics.icProgressionRatePct}%`
                     : '—'}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#171411] border border-[#2A241E] p-3.5">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="rounded-xl bg-[#FBFAF6] border border-[#BECEC6] p-3.5">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   Thesis Precision
                 </div>
-                <div className="text-xl font-bold tabular-nums text-[#E07A5F]">
+                <div className="text-xl font-bold tabular-nums text-[#D93A0F]">
                   {precisionMetrics.thesisPrecisionPct !== null
                     ? `${precisionMetrics.thesisPrecisionPct}%`
                     : '—'}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#171411] border border-[#2A241E] p-3.5">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="rounded-xl bg-[#FBFAF6] border border-[#BECEC6] p-3.5">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   Missing Evidence Flags
                 </div>
-                <div className="text-xl font-bold tabular-nums text-[#D4A373]">
+                <div className="text-xl font-bold tabular-nums text-[#8A5A12]">
                   {precisionMetrics.missingEvidenceCount}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#171411] border border-[#2A241E] p-3.5">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="rounded-xl bg-[#FBFAF6] border border-[#BECEC6] p-3.5">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   Feedback Synced
                 </div>
-                <div className="text-xl font-bold tabular-nums text-[#F5EFE6]">
+                <div className="text-xl font-bold tabular-nums text-[#14171A]">
                   {precisionMetrics.totalFeedbackReceived}
                 </div>
               </div>
@@ -3042,26 +3042,26 @@ export function AscensionSourcingStudio({
             {/* Promote to MeridianVC */}
             <form
               onSubmit={(e) => void handlePromoteToMeridian(e)}
-              className="xl:col-span-6 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4"
+              className="xl:col-span-6 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4"
             >
               <div>
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-base font-bold text-[#14171A]">
                   Promote Qualified Startup → MeridianVC
                 </h2>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Serializes &amp; persists an <code>ascension-handoff-1.0</code> packet with verified signals, knownUnknowns, and researchPriorities.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                     Startup to Promote
                   </label>
                   <select
                     value={promoteStartupId}
                     onChange={(e) => setPromoteStartupId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                   >
                     {evaluatedList.map((e) => (
                       <option key={e.startupId} value={e.startupId}>
@@ -3071,7 +3071,7 @@ export function AscensionSourcingStudio({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                  <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                     Check ($M)
                   </label>
                   <input
@@ -3079,13 +3079,13 @@ export function AscensionSourcingStudio({
                     step="0.25"
                     value={promoteCheckM}
                     onChange={(e) => setPromoteCheckM(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
                   Optional MeridianVC Live Endpoint URL (SSRF-Protected)
                 </label>
                 <input
@@ -3093,14 +3093,14 @@ export function AscensionSourcingStudio({
                   value={promoteEndpointUrl}
                   onChange={(e) => setPromoteEndpointUrl(e.target.value)}
                   placeholder="Leave blank for persistent transferable JSON packet"
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isPromoting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
               >
                 {isPromoting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3111,16 +3111,16 @@ export function AscensionSourcingStudio({
               </button>
 
               {latestPromotedPacket && (
-                <div className="rounded-xl bg-[#120F0D] border border-[#2EC4B6]/40 p-3.5 space-y-2">
+                <div className="rounded-xl bg-[#F6F4EE] border border-[#17694A]/40 p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-bold text-[#2EC4B6]">
+                    <span className="font-mono text-[11px] font-bold text-[#17694A]">
                       {latestPromotedPacket.packetId} · {latestPromotedPacket.schemaVersion}
                     </span>
                     <div className="flex gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEvidenceInspector(latestPromotedPacket.companyName)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#121D1B] border border-[#2EC4B6]/45 text-[10px] text-[#2EC4B6] hover:bg-[#2EC4B6]/20 transition"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#EAEFEC] border border-[#17694A]/45 text-[10px] text-[#17694A] hover:bg-[#17694A]/20 transition"
                       >
                         <FileCheck2 className="h-3 w-3" /> Evidence
                       </button>
@@ -3132,7 +3132,7 @@ export function AscensionSourcingStudio({
                           );
                           onShowToast('Copied ascension-handoff-1.0 packet JSON.');
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#211C17] text-[10px] text-[#F5EFE6]"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#DFE6E2] text-[10px] text-[#14171A]"
                       >
                         <Copy className="h-3 w-3" /> Copy
                       </button>
@@ -3144,17 +3144,17 @@ export function AscensionSourcingStudio({
                             latestPromotedPacket
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#211C17] text-[10px] text-[#F5EFE6]"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#DFE6E2] text-[10px] text-[#14171A]"
                       >
                         <Download className="h-3 w-3" /> JSON
                       </button>
                     </div>
                   </div>
-                  <div className="text-[11px] text-[#B8ADA0]">
+                  <div className="text-[11px] text-[#3F4542]">
                     {latestPromotedPacket.companyName} · Match {latestPromotedPacket.thesisMatchScore}/100 · Confidence {latestPromotedPacket.researchConfidence}/100 · {latestPromotedPacket.signals.length} signal(s) · {latestPromotedPacket.knownUnknowns.length} unknown(s)
                   </div>
                   {uxLayer === 'advanced' && (
-                    <pre className="max-h-40 overflow-auto rounded bg-black/40 p-2 font-mono text-[10px] text-[#B8ADA0]">
+                    <pre className="max-h-40 overflow-auto rounded bg-black/40 p-2 font-mono text-[10px] text-[#3F4542]">
                       {JSON.stringify(latestPromotedPacket, null, 2)}
                     </pre>
                   )}
@@ -3163,12 +3163,12 @@ export function AscensionSourcingStudio({
             </form>
 
             {/* MeridianVC Feedback Ingestion */}
-            <div className="xl:col-span-6 rounded-2xl bg-[#171411] border border-[#2A241E] p-5 space-y-4">
+            <div className="xl:col-span-6 rounded-2xl bg-[#FBFAF6] border border-[#BECEC6] p-5 space-y-4">
               <div>
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+                <h2 className="font-display text-base font-bold text-[#14171A]">
                   MeridianVC IC Feedback Loop Ingestion
                 </h2>
-                <p className="text-[11px] text-[#857A6D]">
+                <p className="text-[11px] text-[#626A66]">
                   Ingests <code>MeridianFeedbackToRadar</code> outcomes into org sourcing memory &amp; Loop E precision tracking.
                 </p>
               </div>
@@ -3180,19 +3180,19 @@ export function AscensionSourcingStudio({
                     value={fbPacketId}
                     onChange={(e) => setFbPacketId(e.target.value)}
                     placeholder="Packet ID (pkt_...)"
-                    className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
+                    className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
                   />
                   <input
                     type="text"
                     value={fbCompanyName}
                     onChange={(e) => setFbCompanyName(e.target.value)}
                     placeholder="Company name"
-                    className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                    className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                   />
                   <select
                     value={fbStatus}
                     onChange={(e) => setFbStatus(e.target.value as MeridianFeedbackStatus)}
-                    className="px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                    className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                   >
                     <option value="progressed">progressed</option>
                     <option value="rejected">rejected</option>
@@ -3206,19 +3206,19 @@ export function AscensionSourcingStudio({
                   value={fbReason}
                   onChange={(e) => setFbReason(e.target.value)}
                   placeholder="IC decision rationale (e.g. Progressed to deep diligence after verifying 138% NRR)"
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                 />
                 <input
                   type="text"
                   value={fbMissingEvidence}
                   onChange={(e) => setFbMissingEvidence(e.target.value)}
                   placeholder="Optional missing evidence items (comma-separated)"
-                  className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
                 />
                 <button
                   type="submit"
                   disabled={isSubmittingFeedback}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2EC4B6] hover:bg-[#3AD5C7] text-xs font-semibold text-[#0E0C0A] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] hover:bg-[#3AD5C7] text-xs font-semibold text-[#E4EAE7] disabled:opacity-50"
                 >
                   {isSubmittingFeedback ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3229,39 +3229,39 @@ export function AscensionSourcingStudio({
                 </button>
               </form>
 
-              <div className="space-y-2 pt-2 border-t border-[#26201B] max-h-56 overflow-y-auto">
-                <div className="font-mono text-[10px] uppercase text-[#857A6D]">
+              <div className="space-y-2 pt-2 border-t border-[#D7E1DC] max-h-56 overflow-y-auto">
+                <div className="font-mono text-[10px] uppercase text-[#626A66]">
                   Recent Synced Feedback ({feedbackLog.length}) · Stored Packets ({handoffPackets.length})
                 </div>
                 {feedbackLog.length === 0 ? (
-                  <div className="text-[11px] text-[#857A6D]">
+                  <div className="text-[11px] text-[#626A66]">
                     No MeridianVC feedback synced yet. Promote a startup and log an IC outcome above.
                   </div>
                 ) : (
                   feedbackLog.map((fb, idx) => (
                     <div
                       key={`${fb.packetId}-${idx}`}
-                      className="rounded-xl bg-[#120F0D] border border-[#26201B] p-2.5 text-[11px] space-y-1"
+                      className="rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] p-2.5 text-[11px] space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
-                        <span className="font-bold text-[#F5EFE6]">
+                        <span className="font-bold text-[#14171A]">
                           {fb.companyName} ({fb.packetId})
                         </span>
                         <span
                           className={`uppercase px-1.5 py-0.5 rounded ${
                             fb.status === 'progressed'
-                              ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
+                              ? 'bg-[#17694A]/15 text-[#17694A]'
                               : fb.status === 'missing_evidence' || fb.status === 'mandate_update'
-                                ? 'bg-[#D4A373]/20 text-[#D4A373]'
-                                : 'bg-[#E63946]/20 text-[#E63946]'
+                                ? 'bg-[#8A5A12]/20 text-[#8A5A12]'
+                                : 'bg-[#B3122A]/20 text-[#B3122A]'
                           }`}
                         >
                           {fb.status}
                         </span>
                       </div>
-                      <div className="text-[#B8ADA0]">{fb.reason}</div>
+                      <div className="text-[#3F4542]">{fb.reason}</div>
                       {fb.missingEvidence && fb.missingEvidence.length > 0 && (
-                        <div className="text-[10px] text-[#D4A373] flex items-center gap-1">
+                        <div className="text-[10px] text-[#8A5A12] flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
                           Missing: {fb.missingEvidence.join(', ')}
                         </div>
@@ -3276,9 +3276,9 @@ export function AscensionSourcingStudio({
       )}
 
       {/* Subtle safeguard notice */}
-      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#857A6D] px-1">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#626A66] px-1">
         <span className="inline-flex items-center gap-1.5">
-          <ShieldAlert className="h-3.5 w-3.5 text-[#E07A5F]" />
+          <ShieldAlert className="h-3.5 w-3.5 text-[#D93A0F]" />
           Ascension Epistemic Guard: Quality and Research Confidence are tracked independently; mandates never auto-mutate.
         </span>
       </div>

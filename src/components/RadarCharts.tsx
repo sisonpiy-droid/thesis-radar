@@ -14,17 +14,17 @@ import type {
 /* -------------------------------------------------------------------------- */
 
 const CHANNEL_META: Record<string, { label: string; color: string }> = {
-  github: { label: 'GitHub Velocity', color: '#2EC4B6' },
-  'live-web': { label: 'Live Web Harvest', color: '#E07A5F' },
-  'stealth-departure': { label: 'Stealth Departure', color: '#D4A373' },
-  'hiring-spike': { label: 'Hiring Spike', color: '#9B8AFB' },
+  github: { label: 'GitHub Velocity', color: '#17694A' },
+  'live-web': { label: 'Live Web Harvest', color: '#D93A0F' },
+  'stealth-departure': { label: 'Stealth Departure', color: '#8A5A12' },
+  'hiring-spike': { label: 'Hiring Spike', color: '#4B3FC2' },
   'csv-import': { label: 'CSV Import', color: '#7AA2F7' },
 };
 
 function tierColor(tier: ConvictionTier): string {
-  if (tier === 'TIER_1_MEET_NOW') return '#E07A5F';
-  if (tier === 'TIER_2_WATCHLIST') return '#D4A373';
-  return '#E63946';
+  if (tier === 'TIER_1_MEET_NOW') return '#D93A0F';
+  if (tier === 'TIER_2_WATCHLIST') return '#8A5A12';
+  return '#B3122A';
 }
 
 function tierLabel(tier: ConvictionTier): string {
@@ -101,30 +101,30 @@ export function ThesisVelocityMatrixChart({
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#E07A5F] shadow-[0_0_8px_#E07A5F]" />
-            <h3 className="font-display text-sm sm:text-base font-semibold text-[#F5EFE6] tracking-tight">
+            <span className="h-2 w-2 rounded-full bg-[#D93A0F] shadow-[0_0_8px_#D93A0F]" />
+            <h3 className="font-display text-sm sm:text-base font-semibold text-[#14171A] tracking-tight">
               Thesis Fit × Momentum Velocity Matrix
             </h3>
           </div>
-          <p className="text-xs text-[#857A6D] mt-0.5">
+          <p className="text-xs text-[#626A66] mt-0.5">
             Click any startup node to inspect cited signals, hype audit &amp; warm-intro note
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[#B8ADA0]">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[#3F4542]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#E07A5F]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#D93A0F]" />
             Tier 1 Meet Now
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#2EC4B6]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#17694A]" />
             Pre-Consensus Stealth
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#D4A373]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#8A5A12]" />
             Watchlist
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#E63946]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#B3122A]" />
             Hype / Anti-Thesis
           </span>
         </div>
@@ -146,16 +146,16 @@ export function ThesisVelocityMatrixChart({
               </feMerge>
             </filter>
             <linearGradient id="quadTopRight" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#E07A5F" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#E07A5F" stopOpacity="0.03" />
+              <stop offset="0%" stopColor="#D93A0F" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#D93A0F" stopOpacity="0.03" />
             </linearGradient>
             <linearGradient id="quadTopLeft" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#2EC4B6" stopOpacity="0.11" />
-              <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="#17694A" stopOpacity="0.11" />
+              <stop offset="100%" stopColor="#17694A" stopOpacity="0.02" />
             </linearGradient>
             <linearGradient id="quadBottomRight" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#E63946" stopOpacity="0.11" />
-              <stop offset="100%" stopColor="#E63946" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="#B3122A" stopOpacity="0.11" />
+              <stop offset="100%" stopColor="#B3122A" stopOpacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -166,8 +166,8 @@ export function ThesisVelocityMatrixChart({
             width={plotW}
             height={plotH}
             rx={10}
-            fill="#120F0D"
-            stroke="#2A241E"
+            fill="#F6F4EE"
+            stroke="#BECEC6"
             strokeWidth={1}
           />
 
@@ -205,7 +205,7 @@ export function ThesisVelocityMatrixChart({
                 y1={pad.top}
                 x2={xScale(tick)}
                 y2={pad.top + plotH}
-                stroke="#231E19"
+                stroke="#DFE6E2"
                 strokeWidth={1}
                 strokeDasharray="2 4"
               />
@@ -214,7 +214,7 @@ export function ThesisVelocityMatrixChart({
                 y1={yScale(tick)}
                 x2={pad.left + plotW}
                 y2={yScale(tick)}
-                stroke="#231E19"
+                stroke="#DFE6E2"
                 strokeWidth={1}
                 strokeDasharray="2 4"
               />
@@ -227,7 +227,7 @@ export function ThesisVelocityMatrixChart({
             y1={pad.top}
             x2={splitX}
             y2={pad.top + plotH}
-            stroke="#D4A373"
+            stroke="#8A5A12"
             strokeOpacity={0.5}
             strokeWidth={1.2}
             strokeDasharray="5 4"
@@ -237,7 +237,7 @@ export function ThesisVelocityMatrixChart({
             y1={splitY}
             x2={pad.left + plotW}
             y2={splitY}
-            stroke="#D4A373"
+            stroke="#8A5A12"
             strokeOpacity={0.5}
             strokeWidth={1.2}
             strokeDasharray="5 4"
@@ -247,7 +247,7 @@ export function ThesisVelocityMatrixChart({
           <text
             x={splitX + 4}
             y={pad.top + plotH - 6}
-            fill="#D4A373"
+            fill="#8A5A12"
             fontSize="9.5"
             fontFamily="var(--font-jetbrains-mono), monospace"
             opacity={0.85}
@@ -257,7 +257,7 @@ export function ThesisVelocityMatrixChart({
           <text
             x={pad.left + 6}
             y={splitY - 5}
-            fill="#D4A373"
+            fill="#8A5A12"
             fontSize="9.5"
             fontFamily="var(--font-jetbrains-mono), monospace"
             opacity={0.85}
@@ -269,7 +269,7 @@ export function ThesisVelocityMatrixChart({
           <text
             x={pad.left + 10}
             y={pad.top + 17}
-            fill="#2EC4B6"
+            fill="#17694A"
             fontSize="10.5"
             fontWeight="600"
             letterSpacing="0.06em"
@@ -281,7 +281,7 @@ export function ThesisVelocityMatrixChart({
             x={pad.left + plotW - 10}
             y={pad.top + 17}
             textAnchor="end"
-            fill="#E07A5F"
+            fill="#D93A0F"
             fontSize="10.5"
             fontWeight="600"
             letterSpacing="0.06em"
@@ -292,7 +292,7 @@ export function ThesisVelocityMatrixChart({
           <text
             x={pad.left + 10}
             y={pad.top + plotH - 10}
-            fill="#857A6D"
+            fill="#626A66"
             fontSize="10"
             fontWeight="600"
             letterSpacing="0.06em"
@@ -303,7 +303,7 @@ export function ThesisVelocityMatrixChart({
             x={pad.left + plotW - 10}
             y={pad.top + plotH - 10}
             textAnchor="end"
-            fill="#E63946"
+            fill="#B3122A"
             fontSize="10"
             fontWeight="600"
             letterSpacing="0.06em"
@@ -319,7 +319,7 @@ export function ThesisVelocityMatrixChart({
                 x={xScale(v)}
                 y={height - 22}
                 textAnchor="middle"
-                fill="#857A6D"
+                fill="#626A66"
                 fontSize="10"
                 fontFamily="var(--font-jetbrains-mono), monospace"
               >
@@ -329,7 +329,7 @@ export function ThesisVelocityMatrixChart({
                 x={pad.left - 10}
                 y={yScale(v) + 3}
                 textAnchor="end"
-                fill="#857A6D"
+                fill="#626A66"
                 fontSize="10"
                 fontFamily="var(--font-jetbrains-mono), monospace"
               >
@@ -342,7 +342,7 @@ export function ThesisVelocityMatrixChart({
             x={pad.left + plotW / 2}
             y={height - 5}
             textAnchor="middle"
-            fill="#B8ADA0"
+            fill="#3F4542"
             fontSize="11"
             fontWeight="500"
           >
@@ -352,7 +352,7 @@ export function ThesisVelocityMatrixChart({
             x={14}
             y={pad.top + plotH / 2}
             textAnchor="middle"
-            fill="#B8ADA0"
+            fill="#3F4542"
             fontSize="11"
             fontWeight="500"
             transform={`rotate(-90 14 ${pad.top + plotH / 2})`}
@@ -372,12 +372,12 @@ export function ThesisVelocityMatrixChart({
               d.timingWindow === 'PRE_CONSENSUS_STEALTH';
             const fill =
               d.convictionTier === 'FILTERED_ANTI_THESIS'
-                ? '#E63946'
+                ? '#B3122A'
                 : d.convictionTier === 'TIER_1_MEET_NOW'
-                  ? '#E07A5F'
+                  ? '#D93A0F'
                   : isPreConsensus
-                    ? '#2EC4B6'
-                    : '#D4A373';
+                    ? '#17694A'
+                    : '#8A5A12';
             const labelRight = cx < pad.left + plotW * 0.72;
 
             return (
@@ -405,7 +405,7 @@ export function ThesisVelocityMatrixChart({
                     cy={cy}
                     r={r + (isSelected || isHovered ? 6 : 4)}
                     fill="none"
-                    stroke={isSelected ? '#F5EFE6' : isPreConsensus ? '#2EC4B6' : fill}
+                    stroke={isSelected ? '#14171A' : isPreConsensus ? '#17694A' : fill}
                     strokeWidth={isSelected ? 2 : 1.3}
                     strokeOpacity={isSelected ? 0.95 : 0.55}
                     strokeDasharray={isPreConsensus && !isSelected ? '3 2' : undefined}
@@ -419,7 +419,7 @@ export function ThesisVelocityMatrixChart({
                   r={r}
                   fill={fill}
                   fillOpacity={isHovered || isSelected ? 0.96 : 0.82}
-                  stroke="#0E0C0A"
+                  stroke="#E4EAE7"
                   strokeWidth={1.8}
                   filter={
                     d.convictionTier === 'TIER_1_MEET_NOW' || isHovered ? 'url(#copperGlow)' : undefined
@@ -431,7 +431,7 @@ export function ThesisVelocityMatrixChart({
                   x={cx}
                   y={cy + 3.2}
                   textAnchor="middle"
-                  fill="#0E0C0A"
+                  fill="#E4EAE7"
                   fontSize="8.5"
                   fontWeight="700"
                   fontFamily="var(--font-jetbrains-mono), monospace"
@@ -444,7 +444,7 @@ export function ThesisVelocityMatrixChart({
                   x={labelRight ? cx + r + 6 : cx - r - 6}
                   y={cy + 3.5}
                   textAnchor={labelRight ? 'start' : 'end'}
-                  fill={isHovered || isSelected ? '#F5EFE6' : '#B8ADA0'}
+                  fill={isHovered || isSelected ? '#14171A' : '#3F4542'}
                   fontSize="10.5"
                   fontWeight={isHovered || isSelected ? '600' : '500'}
                 >
@@ -459,37 +459,37 @@ export function ThesisVelocityMatrixChart({
       </div>
 
       {/* Live Hover Inspection Footer */}
-      <div className="mt-2 pt-2.5 border-t border-[#2A241E] flex flex-wrap items-center justify-between gap-2 text-xs min-h-[30px]">
+      <div className="mt-2 pt-2.5 border-t border-[#BECEC6] flex flex-wrap items-center justify-between gap-2 text-xs min-h-[30px]">
         {hoveredDossier ? (
           <>
-            <div className="flex items-center gap-2 text-[#F5EFE6]">
+            <div className="flex items-center gap-2 text-[#14171A]">
               <span
                 className="h-2.5 w-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: tierColor(hoveredDossier.convictionTier) }}
               />
               <span className="font-semibold">{hoveredDossier.candidate.companyName}</span>
-              <span className="text-[#857A6D]">·</span>
-              <span className="text-[#B8ADA0]">{tierLabel(hoveredDossier.convictionTier)}</span>
+              <span className="text-[#626A66]">·</span>
+              <span className="text-[#3F4542]">{tierLabel(hoveredDossier.convictionTier)}</span>
               {hoveredDossier.hypeTrapFlags.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[#E63946]/15 text-[#E63946] font-mono text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-[#B3122A]/15 text-[#B3122A] font-mono text-[10px]">
                   {hoveredDossier.hypeTrapFlags.length} Hype Flag
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3 font-mono tabular-nums text-[11px] text-[#B8ADA0]">
+            <div className="flex items-center gap-3 font-mono tabular-nums text-[11px] text-[#3F4542]">
               <span>
-                FIT <strong className="text-[#F5EFE6]">{hoveredDossier.thesisFitScore}</strong>
+                FIT <strong className="text-[#14171A]">{hoveredDossier.thesisFitScore}</strong>
               </span>
               <span>
-                VEL <strong className="text-[#2EC4B6]">{hoveredDossier.momentumVelocityScore}</strong>
+                VEL <strong className="text-[#17694A]">{hoveredDossier.momentumVelocityScore}</strong>
               </span>
               <span>
-                SCORE <strong className="text-[#E07A5F]">{hoveredDossier.compositeConvictionScore}</strong>
+                SCORE <strong className="text-[#D93A0F]">{hoveredDossier.compositeConvictionScore}</strong>
               </span>
             </div>
           </>
         ) : (
-          <span className="text-[#857A6D]">
+          <span className="text-[#626A66]">
             Hover a startup bubble for instant score telemetry · Dashed lines reflect your active Mandate thresholds
           </span>
         )}
@@ -528,7 +528,7 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
         cumulative += length;
         const meta = CHANNEL_META[item.channel] ?? {
           label: item.channel,
-          color: '#D4A373',
+          color: '#8A5A12',
         };
         return {
           ...item,
@@ -567,8 +567,8 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
   return (
     <div ref={containerRef} className="espresso-card rounded-2xl p-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">Signal Source Mix</h3>
-        <span className="text-[11px] font-mono text-[#857A6D]">LIVE CHANNELS</span>
+        <h3 className="font-display text-sm font-semibold text-[#14171A]">Signal Source Mix</h3>
+        <span className="text-[11px] font-mono text-[#626A66]">LIVE CHANNELS</span>
       </div>
 
       <div className="flex items-center gap-4">
@@ -579,7 +579,7 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
               cy="58"
               r={normalized.radius}
               fill="none"
-              stroke="#241F1A"
+              stroke="#DFE6E2"
               strokeWidth="13"
             />
             {normalized.segments.map((seg) => (
@@ -599,10 +599,10 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
             ))}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-            <span className="font-mono text-xl font-bold text-[#F5EFE6] tabular-nums leading-none">
+            <span className="font-mono text-xl font-bold text-[#14171A] tabular-nums leading-none">
               {totalScanned}
             </span>
-            <span className="text-[10px] uppercase tracking-wider text-[#857A6D] mt-1">
+            <span className="text-[10px] uppercase tracking-wider text-[#626A66] mt-1">
               Scanned
             </span>
           </div>
@@ -610,7 +610,7 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
 
         <div className="flex-1 space-y-2 min-w-0">
           {normalized.segments.length === 0 ? (
-            <p className="text-xs text-[#857A6D]">No channels harvested yet.</p>
+            <p className="text-xs text-[#626A66]">No channels harvested yet.</p>
           ) : (
             normalized.segments.map((seg) => (
               <div key={seg.channel} className="flex items-center justify-between gap-2 text-xs">
@@ -619,11 +619,11 @@ export function SourceMixDonutChart({ sourceMix, totalScanned }: SourceMixDonutC
                     className="h-2.5 w-2.5 rounded-sm shrink-0"
                     style={{ backgroundColor: seg.color }}
                   />
-                  <span className="text-[#B8ADA0] truncate">{seg.label}</span>
+                  <span className="text-[#3F4542] truncate">{seg.label}</span>
                 </div>
                 <div className="flex items-center gap-1.5 font-mono tabular-nums shrink-0">
-                  <span className="text-[#F5EFE6] font-semibold">{seg.count}</span>
-                  <span className="text-[#857A6D] text-[10px]">({seg.pct}%)</span>
+                  <span className="text-[#14171A] font-semibold">{seg.count}</span>
+                  <span className="text-[#626A66] text-[10px]">({seg.pct}%)</span>
                 </div>
               </div>
             ))
@@ -665,30 +665,30 @@ export function ConvictionFunnelChart({
 
     const base = Math.max(1, scanned);
     return [
-      { label: 'Scanned Universe', count: scanned, pct: 100, color: '#B8ADA0' },
+      { label: 'Scanned Universe', count: scanned, pct: 100, color: '#3F4542' },
       {
         label: 'Thesis Matched',
         count: thesisMatched,
         pct: Math.round((thesisMatched / base) * 100),
-        color: '#D4A373',
+        color: '#8A5A12',
       },
       {
         label: 'Skeptic Hype-Filtered',
         count: skepticSurvived,
         pct: Math.round((skepticSurvived / base) * 100),
-        color: '#2EC4B6',
+        color: '#17694A',
       },
       {
         label: 'Tier-1 Meet Now',
         count: tier1,
         pct: Math.round((tier1 / base) * 100),
-        color: '#E07A5F',
+        color: '#D93A0F',
       },
       {
         label: 'Partner Meeting CRM',
         count: partnerCrm,
         pct: Math.round((partnerCrm / base) * 100),
-        color: '#F5EFE6',
+        color: '#14171A',
       },
     ];
   }, [totalScanned, dossiers, pipelineStatuses]);
@@ -718,23 +718,23 @@ export function ConvictionFunnelChart({
   return (
     <div ref={containerRef} className="espresso-card rounded-2xl p-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+        <h3 className="font-display text-sm font-semibold text-[#14171A]">
           Sourcing Conviction Funnel
         </h3>
-        <span className="text-[11px] font-mono text-[#857A6D]">CONVERSION</span>
+        <span className="text-[11px] font-mono text-[#626A66]">CONVERSION</span>
       </div>
 
       <div className="space-y-2.5">
         {stages.map((stage) => (
           <div key={stage.label} className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#B8ADA0]">{stage.label}</span>
-              <span className="font-mono tabular-nums text-[#F5EFE6]">
+              <span className="text-[#3F4542]">{stage.label}</span>
+              <span className="font-mono tabular-nums text-[#14171A]">
                 {stage.count}{' '}
-                <span className="text-[#857A6D] text-[10px]">({stage.pct}%)</span>
+                <span className="text-[#626A66] text-[10px]">({stage.pct}%)</span>
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-[#241F1A] overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-[#DFE6E2] overflow-hidden">
               <div
                 data-funnel-bar
                 className="h-full rounded-full"
@@ -791,12 +791,12 @@ export function MomentumSparkline({
   const delta = Math.round(safeValues[safeValues.length - 1] - safeValues[0]);
   const stroke =
     tier === 'FILTERED_ANTI_THESIS'
-      ? '#E63946'
+      ? '#B3122A'
       : delta >= 15
-        ? '#2EC4B6'
+        ? '#17694A'
         : tier === 'TIER_1_MEET_NOW'
-          ? '#E07A5F'
-          : '#D4A373';
+          ? '#D93A0F'
+          : '#8A5A12';
 
   const uniqueId = useId();
   const gradId = `spark-${uniqueId.replace(/[^a-zA-Z0-9_-]/g, '')}`;

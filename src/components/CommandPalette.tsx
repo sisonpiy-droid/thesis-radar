@@ -108,7 +108,7 @@ export function CommandPalette({
         subtitle: 'Re-score all workspace startups against your active mandate',
         keywords: 'scan run discover refresh thesisradar',
         icon: Play,
-        accent: '#E07A5F',
+        accent: '#D93A0F',
         onSelect: () => {
           onRunScan();
           onNavigate('radar');
@@ -121,7 +121,7 @@ export function CommandPalette({
         subtitle: 'Launch an isolated sourcing universe, pipeline CRM & team notes',
         keywords: 'new workspace fund mandate create add',
         icon: Plus,
-        accent: '#2EC4B6',
+        accent: '#17694A',
         onSelect: onOpenNewWorkspaceModal,
       },
       {
@@ -131,7 +131,7 @@ export function CommandPalette({
         subtitle: 'Formatted Monday Partner Meeting sourcing briefing',
         keywords: 'download html digest partner report print',
         icon: Download,
-        accent: '#D4A373',
+        accent: '#8A5A12',
         onSelect: onDownloadDigest,
       },
       {
@@ -141,7 +141,7 @@ export function CommandPalette({
         subtitle: 'Structured deal pipeline sheet ready for Affinity import',
         keywords: 'csv export affinity crm spreadsheet',
         icon: FileSpreadsheet,
-        accent: '#2EC4B6',
+        accent: '#17694A',
         onSelect: onExportCsv,
       },
     ];
@@ -153,7 +153,7 @@ export function CommandPalette({
       subtitle: `${ws.badge} · ${ws.candidates.length} startups · ${ws.mandate.targetCheckRange}`,
       keywords: `workspace fund switch ${ws.name} ${ws.badge} ${ws.mandate.fundName}`,
       icon: Building2,
-      accent: ws.id === activeWorkspaceId ? '#2EC4B6' : '#D4A373',
+      accent: ws.id === activeWorkspaceId ? '#17694A' : '#8A5A12',
       onSelect: () => onSwitchWorkspace(ws.id),
     }));
 
@@ -165,7 +165,7 @@ export function CommandPalette({
         subtitle: 'Create new autonomous theses, inspect Toys Reference Case v2 & verified outcomes',
         keywords: 'home workspace start thesis reference case toys overview',
         icon: Home,
-        accent: '#E07A5F',
+        accent: '#D93A0F',
         onSelect: () => onNavigate('home'),
       },
       {
@@ -175,7 +175,7 @@ export function CommandPalette({
         subtitle: 'Autonomous any-industry 25-section research run with deterministic financial models',
         keywords: 'new thesis wizard generate autonomous industry pet nutrition snacks saas',
         icon: Plus,
-        accent: '#2EC4B6',
+        accent: '#17694A',
         onSelect: () => onNavigate('new-thesis'),
       },
       {
@@ -194,7 +194,7 @@ export function CommandPalette({
         subtitle: 'Dynamic plans, 23-category source routing, real control-plane runs & evidence graph',
         keywords: 'live research workspace runs control plane evidence graph plan engine v4',
         icon: Activity,
-        accent: '#2EC4B6',
+        accent: '#17694A',
         onSelect: () => onNavigate('research-workspace'),
       },
       {
@@ -204,7 +204,7 @@ export function CommandPalette({
         subtitle: '5-axis evidence scores, comparison matrix, team overrides & reconsideration watchlist',
         keywords: 'companies profiles startup discovery comparison matrix watchlist stealth v4',
         icon: Building2,
-        accent: '#E07A5F',
+        accent: '#D93A0F',
         onSelect: () => onNavigate('company-profiles'),
       },
       {
@@ -214,7 +214,7 @@ export function CommandPalette({
         subtitle: 'Fund economics, confirmation-gated PDF extraction & visual ranking sandbox',
         keywords: 'fund dna 23 parameters mandate sandbox confirmation version history',
         icon: Dna,
-        accent: '#E07A5F',
+        accent: '#D93A0F',
         onSelect: () => onNavigate('fund-dna'),
       },
       {
@@ -224,7 +224,7 @@ export function CommandPalette({
         subtitle: 'AI, Research & VC provider readiness matrix with live connection tests',
         keywords: 'providers api keys openrouter tavily neon exa tracxn harmonic test connection',
         icon: ServerCog,
-        accent: '#2EC4B6',
+        accent: '#17694A',
         onSelect: () => onNavigate('providers'),
       },
       {
@@ -346,10 +346,10 @@ export function CommandPalette({
       icon: Sparkles,
       accent:
         d.convictionTier === 'TIER_1_MEET_NOW'
-          ? '#E07A5F'
+          ? '#D93A0F'
           : d.convictionTier === 'TIER_2_WATCHLIST'
-            ? '#D4A373'
-            : '#E63946',
+            ? '#8A5A12'
+            : '#B3122A',
       onSelect: () => {
         onNavigate('radar');
         onSelectDossier(d);
@@ -363,7 +363,7 @@ export function CommandPalette({
       subtitle: `${tpl.mandate.fundName} · ${tpl.badge} · ${tpl.mandate.targetCheckRange}`,
       keywords: `mandate template preset ${tpl.label} ${tpl.mandate.fundName}`,
       icon: SlidersHorizontal,
-      accent: '#D4A373',
+      accent: '#8A5A12',
       onSelect: () => {
         onApplyMandate(tpl.mandate);
         onNavigate('radar');
@@ -452,23 +452,23 @@ export function CommandPalette({
       aria-label="ThesisRadar Command Palette"
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-[#171411] border border-[#3A3128] shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden"
+        className="w-full max-w-xl rounded-2xl bg-[#FBFAF6] border border-[#A5B9AF] shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#2A241E]">
-          <Search className="h-[18px] w-[18px] text-[#E07A5F] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#BECEC6]">
+          <Search className="h-[18px] w-[18px] text-[#D93A0F] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to view, inspect a startup dossier, switch mandate, or export..."
-            className="w-full bg-transparent text-sm text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none"
+            className="w-full bg-transparent text-sm text-[#14171A] placeholder:text-[#626A66] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-[#857A6D] hover:text-[#F5EFE6] hover:bg-[#211C17]"
+            className="p-1 rounded-lg text-[#626A66] hover:text-[#14171A] hover:bg-[#DFE6E2]"
             aria-label="Close command palette"
           >
             <X className="h-4 w-4" />
@@ -477,7 +477,7 @@ export function CommandPalette({
 
         <div className="max-h-[58vh] overflow-y-auto p-2 space-y-3">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-[#857A6D]">
+            <div className="py-10 text-center text-xs text-[#626A66]">
               No commands or startups match &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -486,7 +486,7 @@ export function CommandPalette({
               if (!groupItems.length) return null;
               return (
                 <div key={group}>
-                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
                     {group}
                   </div>
                   <div className="space-y-0.5">
@@ -505,28 +505,28 @@ export function CommandPalette({
                           }}
                           className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition ${
                             isActive
-                              ? 'bg-[#26201A] border border-[#E07A5F]/45'
-                              : 'border border-transparent hover:bg-[#211C17]'
+                              ? 'bg-[#D7E1DC] border border-[#D93A0F]/45'
+                              : 'border border-transparent hover:bg-[#DFE6E2]'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <span
-                              className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-[#211C17] border border-[#2A241E]"
-                              style={{ color: item.accent ?? '#B8ADA0' }}
+                              className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-[#DFE6E2] border border-[#BECEC6]"
+                              style={{ color: item.accent ?? '#3F4542' }}
                             >
                               <Icon className="h-4 w-4" />
                             </span>
                             <div className="min-w-0">
-                              <div className="text-xs sm:text-sm font-medium text-[#F5EFE6] truncate">
+                              <div className="text-xs sm:text-sm font-medium text-[#14171A] truncate">
                                 {item.title}
                               </div>
-                              <div className="text-[11px] text-[#857A6D] truncate">
+                              <div className="text-[11px] text-[#626A66] truncate">
                                 {item.subtitle}
                               </div>
                             </div>
                           </div>
                           {isActive && (
-                            <CornerDownLeft className="h-3.5 w-3.5 text-[#E07A5F] shrink-0" />
+                            <CornerDownLeft className="h-3.5 w-3.5 text-[#D93A0F] shrink-0" />
                           )}
                         </button>
                       );
@@ -538,7 +538,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#2A241E] bg-[#13100E] text-[11px] font-mono text-[#857A6D]">
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#BECEC6] bg-[#ECF1EE] text-[11px] font-mono text-[#626A66]">
           <span>↑↓ Navigate · ↵ Select · Esc Close</span>
           <span>ThesisRadar Terminal</span>
         </div>

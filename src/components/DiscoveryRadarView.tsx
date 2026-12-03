@@ -63,18 +63,18 @@ function formatTiming(w: TimingWindow): { label: string; className: string } {
   if (w === 'PRE_CONSENSUS_STEALTH') {
     return {
       label: 'Pre-Consensus Stealth',
-      className: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35',
+      className: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/35',
     };
   }
   if (w === 'INFLECTION_POINT') {
     return {
       label: 'Inflection Point',
-      className: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35',
+      className: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/35',
     };
   }
   return {
     label: 'Crowded Consensus',
-    className: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/35',
+    className: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/35',
   };
 }
 
@@ -82,18 +82,18 @@ function formatTier(t: ConvictionTier): { label: string; className: string } {
   if (t === 'TIER_1_MEET_NOW') {
     return {
       label: 'Tier 1 · Meet Now',
-      className: 'bg-[#E07A5F]/18 text-[#E07A5F] border-[#E07A5F]/45',
+      className: 'bg-[#D93A0F]/18 text-[#D93A0F] border-[#D93A0F]/45',
     };
   }
   if (t === 'TIER_2_WATCHLIST') {
     return {
       label: 'Tier 2 · Watchlist',
-      className: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35',
+      className: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/35',
     };
   }
   return {
     label: 'Filtered Anti-Thesis',
-    className: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/40',
+    className: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/40',
   };
 }
 
@@ -115,7 +115,7 @@ function TraceWaterfall({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#857A6D]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#626A66]">
         <span>TRACE ID: {traceId}</span>
         <span>TOTAL SPAN: {totalLatencyMs} ms · {spans.length} NODES</span>
       </div>
@@ -127,20 +127,20 @@ function TraceWaterfall({
           const expanded = expandedSpanId === span.spanId;
           const barColor =
             span.status === 'ok'
-              ? '#2EC4B6'
+              ? '#17694A'
               : span.status === 'retry'
-                ? '#D4A373'
-                : '#E07A5F';
+                ? '#8A5A12'
+                : '#D93A0F';
 
           return (
             <div
               key={span.spanId}
-              className="rounded-xl bg-[#13100E] border border-[#2A241E] overflow-hidden"
+              className="rounded-xl bg-[#ECF1EE] border border-[#BECEC6] overflow-hidden"
             >
               <button
                 type="button"
                 onClick={() => setExpandedSpanId(expanded ? null : span.spanId)}
-                className="w-full p-2.5 text-left hover:bg-[#1C1814] transition"
+                className="w-full p-2.5 text-left hover:bg-[#E1E8E4] transition"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
@@ -148,27 +148,27 @@ function TraceWaterfall({
                       className="h-2 w-2 rounded-full shrink-0"
                       style={{ backgroundColor: barColor }}
                     />
-                    <span className="font-mono font-semibold text-[#F5EFE6] truncate">
+                    <span className="font-mono font-semibold text-[#14171A] truncate">
                       {span.nodeName}
                     </span>
-                    <span className="text-[10px] font-mono text-[#857A6D] hidden sm:inline">
+                    <span className="text-[10px] font-mono text-[#626A66] hidden sm:inline">
                       ({span.agent})
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums text-[#B8ADA0] shrink-0">
+                  <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums text-[#3F4542] shrink-0">
                     <span>{span.durationMs}ms</span>
-                    <span className="text-[#857A6D]">{span.tokensEstimate} tok</span>
-                    <span className="text-[#D4A373]">${span.costUsd.toFixed(4)}</span>
+                    <span className="text-[#626A66]">{span.tokensEstimate} tok</span>
+                    <span className="text-[#8A5A12]">${span.costUsd.toFixed(4)}</span>
                     {expanded ? (
-                      <ChevronUp className="h-3.5 w-3.5 text-[#857A6D]" />
+                      <ChevronUp className="h-3.5 w-3.5 text-[#626A66]" />
                     ) : (
-                      <ChevronDown className="h-3.5 w-3.5 text-[#857A6D]" />
+                      <ChevronDown className="h-3.5 w-3.5 text-[#626A66]" />
                     )}
                   </div>
                 </div>
 
                 {/* Timeline Bar */}
-                <div className="mt-2 h-1.5 w-full rounded-full bg-[#241F1A] relative overflow-hidden">
+                <div className="mt-2 h-1.5 w-full rounded-full bg-[#DFE6E2] relative overflow-hidden">
                   <div
                     className="h-full rounded-full absolute top-0"
                     style={{
@@ -178,17 +178,17 @@ function TraceWaterfall({
                     }}
                   />
                 </div>
-                <div className="mt-1.5 text-[11px] text-[#857A6D] line-clamp-1">
+                <div className="mt-1.5 text-[11px] text-[#626A66] line-clamp-1">
                   {span.summary}
                 </div>
               </button>
 
               {expanded && (
-                <div className="px-3 pb-3 pt-1 border-t border-[#241E19] bg-[#0F0C0A]">
-                  <div className="text-[10px] font-mono uppercase text-[#857A6D] mb-1">
+                <div className="px-3 pb-3 pt-1 border-t border-[#DBE3DF] bg-[#0F0C0A]">
+                  <div className="text-[10px] font-mono uppercase text-[#626A66] mb-1">
                     Span Payload Preview
                   </div>
-                  <pre className="text-[10.5px] font-mono text-[#B8ADA0] overflow-x-auto max-h-40 leading-relaxed">
+                  <pre className="text-[10.5px] font-mono text-[#3F4542] overflow-x-auto max-h-40 leading-relaxed">
                     {JSON.stringify(span.payloadPreview, null, 2)}
                   </pre>
                 </div>
@@ -208,19 +208,19 @@ function TraceWaterfall({
 const NOTE_KIND_META: Record<OutreachNoteKind, { label: string; className: string }> = {
   outreach: {
     label: 'Outreach',
-    className: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35',
+    className: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/35',
   },
   meeting: {
     label: 'Meeting',
-    className: 'bg-[#E07A5F]/15 text-[#E07A5F] border-[#E07A5F]/35',
+    className: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/35',
   },
   diligence: {
     label: 'Diligence',
-    className: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/35',
+    className: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/35',
   },
   'ic-prep': {
     label: 'IC Prep',
-    className: 'bg-[#F5EFE6]/12 text-[#F5EFE6] border-[#F5EFE6]/30',
+    className: 'bg-[#14171A]/12 text-[#14171A] border-[#14171A]/30',
   },
 };
 
@@ -316,10 +316,10 @@ export function DossierSlideOver({
   }
 
   const axes = [
-    { label: 'Founder Pedigree', value: dossier.dimensions.founderPedigree, color: '#D4A373' },
-    { label: 'Product Velocity', value: dossier.dimensions.productVelocity, color: '#2EC4B6' },
-    { label: 'Market Pull', value: dossier.dimensions.marketPull, color: '#E07A5F' },
-    { label: 'Thesis Alignment', value: dossier.dimensions.thesisAlignment, color: '#F5EFE6' },
+    { label: 'Founder Pedigree', value: dossier.dimensions.founderPedigree, color: '#8A5A12' },
+    { label: 'Product Velocity', value: dossier.dimensions.productVelocity, color: '#17694A' },
+    { label: 'Market Pull', value: dossier.dimensions.marketPull, color: '#D93A0F' },
+    { label: 'Thesis Alignment', value: dossier.dimensions.thesisAlignment, color: '#14171A' },
   ];
 
   const hasFlags = dossier.hypeTrapFlags.length > 0 || dossier.antiThesisHits.length > 0;
@@ -333,11 +333,11 @@ export function DossierSlideOver({
       aria-label={`${dossier.candidate.companyName} Ranked Dossier`}
     >
       <div
-        className="w-full max-w-2xl h-full bg-[#14110E] border-l border-[#332B23] overflow-y-auto shadow-[0_0_60px_rgba(0,0,0,0.8)]"
+        className="w-full max-w-2xl h-full bg-[#EAEFEC] border-l border-[#B3C6BC] overflow-y-auto shadow-[0_0_60px_rgba(0,0,0,0.8)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Drawer Header */}
-        <div className="sticky top-0 z-10 bg-[#14110E]/95 backdrop-blur-md border-b border-[#2A241E] p-5">
+        <div className="sticky top-0 z-10 bg-[#EAEFEC]/95 backdrop-blur-md border-b border-[#BECEC6] p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-1.5">
@@ -348,22 +348,22 @@ export function DossierSlideOver({
                   {timing.label}
                 </span>
                 {dossier.reRankedBySkeptic && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#E63946]/20 text-[#E63946] border border-[#E63946]/40">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#B3122A]/20 text-[#B3122A] border border-[#B3122A]/40">
                     SKEPTIC RE-RANKED
                   </span>
                 )}
               </div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F5EFE6] truncate">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#14171A] truncate">
                 {dossier.candidate.companyName}
               </h2>
-              <p className="text-xs text-[#B8ADA0] mt-0.5">
+              <p className="text-xs text-[#3F4542] mt-0.5">
                 {dossier.candidate.sector} · {dossier.candidate.stage} · {dossier.candidate.geography} · Founded {dossier.candidate.foundedYear}
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] text-[#B8ADA0] hover:text-[#F5EFE6] shrink-0"
+              className="p-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] text-[#3F4542] hover:text-[#14171A] shrink-0"
               aria-label="Close dossier"
             >
               <X className="h-4 w-4" />
@@ -378,9 +378,9 @@ export function DossierSlideOver({
                   href={dossier.candidate.websiteUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs text-[#F5EFE6]"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#BECEC6] text-xs text-[#14171A]"
                 >
-                  <ExternalLink className="h-3.5 w-3.5 text-[#E07A5F]" />
+                  <ExternalLink className="h-3.5 w-3.5 text-[#D93A0F]" />
                   Website
                 </a>
               )}
@@ -393,7 +393,7 @@ export function DossierSlideOver({
                   }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#2A241E] text-xs font-mono text-[#2EC4B6]"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#BECEC6] text-xs font-mono text-[#17694A]"
                 >
                   <Github className="h-3.5 w-3.5" />
                   {dossier.candidate.githubRepo}
@@ -403,12 +403,12 @@ export function DossierSlideOver({
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
-                <UserCheck className="h-3.5 w-3.5 text-[#D4A373]" />
+                <UserCheck className="h-3.5 w-3.5 text-[#8A5A12]" />
                 <select
                   value={ownerId ?? ''}
                   onChange={(e) => onAssignOwner(dossier.id, e.target.value)}
                   aria-label="Partner owner"
-                  className="px-2.5 py-1.5 rounded-xl bg-[#211C17] border border-[#3A3128] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#D4A373]"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#A5B9AF] text-xs text-[#14171A] focus:outline-none focus:border-[#8A5A12]"
                 >
                   <option value="">Unassigned Owner</option>
                   {teamRoster.map((m) => (
@@ -420,14 +420,14 @@ export function DossierSlideOver({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-mono text-[#857A6D]">STAGE:</span>
+                <span className="text-[11px] font-mono text-[#626A66]">STAGE:</span>
                 <select
                   value={pipelineStatus}
                   onChange={(e) =>
                     onUpdateStatus(dossier.id, e.target.value as PipelineStatus)
                   }
                   aria-label="Pipeline status"
-                  className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#E07A5F]/50 text-xs font-mono font-semibold text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+                  className="px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#D93A0F]/50 text-xs font-mono font-semibold text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
                 >
                   {PIPELINE_OPTIONS.map((st) => (
                     <option key={st} value={st}>
@@ -441,12 +441,12 @@ export function DossierSlideOver({
 
           {/* 1-Click MeridianVC IC Handoff Banner when Partner Meeting / Sent to IC */}
           {isIcEligible && (
-            <div className="mt-3 p-3 rounded-xl bg-gradient-to-r from-[#E07A5F]/18 via-[#D4A373]/12 to-[#2EC4B6]/12 border border-[#E07A5F]/45 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="mt-3 p-3 rounded-xl bg-gradient-to-r from-[#D93A0F]/18 via-[#8A5A12]/12 to-[#17694A]/12 border border-[#D93A0F]/45 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-xs">
-                <div className="font-semibold text-[#F5EFE6]">
+                <div className="font-semibold text-[#14171A]">
                   Investment Committee Handoff Ready ({pipelineStatus.replaceAll('_', ' ')})
                 </div>
-                <div className="text-[11px] text-[#B8ADA0]">
+                <div className="text-[11px] text-[#3F4542]">
                   Includes conviction scores, [S1..S5] signals, {notes.length} team note
                   {notes.length === 1 ? '' : 's'}
                   {assignedMember ? ` & owner ${assignedMember.name}` : ''}.
@@ -455,7 +455,7 @@ export function DossierSlideOver({
               <button
                 type="button"
                 onClick={() => onExportIcHandoff(dossier)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs transition shadow-[0_4px_16px_rgba(224,122,95,0.3)]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs transition shadow-[0_4px_16px_rgba(224,122,95,0.3)]"
               >
                 <FileJson className="h-3.5 w-3.5" />
                 Export IC Handoff Packet (MeridianVC JSON)
@@ -468,26 +468,26 @@ export function DossierSlideOver({
         <div className="p-5 space-y-5">
           {/* Score Cards + 6m Momentum Sparkline */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-[#1B1713] border border-[#2A241E]">
-              <div className="text-[10px] font-mono text-[#857A6D]">CONVICTION</div>
-              <div className="text-2xl font-mono font-bold text-[#E07A5F] tabular-nums mt-0.5">
+            <div className="p-3 rounded-xl bg-[#E3EAE6] border border-[#BECEC6]">
+              <div className="text-[10px] font-mono text-[#626A66]">CONVICTION</div>
+              <div className="text-2xl font-mono font-bold text-[#D93A0F] tabular-nums mt-0.5">
                 {dossier.compositeConvictionScore}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#1B1713] border border-[#2A241E]">
-              <div className="text-[10px] font-mono text-[#857A6D]">THESIS FIT</div>
-              <div className="text-2xl font-mono font-bold text-[#F5EFE6] tabular-nums mt-0.5">
+            <div className="p-3 rounded-xl bg-[#E3EAE6] border border-[#BECEC6]">
+              <div className="text-[10px] font-mono text-[#626A66]">THESIS FIT</div>
+              <div className="text-2xl font-mono font-bold text-[#14171A] tabular-nums mt-0.5">
                 {dossier.thesisFitScore}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#1B1713] border border-[#2A241E]">
-              <div className="text-[10px] font-mono text-[#857A6D]">VELOCITY</div>
-              <div className="text-2xl font-mono font-bold text-[#2EC4B6] tabular-nums mt-0.5">
+            <div className="p-3 rounded-xl bg-[#E3EAE6] border border-[#BECEC6]">
+              <div className="text-[10px] font-mono text-[#626A66]">VELOCITY</div>
+              <div className="text-2xl font-mono font-bold text-[#17694A] tabular-nums mt-0.5">
                 {dossier.momentumVelocityScore}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#1B1713] border border-[#2A241E] flex flex-col justify-between">
-              <div className="text-[10px] font-mono text-[#857A6D]">6M TRAJECTORY</div>
+            <div className="p-3 rounded-xl bg-[#E3EAE6] border border-[#BECEC6] flex flex-col justify-between">
+              <div className="text-[10px] font-mono text-[#626A66]">6M TRAJECTORY</div>
               <div className="mt-1">
                 <MomentumSparkline
                   values={dossier.sparkline6m}
@@ -500,20 +500,20 @@ export function DossierSlideOver({
           </div>
 
           {/* 4-Axis Signal Bars */}
-          <div className="p-4 rounded-2xl bg-[#191512] border border-[#2A241E] space-y-3">
-            <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+          <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#BECEC6] space-y-3">
+            <h3 className="font-display text-sm font-semibold text-[#14171A]">
               4-Axis Conviction Breakdown
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {axes.map((ax) => (
                 <div key={ax.label} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-[#B8ADA0]">{ax.label}</span>
-                    <span className="font-mono font-semibold text-[#F5EFE6] tabular-nums">
+                    <span className="text-[#3F4542]">{ax.label}</span>
+                    <span className="font-mono font-semibold text-[#14171A] tabular-nums">
                       {ax.value}/100
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-[#26201B] overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#D7E1DC] overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-500"
                       style={{ width: `${ax.value}%`, backgroundColor: ax.color }}
@@ -525,15 +525,15 @@ export function DossierSlideOver({
           </div>
 
           {/* Why Now & Founder Context */}
-          <div className="p-4 rounded-2xl bg-[#191512] border border-[#2A241E] space-y-3">
-            <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+          <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#BECEC6] space-y-3">
+            <h3 className="font-display text-sm font-semibold text-[#14171A]">
               Why Now &amp; Founder Pedigree
             </h3>
-            <p className="text-xs sm:text-sm text-[#F5EFE6]/90 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#14171A]/90 leading-relaxed">
               {dossier.whyNowSummary}
             </p>
-            <div className="text-xs text-[#B8ADA0] pt-2 border-t border-[#241E19]">
-              <strong className="text-[#D4A373]">Founders: </strong>
+            <div className="text-xs text-[#3F4542] pt-2 border-t border-[#DBE3DF]">
+              <strong className="text-[#8A5A12]">Founders: </strong>
               {dossier.candidate.founderSummary}
             </div>
             {dossier.candidate.priorCompanies.length > 0 && (
@@ -541,7 +541,7 @@ export function DossierSlideOver({
                 {dossier.candidate.priorCompanies.map((org) => (
                   <span
                     key={org}
-                    className="px-2 py-0.5 rounded-md bg-[#211C17] border border-[#2A241E] font-mono text-[10px] text-[#D4A373]"
+                    className="px-2 py-0.5 rounded-md bg-[#DFE6E2] border border-[#BECEC6] font-mono text-[10px] text-[#8A5A12]"
                   >
                     {org}
                   </span>
@@ -554,19 +554,19 @@ export function DossierSlideOver({
           <div
             className={`p-4 rounded-2xl border space-y-2 ${
               hasFlags
-                ? 'bg-[#E63946]/10 border-[#E63946]/40'
-                : 'bg-[#2EC4B6]/8 border-[#2EC4B6]/30'
+                ? 'bg-[#B3122A]/10 border-[#B3122A]/40'
+                : 'bg-[#17694A]/8 border-[#17694A]/30'
             }`}
           >
             <div className="flex items-center gap-2">
               {hasFlags ? (
-                <ShieldAlert className="h-4 w-4 text-[#E63946]" />
+                <ShieldAlert className="h-4 w-4 text-[#B3122A]" />
               ) : (
-                <ShieldCheck className="h-4 w-4 text-[#2EC4B6]" />
+                <ShieldCheck className="h-4 w-4 text-[#17694A]" />
               )}
               <h3
                 className={`font-display text-sm font-semibold ${
-                  hasFlags ? 'text-[#E63946]' : 'text-[#2EC4B6]'
+                  hasFlags ? 'text-[#B3122A]' : 'text-[#17694A]'
                 }`}
               >
                 {hasFlags
@@ -575,20 +575,20 @@ export function DossierSlideOver({
               </h3>
             </div>
             {hasFlags ? (
-              <ul className="space-y-1.5 text-xs text-[#F5EFE6]/90 list-disc pl-5">
+              <ul className="space-y-1.5 text-xs text-[#14171A]/90 list-disc pl-5">
                 {dossier.antiThesisHits.map((hit) => (
                   <li key={`anti-${hit}`}>
-                    <strong className="text-[#E63946]">Anti-Thesis Exclusion:</strong> {hit}
+                    <strong className="text-[#B3122A]">Anti-Thesis Exclusion:</strong> {hit}
                   </li>
                 ))}
                 {dossier.hypeTrapFlags.map((flag) => (
                   <li key={`hype-${flag}`}>
-                    <strong className="text-[#E07A5F]">Hype Trap Flag:</strong> {flag}
+                    <strong className="text-[#D93A0F]">Hype Trap Flag:</strong> {flag}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-[#B8ADA0]">
+              <p className="text-xs text-[#3F4542]">
                 Zero anti-thesis exclusions matched and zero vanity-hype / thin-wrapper patterns triggered.
               </p>
             )}
@@ -596,41 +596,41 @@ export function DossierSlideOver({
 
           {/* Live Harvest Telemetry (when present) */}
           {dossier.liveHarvest && (
-            <div className="p-4 rounded-2xl bg-[#191512] border border-[#2EC4B6]/30 space-y-2.5">
+            <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#17694A]/30 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-[#2EC4B6]">
+                <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-[#17694A]">
                   <Globe className="h-4 w-4" />
                   Live GitHub &amp; Web Harvest Telemetry
                 </span>
-                <span className="font-mono text-[11px] text-[#857A6D]">
+                <span className="font-mono text-[11px] text-[#626A66]">
                   {dossier.liveHarvest.latencyMs}ms
                 </span>
               </div>
-              <p className="text-xs text-[#B8ADA0]">{dossier.liveHarvest.note}</p>
+              <p className="text-xs text-[#3F4542]">{dossier.liveHarvest.note}</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                 {dossier.liveHarvest.githubFetched && (
                   <>
-                    <div className="p-2 rounded-lg bg-[#13100E] border border-[#2A241E]">
-                      <div className="text-[#857A6D] text-[9px]">GH STARS</div>
-                      <div className="text-[#F5EFE6] font-semibold">
+                    <div className="p-2 rounded-lg bg-[#ECF1EE] border border-[#BECEC6]">
+                      <div className="text-[#626A66] text-[9px]">GH STARS</div>
+                      <div className="text-[#14171A] font-semibold">
                         {dossier.liveHarvest.githubStars?.toLocaleString() ?? '—'}
                       </div>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#13100E] border border-[#2A241E]">
-                      <div className="text-[#857A6D] text-[9px]">FORKS</div>
-                      <div className="text-[#F5EFE6] font-semibold">
+                    <div className="p-2 rounded-lg bg-[#ECF1EE] border border-[#BECEC6]">
+                      <div className="text-[#626A66] text-[9px]">FORKS</div>
+                      <div className="text-[#14171A] font-semibold">
                         {dossier.liveHarvest.githubForks?.toLocaleString() ?? '—'}
                       </div>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#13100E] border border-[#2A241E]">
-                      <div className="text-[#857A6D] text-[9px]">LANGUAGE</div>
-                      <div className="text-[#2EC4B6] font-semibold">
+                    <div className="p-2 rounded-lg bg-[#ECF1EE] border border-[#BECEC6]">
+                      <div className="text-[#626A66] text-[9px]">LANGUAGE</div>
+                      <div className="text-[#17694A] font-semibold">
                         {dossier.liveHarvest.githubLanguage ?? '—'}
                       </div>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#13100E] border border-[#2A241E]">
-                      <div className="text-[#857A6D] text-[9px]">OPEN ISSUES</div>
-                      <div className="text-[#F5EFE6] font-semibold">
+                    <div className="p-2 rounded-lg bg-[#ECF1EE] border border-[#BECEC6]">
+                      <div className="text-[#626A66] text-[9px]">OPEN ISSUES</div>
+                      <div className="text-[#14171A] font-semibold">
                         {dossier.liveHarvest.githubOpenIssues ?? '—'}
                       </div>
                     </div>
@@ -642,7 +642,7 @@ export function DossierSlideOver({
                   {dossier.liveHarvest.websiteSignals.map((sig) => (
                     <span
                       key={sig}
-                      className="px-2 py-0.5 rounded bg-[#2EC4B6]/12 text-[#2EC4B6] font-mono text-[10px]"
+                      className="px-2 py-0.5 rounded bg-[#17694A]/12 text-[#17694A] font-mono text-[10px]"
                     >
                       {sig}
                     </span>
@@ -653,34 +653,34 @@ export function DossierSlideOver({
           )}
 
           {/* Cited Signals [S1..S5] */}
-          <div className="p-4 rounded-2xl bg-[#191512] border border-[#2A241E] space-y-3">
+          <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#BECEC6] space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+              <h3 className="font-display text-sm font-semibold text-[#14171A]">
                 Cited Evidence Signals ({dossier.signals.length})
               </h3>
-              <span className="font-mono text-[10px] text-[#857A6D]">GROUNDED [S1..S5]</span>
+              <span className="font-mono text-[10px] text-[#626A66]">GROUNDED [S1..S5]</span>
             </div>
             <div className="space-y-2">
               {dossier.signals.map((sig) => (
                 <div
                   key={sig.id}
-                  className="p-3 rounded-xl bg-[#13100E] border border-[#241E19] flex items-start justify-between gap-3"
+                  className="p-3 rounded-xl bg-[#ECF1EE] border border-[#DBE3DF] flex items-start justify-between gap-3"
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-[#E07A5F]/18 text-[#E07A5F] font-mono text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 rounded bg-[#D93A0F]/18 text-[#D93A0F] font-mono text-[10px] font-bold">
                         [{sig.id}]
                       </span>
-                      <span className="text-xs font-semibold text-[#F5EFE6]">{sig.label}</span>
-                      <span className="text-[10px] font-mono text-[#857A6D] uppercase">
+                      <span className="text-xs font-semibold text-[#14171A]">{sig.label}</span>
+                      <span className="text-[10px] font-mono text-[#626A66] uppercase">
                         {sig.channel}
                       </span>
                     </div>
-                    <p className="text-xs text-[#B8ADA0] leading-relaxed">{sig.evidence}</p>
+                    <p className="text-xs text-[#3F4542] leading-relaxed">{sig.evidence}</p>
                   </div>
                   <span
                     className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                      sig.weightDelta >= 0 ? 'text-[#2EC4B6]' : 'text-[#E63946]'
+                      sig.weightDelta >= 0 ? 'text-[#17694A]' : 'text-[#B3122A]'
                     }`}
                   >
                     {sig.weightDelta >= 0 ? `+${sig.weightDelta}` : sig.weightDelta}
@@ -691,13 +691,13 @@ export function DossierSlideOver({
           </div>
 
           {/* Warm-Intro Path & Grounded Partner Cold Note */}
-          <div className="p-4 rounded-2xl bg-[#191512] border border-[#E07A5F]/35 space-y-3">
+          <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#D93A0F]/35 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+                <h3 className="font-display text-sm font-semibold text-[#14171A]">
                   Warm-Intro Path &amp; Grounded Partner Cold Note
                 </h3>
-                <p className="text-xs text-[#D4A373] mt-0.5">
+                <p className="text-xs text-[#8A5A12] mt-0.5">
                   {dossier.warmIntro.bestPathType.replaceAll('_', ' ')} ·{' '}
                   {dossier.warmIntro.mutualBridgeHint}
                 </p>
@@ -705,7 +705,7 @@ export function DossierSlideOver({
               <button
                 type="button"
                 onClick={copyColdNote}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs transition"
               >
                 {copiedNote ? (
                   <>
@@ -725,8 +725,8 @@ export function DossierSlideOver({
               <span
                 className={`px-2 py-0.5 rounded font-mono text-[10px] ${
                   dossier.warmIntro.buzzwordCheckPassed
-                    ? 'bg-[#2EC4B6]/15 text-[#2EC4B6]'
-                    : 'bg-[#E63946]/15 text-[#E63946]'
+                    ? 'bg-[#17694A]/15 text-[#17694A]'
+                    : 'bg-[#B3122A]/15 text-[#B3122A]'
                 }`}
               >
                 {dossier.warmIntro.buzzwordCheckPassed
@@ -736,28 +736,28 @@ export function DossierSlideOver({
               {dossier.warmIntro.citedSignalIds.map((sid) => (
                 <span
                   key={sid}
-                  className="px-1.5 py-0.5 rounded bg-[#211C17] border border-[#2A241E] font-mono text-[10px] text-[#E07A5F]"
+                  className="px-1.5 py-0.5 rounded bg-[#DFE6E2] border border-[#BECEC6] font-mono text-[10px] text-[#D93A0F]"
                 >
                   [{sid}]
                 </span>
               ))}
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#110E0C] border border-[#2A241E] space-y-2">
-              <div className="text-xs font-mono text-[#D4A373]">
-                Subject: <span className="text-[#F5EFE6]">{dossier.warmIntro.outreachSubject}</span>
+            <div className="p-3.5 rounded-xl bg-[#EAEFEC] border border-[#BECEC6] space-y-2">
+              <div className="text-xs font-mono text-[#8A5A12]">
+                Subject: <span className="text-[#14171A]">{dossier.warmIntro.outreachSubject}</span>
               </div>
-              <p className="text-xs text-[#F5EFE6]/90 whitespace-pre-line leading-relaxed">
+              <p className="text-xs text-[#14171A]/90 whitespace-pre-line leading-relaxed">
                 {dossier.warmIntro.partnerColdNote}
               </p>
             </div>
 
             {dossier.diligenceHooks.length > 0 && (
-              <div className="pt-2 border-t border-[#241E19]">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D] mb-1.5">
+              <div className="pt-2 border-t border-[#DBE3DF]">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1.5">
                   First-Meeting Diligence Hooks
                 </div>
-                <ul className="space-y-1 text-xs text-[#B8ADA0] list-disc pl-4">
+                <ul className="space-y-1 text-xs text-[#3F4542] list-disc pl-4">
                   {dossier.diligenceHooks.map((hook) => (
                     <li key={hook}>{hook}</li>
                   ))}
@@ -767,22 +767,22 @@ export function DossierSlideOver({
           </div>
 
             {/* Collaborative Partner Owner & Timestamped Outreach / Meeting Notes Log */}
-          <div className="p-4 rounded-2xl bg-[#191512] border border-[#332B23] space-y-3.5">
+          <div className="p-4 rounded-2xl bg-[#EAEFEC] border border-[#B3C6BC] space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <MessageSquarePlus className="h-4 w-4 text-[#2EC4B6]" />
-                <h3 className="font-display text-sm font-semibold text-[#F5EFE6]">
+                <MessageSquarePlus className="h-4 w-4 text-[#17694A]" />
+                <h3 className="font-display text-sm font-semibold text-[#14171A]">
                   Partner Ownership &amp; Outreach / Meeting Log ({notes.length})
                 </h3>
               </div>
               {assignedMember ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D4A373]/15 border border-[#D4A373]/35 text-[11px] text-[#D4A373]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#8A5A12]/15 border border-[#8A5A12]/35 text-[11px] text-[#8A5A12]">
                   <span className="font-mono font-bold">{assignedMember.initials}</span>
                   <span>{assignedMember.name}</span>
                   <span className="text-[10px] opacity-80">· {assignedMember.role}</span>
                 </span>
               ) : (
-                <span className="text-[11px] font-mono text-[#857A6D]">No partner owner yet</span>
+                <span className="text-[11px] font-mono text-[#626A66]">No partner owner yet</span>
               )}
             </div>
 
@@ -793,7 +793,7 @@ export function DossierSlideOver({
                   value={noteAuthorId || ownerId || teamRoster[0]?.id || ''}
                   onChange={(e) => setNoteAuthorId(e.target.value)}
                   aria-label="Note author"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#120F0D] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#2EC4B6]"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#F6F4EE] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#17694A]"
                 >
                   {teamRoster.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -812,7 +812,7 @@ export function DossierSlideOver({
                         className={`px-2 py-1 rounded-lg text-[10px] font-mono border transition ${
                           noteKind === k
                             ? NOTE_KIND_META[k].className
-                            : 'bg-[#120F0D] text-[#857A6D] border-[#241E19] hover:text-[#F5EFE6]'
+                            : 'bg-[#F6F4EE] text-[#626A66] border-[#DBE3DF] hover:text-[#14171A]'
                         }`}
                       >
                         {NOTE_KIND_META[k].label}
@@ -828,12 +828,12 @@ export function DossierSlideOver({
                   value={noteText}
                   onChange={(e) => setNoteText(e.target.value)}
                   placeholder="Log outreach reply, founder call takeaway, reference check, or IC question..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#2EC4B6]"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#BECEC6] text-xs text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#17694A]"
                 />
                 <button
                   type="submit"
                   disabled={!noteText.trim()}
-                  className="px-3.5 py-2 rounded-xl bg-[#2EC4B6] hover:bg-[#3BD2C4] disabled:opacity-45 text-[#0E0C0A] font-semibold text-xs transition shrink-0"
+                  className="px-3.5 py-2 rounded-xl bg-[#17694A] hover:bg-[#125A3E] disabled:opacity-45 text-[#E4EAE7] font-semibold text-xs transition shrink-0"
                 >
                   Log Note
                 </button>
@@ -842,7 +842,7 @@ export function DossierSlideOver({
 
             {/* Notes Timeline */}
             {notes.length === 0 ? (
-              <div className="p-3 rounded-xl bg-[#13100E] border border-dashed border-[#2A241E] text-xs text-[#857A6D] text-center">
+              <div className="p-3 rounded-xl bg-[#ECF1EE] border border-dashed border-[#BECEC6] text-xs text-[#626A66] text-center">
                 No outreach or meeting notes logged for {dossier.candidate.companyName} yet.
               </div>
             ) : (
@@ -852,14 +852,14 @@ export function DossierSlideOver({
                   return (
                     <div
                       key={n.id}
-                      className="p-3 rounded-xl bg-[#13100E] border border-[#241E19] space-y-1.5"
+                      className="p-3 rounded-xl bg-[#ECF1EE] border border-[#DBE3DF] space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="h-6 w-6 rounded-lg bg-[#211C17] border border-[#332B23] flex items-center justify-center font-mono text-[10px] font-bold text-[#D4A373] shrink-0">
+                          <span className="h-6 w-6 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] flex items-center justify-center font-mono text-[10px] font-bold text-[#8A5A12] shrink-0">
                             {n.authorInitials}
                           </span>
-                          <span className="text-xs font-semibold text-[#F5EFE6] truncate">
+                          <span className="text-xs font-semibold text-[#14171A] truncate">
                             {n.authorName}
                           </span>
                           <span
@@ -869,20 +869,20 @@ export function DossierSlideOver({
                           </span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] font-mono text-[#857A6D]">
+                          <span className="text-[10px] font-mono text-[#626A66]">
                             {formatNoteTimestamp(n.timestamp)}
                           </span>
                           <button
                             type="button"
                             onClick={() => onDeleteNote(dossier.id, n.id)}
                             title="Delete note"
-                            className="text-[#857A6D] hover:text-[#E63946] transition"
+                            className="text-[#626A66] hover:text-[#B3122A] transition"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
                         </div>
                       </div>
-                      <p className="text-xs text-[#B8ADA0] leading-relaxed pl-8">{n.text}</p>
+                      <p className="text-xs text-[#3F4542] leading-relaxed pl-8">{n.text}</p>
                     </div>
                   );
                 })}
@@ -892,24 +892,24 @@ export function DossierSlideOver({
 
           {/* OpenTelemetry Trace Waterfall inside Dossier */}
           {runResult && runResult.spans.length > 0 && (
-            <div className="rounded-2xl bg-[#191512] border border-[#2A241E] overflow-hidden">
+            <div className="rounded-2xl bg-[#EAEFEC] border border-[#BECEC6] overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowTrace((v) => !v)}
-                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#211C17] transition"
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#DFE6E2] transition"
               >
-                <span className="inline-flex items-center gap-2 font-display text-sm font-semibold text-[#F5EFE6]">
-                  <Activity className="h-4 w-4 text-[#2EC4B6]" />
+                <span className="inline-flex items-center gap-2 font-display text-sm font-semibold text-[#14171A]">
+                  <Activity className="h-4 w-4 text-[#17694A]" />
                   OpenTelemetry 7-Node Run Trace ({runResult.totalLatencyMs}ms)
                 </span>
                 {showTrace ? (
-                  <ChevronUp className="h-4 w-4 text-[#857A6D]" />
+                  <ChevronUp className="h-4 w-4 text-[#626A66]" />
                 ) : (
-                  <ChevronDown className="h-4 w-4 text-[#857A6D]" />
+                  <ChevronDown className="h-4 w-4 text-[#626A66]" />
                 )}
               </button>
               {showTrace && (
-                <div className="p-4 pt-1 border-t border-[#241E19]">
+                <div className="p-4 pt-1 border-t border-[#DBE3DF]">
                   <TraceWaterfall
                     spans={runResult.spans}
                     totalLatencyMs={runResult.totalLatencyMs}
@@ -1011,18 +1011,18 @@ export function DiscoveryRadarView({
       >
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#F5EFE6] tracking-tight">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#14171A] tracking-tight">
               Discovery Radar
             </h2>
             {runResult && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#211C17] border border-[#2A241E] font-mono text-[10px] text-[#2EC4B6]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#DFE6E2] border border-[#BECEC6] font-mono text-[10px] text-[#17694A]">
                 {runResult.providerUsed} · {runResult.totalLatencyMs}ms · $
                 {runResult.totalCostUsd.toFixed(4)}
               </span>
             )}
           </div>
-          <p className="text-xs text-[#857A6D] mt-0.5">
-            <span className="text-[#D4A373] font-medium">{workspaceName}</span> · {mandate.mandateTitle} · Check {mandate.targetCheckRange}
+          <p className="text-xs text-[#626A66] mt-0.5">
+            <span className="text-[#8A5A12] font-medium">{workspaceName}</span> · {mandate.mandateTitle} · Check {mandate.targetCheckRange}
           </p>
         </div>
 
@@ -1031,7 +1031,7 @@ export function DiscoveryRadarView({
             type="button"
             disabled={isScanning}
             onClick={() => void onRunScan(false)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] disabled:opacity-60 text-[#0E0C0A] font-semibold text-xs transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] disabled:opacity-60 text-[#E4EAE7] font-semibold text-xs transition"
           >
             {isScanning ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1045,7 +1045,7 @@ export function DiscoveryRadarView({
             type="button"
             disabled={isScanning}
             onClick={() => void onRunScan(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#2EC4B6]/40 text-xs font-medium text-[#2EC4B6] disabled:opacity-60 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#17694A]/40 text-xs font-medium text-[#17694A] disabled:opacity-60 transition"
             title="Fetch live GitHub and web signals for all candidates"
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -1056,9 +1056,9 @@ export function DiscoveryRadarView({
             type="button"
             onClick={onDownloadDigest}
             disabled={!runResult}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] disabled:opacity-40 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-xs font-medium text-[#14171A] disabled:opacity-40 transition"
           >
-            <Download className="h-3.5 w-3.5 text-[#D4A373]" />
+            <Download className="h-3.5 w-3.5 text-[#8A5A12]" />
             Partner Digest (HTML)
           </button>
 
@@ -1066,9 +1066,9 @@ export function DiscoveryRadarView({
             type="button"
             onClick={onExportCsv}
             disabled={!runResult}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] disabled:opacity-40 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-xs font-medium text-[#14171A] disabled:opacity-40 transition"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#2EC4B6]" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#17694A]" />
             Affinity CSV
           </button>
 
@@ -1076,16 +1076,16 @@ export function DiscoveryRadarView({
             type="button"
             onClick={handleSlackCopy}
             disabled={!runResult}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] disabled:opacity-40 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-xs font-medium text-[#14171A] disabled:opacity-40 transition"
           >
             {copiedSlack ? (
               <>
-                <Check className="h-3.5 w-3.5 text-[#2EC4B6]" />
+                <Check className="h-3.5 w-3.5 text-[#17694A]" />
                 Slack Copied
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-[#E07A5F]" />
+                <Copy className="h-3.5 w-3.5 text-[#D93A0F]" />
                 Copy Slack Alert
               </>
             )}
@@ -1096,68 +1096,68 @@ export function DiscoveryRadarView({
       {/* 5-Card KPI Telemetry Strip */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div data-gsap-card className="espresso-card rounded-2xl p-4">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
             Startups Scanned
           </div>
-          <div className="font-mono text-2xl font-bold text-[#F5EFE6] tabular-nums mt-1">
+          <div className="font-mono text-2xl font-bold text-[#14171A] tabular-nums mt-1">
             {runResult?.summary.totalScanned ?? 0}
           </div>
-          <div className="text-[11px] text-[#857A6D] mt-0.5">Active universe</div>
+          <div className="text-[11px] text-[#626A66] mt-0.5">Active universe</div>
         </div>
 
         <div data-gsap-card className="espresso-card rounded-2xl p-4">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#E07A5F]">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[#D93A0F]">
             Tier-1 Meet Now
           </div>
-          <div className="font-mono text-2xl font-bold text-[#E07A5F] tabular-nums mt-1">
+          <div className="font-mono text-2xl font-bold text-[#D93A0F] tabular-nums mt-1">
             {runResult?.summary.tier1Count ?? 0}
           </div>
-          <div className="text-[11px] text-[#B8ADA0] mt-0.5">Partner priority</div>
+          <div className="text-[11px] text-[#3F4542] mt-0.5">Partner priority</div>
         </div>
 
         <div data-gsap-card className="espresso-card rounded-2xl p-4">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#E63946]">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[#B3122A]">
             Hype Traps Caught
           </div>
-          <div className="font-mono text-2xl font-bold text-[#E63946] tabular-nums mt-1">
+          <div className="font-mono text-2xl font-bold text-[#B3122A] tabular-nums mt-1">
             {runResult?.summary.hypeTrapsCaught ?? 0}
           </div>
-          <div className="text-[11px] text-[#B8ADA0] mt-0.5">
+          <div className="text-[11px] text-[#3F4542] mt-0.5">
             {runResult?.summary.filteredOutCount ?? 0} filtered anti-thesis
           </div>
         </div>
 
         <div data-gsap-card className="espresso-card rounded-2xl p-4">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#D4A373]">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[#8A5A12]">
             Avg Thesis Fit
           </div>
-          <div className="font-mono text-2xl font-bold text-[#D4A373] tabular-nums mt-1">
+          <div className="font-mono text-2xl font-bold text-[#8A5A12] tabular-nums mt-1">
             {runResult?.summary.avgThesisFit ?? 0}
-            <span className="text-xs text-[#857A6D] font-normal">/100</span>
+            <span className="text-xs text-[#626A66] font-normal">/100</span>
           </div>
-          <div className="text-[11px] text-[#857A6D] mt-0.5">
+          <div className="text-[11px] text-[#626A66] mt-0.5">
             Avg Velocity: {runResult?.summary.avgVelocity ?? 0}
           </div>
         </div>
 
         <div data-gsap-card className="espresso-card rounded-2xl p-4 col-span-2 md:col-span-1">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
             Skeptic Audit
           </div>
           <div className="mt-1.5">
             {runResult?.summary.skepticRerankTriggered ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E63946]/15 border border-[#E63946]/40 text-xs font-mono font-semibold text-[#E63946]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#B3122A]/15 border border-[#B3122A]/40 text-xs font-mono font-semibold text-[#B3122A]">
                 <ShieldAlert className="h-3.5 w-3.5" />
                 Re-Ranked
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#2EC4B6]/15 border border-[#2EC4B6]/35 text-xs font-mono font-semibold text-[#2EC4B6]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#17694A]/15 border border-[#17694A]/35 text-xs font-mono font-semibold text-[#17694A]">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Verified Clean
               </span>
             )}
           </div>
-          <div className="text-[11px] text-[#857A6D] mt-1">Adversarial pass</div>
+          <div className="text-[11px] text-[#626A66] mt-1">Adversarial pass</div>
         </div>
       </div>
 
@@ -1188,23 +1188,23 @@ export function DiscoveryRadarView({
       <div data-gsap-card className="espresso-card rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h3 className="font-display text-base sm:text-lg font-bold text-[#F5EFE6]">
+            <h3 className="font-display text-base sm:text-lg font-bold text-[#14171A]">
               Ranked Startup Dossiers ({filteredDossiers.length})
             </h3>
-            <p className="text-xs text-[#857A6D]">
+            <p className="text-xs text-[#626A66]">
               Click any startup row to open its full 4-axis dossier, [S1..S5] signals &amp; warm-intro note
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[#857A6D] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-3.5 w-3.5 text-[#626A66] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search company or sector..."
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
+                className="pl-8 pr-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
               />
             </div>
 
@@ -1214,7 +1214,7 @@ export function DiscoveryRadarView({
                 setSortBy(e.target.value as 'conviction' | 'fit' | 'velocity')
               }
               aria-label="Sort startups"
-              className="px-3 py-1.5 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
+              className="px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
             >
               <option value="conviction">Sort: Composite Conviction</option>
               <option value="fit">Sort: Thesis Fit</option>
@@ -1248,8 +1248,8 @@ export function DiscoveryRadarView({
                 onClick={() => setTierFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
                   active
-                    ? 'bg-[#E07A5F] text-[#0E0C0A] border-[#E07A5F] font-semibold'
-                    : 'bg-[#13100E] text-[#B8ADA0] border-[#2A241E] hover:border-[#3D342B] hover:text-[#F5EFE6]'
+                    ? 'bg-[#D93A0F] text-[#E4EAE7] border-[#D93A0F] font-semibold'
+                    : 'bg-[#ECF1EE] text-[#3F4542] border-[#BECEC6] hover:border-[#9EB2A8] hover:text-[#14171A]'
                 }`}
               >
                 {tab.label}
@@ -1261,7 +1261,7 @@ export function DiscoveryRadarView({
         {/* Ranked Cards */}
         <div className="space-y-2.5">
           {filteredDossiers.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#857A6D] rounded-xl bg-[#13100E] border border-[#2A241E]">
+            <div className="py-12 text-center text-xs text-[#626A66] rounded-xl bg-[#ECF1EE] border border-[#BECEC6]">
               {isScanning
                 ? 'Running 7-node sourcing scan...'
                 : 'No startups match this filter. Try switching filter pills or scouting a live URL.'}
@@ -1283,18 +1283,18 @@ export function DiscoveryRadarView({
                   onClick={() => onSelectDossier(d)}
                   className={`w-full text-left p-4 rounded-xl border transition flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
                     isSelected
-                      ? 'bg-[#231D18] border-[#E07A5F]'
-                      : 'bg-[#13100E] border-[#2A241E] hover:border-[#3D342B] hover:bg-[#191512]'
+                      ? 'bg-[#D7E1DC] border-[#D93A0F]'
+                      : 'bg-[#ECF1EE] border-[#BECEC6] hover:border-[#9EB2A8] hover:bg-[#EAEFEC]'
                   }`}
                 >
                   {/* Left: Rank + Identity */}
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <div className="h-9 w-9 rounded-xl bg-[#211C17] border border-[#2A241E] flex items-center justify-center font-mono text-xs font-bold text-[#D4A373] shrink-0">
+                    <div className="h-9 w-9 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] flex items-center justify-center font-mono text-xs font-bold text-[#8A5A12] shrink-0">
                       #{idx + 1}
                     </div>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-sm sm:text-base font-bold text-[#F5EFE6]">
+                        <span className="font-display text-sm sm:text-base font-bold text-[#14171A]">
                           {d.candidate.companyName}
                         </span>
                         <span
@@ -1308,33 +1308,33 @@ export function DiscoveryRadarView({
                           {timing.label}
                         </span>
                         {d.reRankedBySkeptic && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#E63946]/18 text-[#E63946] border border-[#E63946]/35">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#B3122A]/18 text-[#B3122A] border border-[#B3122A]/35">
                             <AlertTriangle className="h-2.5 w-2.5" />
                             Skeptic Re-Rank
                           </span>
                         )}
                         {isIcReady && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#E07A5F]/15 text-[#E07A5F] border border-[#E07A5F]/35">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#D93A0F]/15 text-[#D93A0F] border border-[#D93A0F]/35">
                             <FileJson className="h-2.5 w-2.5" />
                             IC Handoff Ready
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#B8ADA0] line-clamp-1">
+                      <p className="text-xs text-[#3F4542] line-clamp-1">
                         {d.whyNowSummary}
                       </p>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#857A6D]">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#626A66]">
                         <span>{d.candidate.sector}</span>
                         <span>·</span>
                         <span>{d.candidate.stage}</span>
                         <span>·</span>
                         <span>{d.candidate.geography}</span>
                         <span>·</span>
-                        <span className="text-[#D4A373]">{st.replaceAll('_', ' ')}</span>
+                        <span className="text-[#8A5A12]">{st.replaceAll('_', ' ')}</span>
                         {ownerMember && (
                           <>
                             <span>·</span>
-                            <span className="text-[#2EC4B6]">
+                            <span className="text-[#17694A]">
                               Owner: {ownerMember.initials} ({ownerMember.name.split(' ')[0]})
                             </span>
                           </>
@@ -1342,7 +1342,7 @@ export function DiscoveryRadarView({
                         {noteCount > 0 && (
                           <>
                             <span>·</span>
-                            <span className="text-[#B8ADA0]">
+                            <span className="text-[#3F4542]">
                               {noteCount} note{noteCount === 1 ? '' : 's'}
                             </span>
                           </>
@@ -1354,7 +1354,7 @@ export function DiscoveryRadarView({
                   {/* Right: Sparkline + Scores */}
                   <div className="flex flex-wrap items-center gap-4 lg:gap-5 shrink-0 pl-12 lg:pl-0">
                     <div>
-                      <div className="text-[9px] font-mono uppercase text-[#857A6D] mb-0.5">
+                      <div className="text-[9px] font-mono uppercase text-[#626A66] mb-0.5">
                         6M Velocity
                       </div>
                       <MomentumSparkline
@@ -1367,18 +1367,18 @@ export function DiscoveryRadarView({
 
                     <div className="flex items-center gap-3 font-mono tabular-nums">
                       <div className="text-right">
-                        <div className="text-[9px] text-[#857A6D]">FIT</div>
-                        <div className="text-sm font-bold text-[#F5EFE6]">{d.thesisFitScore}</div>
+                        <div className="text-[9px] text-[#626A66]">FIT</div>
+                        <div className="text-sm font-bold text-[#14171A]">{d.thesisFitScore}</div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[9px] text-[#857A6D]">VEL</div>
-                        <div className="text-sm font-bold text-[#2EC4B6]">
+                        <div className="text-[9px] text-[#626A66]">VEL</div>
+                        <div className="text-sm font-bold text-[#17694A]">
                           {d.momentumVelocityScore}
                         </div>
                       </div>
-                      <div className="px-2.5 py-1.5 rounded-xl bg-[#211C17] border border-[#2A241E] text-center min-w-[56px]">
-                        <div className="text-[9px] text-[#857A6D]">SCORE</div>
-                        <div className="text-base font-bold text-[#E07A5F] leading-none mt-0.5">
+                      <div className="px-2.5 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-center min-w-[56px]">
+                        <div className="text-[9px] text-[#626A66]">SCORE</div>
+                        <div className="text-base font-bold text-[#D93A0F] leading-none mt-0.5">
                           {d.compositeConvictionScore}
                         </div>
                       </div>
@@ -1397,18 +1397,18 @@ export function DiscoveryRadarView({
           <button
             type="button"
             onClick={() => setShowWaterfall((v) => !v)}
-            className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#1D1814] transition"
+            className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[#DFE6E2] transition"
           >
             <div className="flex items-center gap-2.5">
-              <Activity className="h-4 w-4 text-[#2EC4B6]" />
-              <span className="font-display text-sm font-semibold text-[#F5EFE6]">
+              <Activity className="h-4 w-4 text-[#17694A]" />
+              <span className="font-display text-sm font-semibold text-[#14171A]">
                 OpenTelemetry Execution Waterfall
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#211C17] font-mono text-[10px] text-[#B8ADA0]">
+              <span className="px-2 py-0.5 rounded bg-[#DFE6E2] font-mono text-[10px] text-[#3F4542]">
                 {runResult.spans.length} Spans · {runResult.totalLatencyMs}ms
               </span>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[#857A6D]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[#626A66]">
               <Clock className="h-3.5 w-3.5" />
               {showWaterfall ? 'Hide Spans' : 'Inspect Spans'}
               {showWaterfall ? (
@@ -1419,7 +1419,7 @@ export function DiscoveryRadarView({
             </span>
           </button>
           {showWaterfall && (
-            <div className="px-5 pb-5 pt-2 border-t border-[#2A241E]">
+            <div className="px-5 pb-5 pt-2 border-t border-[#BECEC6]">
               <TraceWaterfall
                 spans={runResult.spans}
                 totalLatencyMs={runResult.totalLatencyMs}

@@ -125,10 +125,10 @@ export function BacktestLabView() {
   return (
     <div className="space-y-6">
       <div>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6]">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
           Point-in-Time Historical Thesis Backtesting Engine
         </span>
-        <h1 className="font-display text-2xl font-bold text-[#F5EFE6] mt-0.5">
+        <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
           Anti-Lookahead Retrospective Evaluator (Recall@K · Precision@K · Lead Time)
         </h1>
       </div>
@@ -136,36 +136,36 @@ export function BacktestLabView() {
       <section className="espresso-card rounded-2xl p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2">
-            <label className="block font-mono text-[10px] uppercase text-[#857A6D] mb-1">Backtest Run Name</label>
+            <label className="block font-mono text-[10px] uppercase text-[#626A66] mb-1">Backtest Run Name</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
             />
           </div>
           <div>
-            <label className="block font-mono text-[10px] uppercase text-[#857A6D] mb-1">
+            <label className="block font-mono text-[10px] uppercase text-[#626A66] mb-1">
               Strict Cutoff Date (asOfDate)
             </label>
             <input
               type="date"
               value={asOfDate}
               onChange={(e) => setAsOfDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-xs text-[#F5EFE6]"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-xs text-[#14171A]"
             />
           </div>
         </div>
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="font-mono text-[10px] uppercase text-[#857A6D]">
+            <label className="font-mono text-[10px] uppercase text-[#626A66]">
               User-Supplied Historical Cohort JSON (Dated Signals &amp; Realized Outcomes)
             </label>
             <button
               type="button"
               onClick={() => setCohortJson(USER_EDITABLE_COHORT_TEMPLATE)}
-              className="px-2.5 py-1 rounded-lg bg-[#211C17] border border-[#332B23] font-mono text-[10px] text-[#D4A373]"
+              className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12]"
             >
               Load Editable JSON Format Template
             </button>
@@ -175,12 +175,12 @@ export function BacktestLabView() {
             value={cohortJson}
             onChange={(e) => setCohortJson(e.target.value)}
             placeholder="Paste an array of historical companies with dated pre-cutoff signals and actual outcomes. Any signal observed after asOfDate is strictly masked out to prevent look-ahead bias."
-            className="w-full px-3 py-2.5 rounded-xl bg-[#120F0D] border border-[#2F2821] font-mono text-xs text-[#F5EFE6]"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-xs text-[#14171A]"
           />
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-[#E63946]/15 border border-[#E63946]/40 text-xs text-[#F5EFE6]">
+          <div className="p-3 rounded-xl bg-[#B3122A]/15 border border-[#B3122A]/40 text-xs text-[#14171A]">
             {errorMsg}
           </div>
         )}
@@ -190,7 +190,7 @@ export function BacktestLabView() {
             type="button"
             disabled={running}
             onClick={() => void handleRunBacktest()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E07A5F] hover:bg-[#EA8A70] text-[#0E0C0A] font-semibold text-xs disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
           >
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             Run Point-in-Time Backtest
@@ -200,48 +200,48 @@ export function BacktestLabView() {
 
       {activeResult && (
         <section className="espresso-card rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A241E] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#BECEC6] pb-3">
             <div>
-              <h2 className="font-display text-base font-bold text-[#F5EFE6]">{activeResult.name}</h2>
-              <p className="text-xs font-mono text-[#2EC4B6]">
+              <h2 className="font-display text-base font-bold text-[#14171A]">{activeResult.name}</h2>
+              <p className="text-xs font-mono text-[#17694A]">
                 Cutoff: {activeResult.asOfDate} · Masked {activeResult.lookAheadSignalsStripped} post-cutoff signals (zero look-ahead leakage)
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#2EC4B6]/15 font-mono text-[10px] text-[#2EC4B6]">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#17694A]/15 font-mono text-[10px] text-[#17694A]">
               <ShieldCheck className="h-3.5 w-3.5" />
               Point-in-Time Verified
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] text-[#857A6D]">Coverage @ Cutoff</div>
-              <div className="text-lg font-bold text-[#F5EFE6] mt-0.5">{activeResult.coveragePct}%</div>
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] text-[#626A66]">Coverage @ Cutoff</div>
+              <div className="text-lg font-bold text-[#14171A] mt-0.5">{activeResult.coveragePct}%</div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] text-[#857A6D]">Recall@K (Top Bucket)</div>
-              <div className="text-lg font-bold text-[#2EC4B6] mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] text-[#626A66]">Recall@K (Top Bucket)</div>
+              <div className="text-lg font-bold text-[#17694A] mt-0.5">
                 {activeResult.metricsByK[0]?.recallAtKPct ?? 0}%
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] text-[#857A6D]">Precision@K</div>
-              <div className="text-lg font-bold text-[#D4A373] mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] text-[#626A66]">Precision@K</div>
+              <div className="text-lg font-bold text-[#8A5A12] mt-0.5">
                 {activeResult.metricsByK[0]?.precisionAtKPct ?? 0}%
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] text-[#857A6D]">Mean Lead Time</div>
-              <div className="text-lg font-bold text-[#E07A5F] mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] text-[#626A66]">Mean Lead Time</div>
+              <div className="text-lg font-bold text-[#D93A0F] mt-0.5">
                 {activeResult.meanDiscoveryLeadTimeDays !== null ? `${activeResult.meanDiscoveryLeadTimeDays}d` : 'N/A'}
               </div>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#120F0D] border border-[#D4A373]/30 text-[11px] text-[#B8ADA0] flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 text-[#D4A373] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#8A5A12]/30 text-[11px] text-[#3F4542] flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-[#8A5A12] shrink-0 mt-0.5" />
             <div>
-              <strong className="text-[#D4A373]">Honest Backtest Limitation Disclosure:</strong>{' '}
+              <strong className="text-[#8A5A12]">Honest Backtest Limitation Disclosure:</strong>{' '}
               {activeResult.survivorshipBiasDisclosure} {activeResult.limitations.join(' ')}
             </div>
           </div>
@@ -250,12 +250,12 @@ export function BacktestLabView() {
 
       {/* Saved Runs */}
       <section className="espresso-card rounded-2xl p-5 space-y-3">
-        <h3 className="font-display text-base font-bold text-[#F5EFE6] flex items-center gap-2">
-          <History className="h-4 w-4 text-[#D4A373]" />
+        <h3 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
+          <History className="h-4 w-4 text-[#8A5A12]" />
           Saved Historical Backtests ({backtests.length})
         </h3>
         {backtests.length === 0 ? (
-          <p className="text-xs text-[#857A6D]">No backtest runs saved in this workspace yet.</p>
+          <p className="text-xs text-[#626A66]">No backtest runs saved in this workspace yet.</p>
         ) : (
           <div className="space-y-2">
             {backtests.map((b) => (
@@ -263,15 +263,15 @@ export function BacktestLabView() {
                 key={b.id}
                 type="button"
                 onClick={() => setActiveResult(b)}
-                className="w-full p-3 rounded-xl bg-[#120F0D] hover:bg-[#191512] border border-[#26201B] text-left flex flex-wrap items-center justify-between gap-2 text-xs"
+                className="w-full p-3 rounded-xl bg-[#F6F4EE] hover:bg-[#EAEFEC] border border-[#D7E1DC] text-left flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div>
-                  <div className="font-semibold text-[#F5EFE6]">{b.name}</div>
-                  <div className="font-mono text-[10px] text-[#857A6D]">
+                  <div className="font-semibold text-[#14171A]">{b.name}</div>
+                  <div className="font-mono text-[10px] text-[#626A66]">
                     Cutoff {b.asOfDate} · {b.cohortSize} cos · Masked {b.lookAheadSignalsStripped} future signals
                   </div>
                 </div>
-                <span className="font-mono text-[#2EC4B6]">Coverage {b.coveragePct}%</span>
+                <span className="font-mono text-[#17694A]">Coverage {b.coveragePct}%</span>
               </button>
             ))}
           </div>

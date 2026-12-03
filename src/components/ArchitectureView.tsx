@@ -21,7 +21,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 1,
     code: 'N1',
     name: 'Thesis Deconstructor',
-    accent: '#E07A5F',
+    accent: '#D93A0F',
     role: 'Normalizes partner fund mandate into weighted positive keyword vectors, stage/geo targets, and hard anti-thesis exclusion patterns.',
     inputs: 'SourcingMandate JSON (Fund, Thesis, Keywords, Exclusions)',
     outputs: 'deconstructedVectors { positiveVectors, antiThesisGuards, targetStage, targetGeo }',
@@ -32,7 +32,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 2,
     code: 'N2',
     name: 'Live Signal Harvester',
-    accent: '#2EC4B6',
+    accent: '#17694A',
     role: 'Pulls real-time GitHub REST repo stats (stars, forks, language, pushedAt) and fetches public startup landing pages via SSRF-guarded HTTP.',
     inputs: 'websiteUrl, githubRepo (owner/repo)',
     outputs: 'LiveHarvestResult + live telemetry evidence signals',
@@ -43,7 +43,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 3,
     code: 'N3',
     name: 'Founder Pedigree Graph',
-    accent: '#D4A373',
+    accent: '#8A5A12',
     role: 'Scores technical/operator founder alumni graphs (Stripe, Cloudflare, Razorpay, Epic, IIT/Stanford/HUL/Zepto) against domain-specific execution needs.',
     inputs: 'founderSummary, priorCompanies, sector',
     outputs: 'dimensions.founderPedigree (0–100) + [S1..S2] pedigree citations',
@@ -54,7 +54,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 4,
     code: 'N4',
     name: 'Multi-Axis Velocity Scorer',
-    accent: '#2EC4B6',
+    accent: '#17694A',
     role: 'Computes 4-axis SignalDimensionScores (Pedigree, Product Velocity, Market Pull, Thesis Fit), 6-month sparkline trajectory, and Timing Window classification.',
     inputs: 'GitHub growth, commits, hiring velocity, traction note, live harvest',
     outputs: 'thesisFitScore, momentumVelocityScore, timingWindow, sparkline6m',
@@ -65,7 +65,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 5,
     code: 'N5',
     name: 'Adversarial Skeptic Hype-Filter',
-    accent: '#E63946',
+    accent: '#B3122A',
     role: 'Red-teams high-noise startups for thin wrapper patterns, waitlist-only vanity hype, zero enterprise retention, or explicit anti-thesis hits—triggering automatic re-ranking.',
     inputs: 'Candidate signals, pitch text, antiThesisGuards, velocity-to-fit ratio',
     outputs: 'hypeTrapFlags[], antiThesisHits[], reRankedBySkeptic, final convictionTier',
@@ -76,7 +76,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 6,
     code: 'N6',
     name: 'Warm-Intro & Note Synthesizer',
-    accent: '#E07A5F',
+    accent: '#D93A0F',
     role: 'Selects highest-probability intro path (Alumni Operator, Angel Co-investor, OSS Community, Direct Partner Note) and drafts a crisp cold note citing [S1..S5].',
     inputs: 'Ranked signals, priorCompanies, founderSummary, mandate.partnerName',
     outputs: 'WarmIntroPlan { bestPathType, mutualBridgeHint, partnerColdNote, buzzwordCheckPassed }',
@@ -87,7 +87,7 @@ const ARCH_NODES: ArchNode[] = [
     id: 7,
     code: 'N7',
     name: 'Digest, CRM & OTel Telemetry',
-    accent: '#D4A373',
+    accent: '#8A5A12',
     role: 'Packages printable Weekly Partner Digest HTML, Affinity CRM CSV export, Slack Sourcing Alert markdown, and OpenTelemetry trace spans with latency & cost accounting.',
     inputs: 'RankedStartupDossier[], execution timings, token/cost estimates',
     outputs: 'DiscoveryRunResult { weeklyDigestHtml, affinityCrmCsv, slackAlertMarkdown, spans[] }',
@@ -110,27 +110,27 @@ export function ArchitectureView() {
       <div data-gsap-card className="espresso-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#E07A5F]/15 text-[#E07A5F] border border-[#E07A5F]/30">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider bg-[#D93A0F]/15 text-[#D93A0F] border border-[#D93A0F]/30">
               <Cpu className="h-3.5 w-3.5" />
               7-Node Hybrid Sourcing Pipeline
             </span>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F5EFE6] mt-2.5 tracking-tight">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#14171A] mt-2.5 tracking-tight">
               ThesisRadar Sourcing &amp; Skeptic Hype-Filter Architecture
             </h2>
-            <p className="text-sm text-[#B8ADA0] mt-1.5 leading-relaxed">
+            <p className="text-sm text-[#3F4542] mt-1.5 leading-relaxed">
               Deterministic signal scoring &amp; SSRF-safe live harvesting form the zero-hallucination
               backbone, paired with an adversarial Skeptic Hype-Filter and optional BYOK LLM
               outreach enrichment. Click any node below to inspect its contract &amp; guardrails.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2.5 text-xs font-mono shrink-0">
-            <div className="px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E]">
-              <div className="text-[#857A6D] text-[10px]">ENGINE MODE</div>
-              <div className="text-[#2EC4B6] font-semibold mt-0.5">Local + BYOK</div>
+            <div className="px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6]">
+              <div className="text-[#626A66] text-[10px]">ENGINE MODE</div>
+              <div className="text-[#17694A] font-semibold mt-0.5">Local + BYOK</div>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E]">
-              <div className="text-[#857A6D] text-[10px]">SECURITY</div>
-              <div className="text-[#D4A373] font-semibold mt-0.5">SSRF Guarded</div>
+            <div className="px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6]">
+              <div className="text-[#626A66] text-[10px]">SECURITY</div>
+              <div className="text-[#8A5A12] font-semibold mt-0.5">SSRF Guarded</div>
             </div>
           </div>
         </div>
@@ -139,10 +139,10 @@ export function ArchitectureView() {
       {/* Inline SVG Schematic Diagram */}
       <div data-gsap-card className="espresso-card rounded-2xl p-4 sm:p-6 overflow-x-auto">
         <div className="flex items-center justify-between mb-3">
-          <span className="text-xs font-mono uppercase tracking-wider text-[#B8ADA0]">
+          <span className="text-xs font-mono uppercase tracking-wider text-[#3F4542]">
             Interactive System Topology — Click a node to inspect
           </span>
-          <span className="text-[11px] font-mono text-[#857A6D]">
+          <span className="text-[11px] font-mono text-[#626A66]">
             OTel Trace Spans Recorded Per Run
           </span>
         </div>
@@ -163,7 +163,7 @@ export function ArchitectureView() {
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#E07A5F" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#D93A0F" />
             </marker>
             <marker
               id="arrowTeal"
@@ -174,7 +174,7 @@ export function ArchitectureView() {
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#2EC4B6" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#17694A" />
             </marker>
             <marker
               id="arrowCrimson"
@@ -185,24 +185,24 @@ export function ArchitectureView() {
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#E63946" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#B3122A" />
             </marker>
           </defs>
 
           {/* Subtle Blueprint Background Grid */}
-          <rect x="0" y="0" width="980" height="390" rx="14" fill="#110E0C" stroke="#2A241E" />
+          <rect x="0" y="0" width="980" height="390" rx="14" fill="#EAEFEC" stroke="#BECEC6" />
           {[140, 280, 420, 560, 700, 840].map((x) => (
-            <line key={x} x1={x} y1="16" x2={x} y2="374" stroke="#1C1814" strokeWidth="1" />
+            <line key={x} x1={x} y1="16" x2={x} y2="374" stroke="#E1E8E4" strokeWidth="1" />
           ))}
           {[100, 200, 300].map((y) => (
-            <line key={y} x1="16" y1={y} x2="964" y2={y} stroke="#1C1814" strokeWidth="1" />
+            <line key={y} x1="16" y1={y} x2="964" y2={y} stroke="#E1E8E4" strokeWidth="1" />
           ))}
 
           {/* Top Layer Label */}
           <text
             x="28"
             y="34"
-            fill="#857A6D"
+            fill="#626A66"
             fontSize="10"
             fontFamily="var(--font-jetbrains-mono), monospace"
             letterSpacing="0.1em"
@@ -212,7 +212,7 @@ export function ArchitectureView() {
           <text
             x="28"
             y="222"
-            fill="#857A6D"
+            fill="#626A66"
             fontSize="10"
             fontFamily="var(--font-jetbrains-mono), monospace"
             letterSpacing="0.1em"
@@ -221,25 +221,25 @@ export function ArchitectureView() {
           </text>
 
           {/* Connectors Row 1: N1 -> N2 -> N3 -> N4 */}
-          <line x1="215" y1="104" x2="255" y2="104" stroke="#E07A5F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
-          <line x1="450" y1="104" x2="490" y2="104" stroke="#2EC4B6" strokeWidth="2" markerEnd="url(#arrowTeal)" />
-          <line x1="685" y1="104" x2="725" y2="104" stroke="#2EC4B6" strokeWidth="2" markerEnd="url(#arrowTeal)" />
+          <line x1="215" y1="104" x2="255" y2="104" stroke="#D93A0F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
+          <line x1="450" y1="104" x2="490" y2="104" stroke="#17694A" strokeWidth="2" markerEnd="url(#arrowTeal)" />
+          <line x1="685" y1="104" x2="725" y2="104" stroke="#17694A" strokeWidth="2" markerEnd="url(#arrowTeal)" />
 
           {/* Connector N4 -> N5 (Wrap down to Stage B) */}
           <path
             d="M 835 150 L 835 190 L 145 190 L 145 244"
             fill="none"
-            stroke="#E63946"
+            stroke="#B3122A"
             strokeWidth="2"
             strokeDasharray="6 4"
             markerEnd="url(#arrowCrimson)"
           />
-          <rect x="410" y="179" width="166" height="21" rx="6" fill="#171411" stroke="#E63946" strokeOpacity="0.5" />
+          <rect x="410" y="179" width="166" height="21" rx="6" fill="#FBFAF6" stroke="#B3122A" strokeOpacity="0.5" />
           <text
             x="493"
             y="193"
             textAnchor="middle"
-            fill="#E63946"
+            fill="#B3122A"
             fontSize="9.5"
             fontFamily="var(--font-jetbrains-mono), monospace"
           >
@@ -247,15 +247,15 @@ export function ArchitectureView() {
           </text>
 
           {/* Connectors Row 2: N5 -> N6 -> N7 */}
-          <line x1="295" y1="298" x2="355" y2="298" stroke="#E07A5F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
-          <line x1="620" y1="298" x2="680" y2="298" stroke="#E07A5F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
+          <line x1="295" y1="298" x2="355" y2="298" stroke="#D93A0F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
+          <line x1="620" y1="298" x2="680" y2="298" stroke="#D93A0F" strokeWidth="2" markerEnd="url(#arrowCopper)" />
 
           {/* External Live Data Badge above N2 */}
-          <rect x="275" y="18" width="155" height="24" rx="12" fill="#2EC4B6" fillOpacity="0.12" stroke="#2EC4B6" strokeOpacity="0.45" />
-          <text x="352" y="34" textAnchor="middle" fill="#2EC4B6" fontSize="9.5" fontFamily="var(--font-jetbrains-mono), monospace">
+          <rect x="275" y="18" width="155" height="24" rx="12" fill="#17694A" fillOpacity="0.12" stroke="#17694A" strokeOpacity="0.45" />
+          <text x="352" y="34" textAnchor="middle" fill="#17694A" fontSize="9.5" fontFamily="var(--font-jetbrains-mono), monospace">
             GitHub API + Web HTML
           </text>
-          <line x1="352" y1="42" x2="352" y2="58" stroke="#2EC4B6" strokeWidth="1.5" strokeDasharray="3 2" />
+          <line x1="352" y1="42" x2="352" y2="58" stroke="#17694A" strokeWidth="1.5" strokeDasharray="3 2" />
 
           {/* Nodes Row 1 */}
           {[
@@ -277,8 +277,8 @@ export function ArchitectureView() {
                   width={w}
                   height={h}
                   rx="12"
-                  fill={active ? '#231D18' : '#171411'}
-                  stroke={active ? node.accent : '#2A241E'}
+                  fill={active ? '#D7E1DC' : '#FBFAF6'}
+                  stroke={active ? node.accent : '#BECEC6'}
                   strokeWidth={active ? 2 : 1.2}
                 />
                 <rect x={x + 12} y={y + 12} width="32" height="19" rx="5" fill={node.accent} fillOpacity="0.2" />
@@ -297,16 +297,16 @@ export function ArchitectureView() {
                   x={x + w - 12}
                   y={y + 25}
                   textAnchor="end"
-                  fill="#857A6D"
+                  fill="#626A66"
                   fontSize="9.5"
                   fontFamily="var(--font-jetbrains-mono), monospace"
                 >
                   {node.latency}
                 </text>
-                <text x={x + 12} y={y + 52} fill="#F5EFE6" fontSize="12.5" fontWeight="600">
+                <text x={x + 12} y={y + 52} fill="#14171A" fontSize="12.5" fontWeight="600">
                   {node.name}
                 </text>
-                <text x={x + 12} y={y + 72} fill="#857A6D" fontSize="10">
+                <text x={x + 12} y={y + 72} fill="#626A66" fontSize="10">
                   {node.id === 1 && 'Vectors + Anti-Thesis Guards'}
                   {node.id === 2 && 'SSRF-Safe Live Scraper'}
                   {node.id === 3 && 'Operator Alumni Graph'}
@@ -335,8 +335,8 @@ export function ArchitectureView() {
                   width={w}
                   height={h}
                   rx="12"
-                  fill={active ? '#231D18' : '#171411'}
-                  stroke={active ? node.accent : '#2A241E'}
+                  fill={active ? '#D7E1DC' : '#FBFAF6'}
+                  stroke={active ? node.accent : '#BECEC6'}
                   strokeWidth={active ? 2 : 1.2}
                 />
                 <rect x={x + 14} y={y + 14} width="32" height="19" rx="5" fill={node.accent} fillOpacity="0.2" />
@@ -355,16 +355,16 @@ export function ArchitectureView() {
                   x={x + w - 14}
                   y={y + 27}
                   textAnchor="end"
-                  fill="#857A6D"
+                  fill="#626A66"
                   fontSize="9.5"
                   fontFamily="var(--font-jetbrains-mono), monospace"
                 >
                   {node.latency}
                 </text>
-                <text x={x + 14} y={y + 56} fill="#F5EFE6" fontSize="13" fontWeight="600">
+                <text x={x + 14} y={y + 56} fill="#14171A" fontSize="13" fontWeight="600">
                   {node.name}
                 </text>
-                <text x={x + 14} y={y + 78} fill="#857A6D" fontSize="10.5">
+                <text x={x + 14} y={y + 78} fill="#626A66" fontSize="10.5">
                   {node.id === 5 && 'Wrapper/Hype Detection & Tier Demotion'}
                   {node.id === 6 && 'Cited [S1..S5] Notes · Zero-Buzzword Lint'}
                   {node.id === 7 && 'HTML Digest · Affinity CSV · Slack · OTel'}
@@ -377,7 +377,7 @@ export function ArchitectureView() {
 
       {/* Selected Node Inspector */}
       <div data-gsap-card className="espresso-card rounded-2xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#2A241E]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#BECEC6]">
           <div className="flex items-center gap-3">
             <span
               className="px-2.5 py-1 rounded-lg font-mono text-xs font-bold"
@@ -390,39 +390,39 @@ export function ArchitectureView() {
               {selectedNode.code}
             </span>
             <div>
-              <h3 className="font-display text-lg font-bold text-[#F5EFE6]">{selectedNode.name}</h3>
-              <p className="text-xs text-[#857A6D]">Selected Pipeline Stage Specification</p>
+              <h3 className="font-display text-lg font-bold text-[#14171A]">{selectedNode.name}</h3>
+              <p className="text-xs text-[#626A66]">Selected Pipeline Stage Specification</p>
             </div>
           </div>
-          <span className="px-3 py-1 rounded-full bg-[#211C17] border border-[#2A241E] font-mono text-xs text-[#B8ADA0]">
+          <span className="px-3 py-1 rounded-full bg-[#DFE6E2] border border-[#BECEC6] font-mono text-xs text-[#3F4542]">
             Typical Latency: {selectedNode.latency}
           </span>
         </div>
 
-        <p className="text-sm text-[#F5EFE6]/90 mt-4 leading-relaxed">{selectedNode.role}</p>
+        <p className="text-sm text-[#14171A]/90 mt-4 leading-relaxed">{selectedNode.role}</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
-          <div className="p-3.5 rounded-xl bg-[#211C17] border border-[#2A241E]">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+          <div className="p-3.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6]">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
               Inputs
             </div>
-            <div className="text-xs text-[#F5EFE6] font-mono mt-1.5 leading-relaxed">
+            <div className="text-xs text-[#14171A] font-mono mt-1.5 leading-relaxed">
               {selectedNode.inputs}
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#211C17] border border-[#2A241E]">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+          <div className="p-3.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6]">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
               Typed Outputs
             </div>
-            <div className="text-xs text-[#2EC4B6] font-mono mt-1.5 leading-relaxed">
+            <div className="text-xs text-[#17694A] font-mono mt-1.5 leading-relaxed">
               {selectedNode.outputs}
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#211C17] border border-[#2A241E]">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+          <div className="p-3.5 rounded-xl bg-[#DFE6E2] border border-[#BECEC6]">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
               Production Guardrail
             </div>
-            <div className="text-xs text-[#D4A373] mt-1.5 leading-relaxed">
+            <div className="text-xs text-[#8A5A12] mt-1.5 leading-relaxed">
               {selectedNode.guardrail}
             </div>
           </div>
@@ -436,37 +436,37 @@ export function ArchitectureView() {
             icon: Radio,
             title: 'Real External Harvesting',
             desc: 'Live GitHub REST API telemetry and real HTTP HTML title/meta extraction with strict SSRF IP/DNS safety.',
-            color: '#2EC4B6',
+            color: '#17694A',
           },
           {
             icon: ShieldCheck,
             title: 'Skeptic Re-Ranking Loop',
             desc: 'Prevents high-hype generic wrappers or token launches from polluting Partner Mondays even when social velocity spikes.',
-            color: '#E63946',
+            color: '#B3122A',
           },
           {
             icon: GitBranch,
             title: 'Citation-Grounded Outreach',
             desc: 'Every partner cold note maps explicitly to [S1..S5] evidence tags and passes automated cliché/buzzword rejection.',
-            color: '#E07A5F',
+            color: '#D93A0F',
           },
           {
             icon: Sparkles,
             title: 'Local Engine + Session BYOK',
             desc: 'Works instantly with $0 deterministic Local Signal Engine, or upgrades narrative notes via session-only Gemini, OpenAI, or Anthropic.',
-            color: '#D4A373',
+            color: '#8A5A12',
           },
           {
             icon: FileSpreadsheet,
             title: 'Instant Partner Artifacts',
             desc: 'Generates printable HTML Weekly Partner Digest, Affinity CRM CSV export, and Slack webhook alerts from a single scan.',
-            color: '#E07A5F',
+            color: '#D93A0F',
           },
           {
             icon: Activity,
             title: 'OpenTelemetry Traceability',
             desc: 'Records span offsets, execution duration, token estimates, cost USD, and payload previews across all 7 sourcing stages.',
-            color: '#2EC4B6',
+            color: '#17694A',
           },
         ].map((item) => {
           const Icon = item.icon;
@@ -478,8 +478,8 @@ export function ArchitectureView() {
               >
                 <Icon className="h-[18px] w-[18px]" />
               </div>
-              <h4 className="font-display text-sm font-semibold text-[#F5EFE6]">{item.title}</h4>
-              <p className="text-xs text-[#B8ADA0] mt-1 leading-relaxed">{item.desc}</p>
+              <h4 className="font-display text-sm font-semibold text-[#14171A]">{item.title}</h4>
+              <p className="text-xs text-[#3F4542] mt-1 leading-relaxed">{item.desc}</p>
             </div>
           );
         })}

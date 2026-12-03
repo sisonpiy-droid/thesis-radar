@@ -37,11 +37,11 @@ interface ProviderSummary {
 }
 
 const STATUS_BADGES: Record<ProviderStatus, { label: string; cls: string }> = {
-  connected_verified: { label: 'CONNECTED & VERIFIED', cls: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/40' },
-  public_no_key_required: { label: 'PUBLIC · NO KEY REQUIRED', cls: 'bg-[#2EC4B6]/15 text-[#2EC4B6] border-[#2EC4B6]/35' },
-  configured_unverified: { label: 'CONFIGURED · UNVERIFIED', cls: 'bg-[#D4A373]/15 text-[#D4A373] border-[#D4A373]/40' },
-  unconnected: { label: 'UNCONNECTED', cls: 'bg-[#211C17] text-[#B8ADA0] border-[#3A3128]' },
-  error: { label: 'ERROR', cls: 'bg-[#E63946]/15 text-[#E63946] border-[#E63946]/45' },
+  connected_verified: { label: 'CONNECTED & VERIFIED', cls: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/40' },
+  public_no_key_required: { label: 'PUBLIC · NO KEY REQUIRED', cls: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/35' },
+  configured_unverified: { label: 'CONFIGURED · UNVERIFIED', cls: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/40' },
+  unconnected: { label: 'UNCONNECTED', cls: 'bg-[#DFE6E2] text-[#3F4542] border-[#A5B9AF]' },
+  error: { label: 'ERROR', cls: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/45' },
 };
 
 const CATEGORY_LABELS: Record<'all' | ProviderCategory, string> = {
@@ -135,13 +135,13 @@ export function ProviderCenterV4View() {
       <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6]">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
               Section 32 · Provider &amp; Source Configuration Center (/api/providers)
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#F5EFE6] mt-0.5">
+            <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
               AI Gateways, Research Sources &amp; VC Stack Readiness Matrix
             </h1>
-            <p className="text-xs text-[#B8ADA0] mt-1 max-w-3xl">
+            <p className="text-xs text-[#3F4542] mt-1 max-w-3xl">
               Honestly distinguishes live public unauthenticated registries from credential-gated commercial APIs and upload-only workflows. Never fabricates a connected status without verified credentials.
             </p>
           </div>
@@ -149,7 +149,7 @@ export function ProviderCenterV4View() {
             <button
               type="button"
               onClick={() => setShowContracts((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#D4A373]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#8A5A12]"
             >
               <Cpu className="h-3.5 w-3.5" />
               {showContracts ? 'Hide Agent Contracts' : `Agent Contracts (${contracts.length})`}
@@ -157,7 +157,7 @@ export function ProviderCenterV4View() {
             <button
               type="button"
               onClick={() => void loadMatrix()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#211C17] hover:bg-[#2A241E] border border-[#332B23] text-xs text-[#F5EFE6]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#14171A]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh Matrix
@@ -167,28 +167,28 @@ export function ProviderCenterV4View() {
 
         {summary && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] uppercase text-[#857A6D]">Total Catalog</div>
-              <div className="text-lg font-bold text-[#F5EFE6] mt-0.5">{summary.total} providers</div>
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] uppercase text-[#626A66]">Total Catalog</div>
+              <div className="text-lg font-bold text-[#14171A] mt-0.5">{summary.total} providers</div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] uppercase text-[#857A6D]">Essential Configured</div>
-              <div className="text-lg font-bold text-[#E07A5F] mt-0.5">
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] uppercase text-[#626A66]">Essential Configured</div>
+              <div className="text-lg font-bold text-[#D93A0F] mt-0.5">
                 {summary.essentialConfigured} / {summary.essentialTotal}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] uppercase text-[#857A6D]">Public Ready Now</div>
-              <div className="text-lg font-bold text-[#2EC4B6] mt-0.5">{summary.publicReady}</div>
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] uppercase text-[#626A66]">Public Ready Now</div>
+              <div className="text-lg font-bold text-[#17694A] mt-0.5">{summary.publicReady}</div>
             </div>
-            <div className="p-3 rounded-xl bg-[#120F0D] border border-[#26201B]">
-              <div className="text-[10px] uppercase text-[#857A6D]">Awaiting Credentials</div>
-              <div className="text-lg font-bold text-[#D4A373] mt-0.5">{summary.unconnected}</div>
+            <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC]">
+              <div className="text-[10px] uppercase text-[#626A66]">Awaiting Credentials</div>
+              <div className="text-lg font-bold text-[#8A5A12] mt-0.5">{summary.unconnected}</div>
             </div>
           </div>
         )}
 
-        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#2A241E]">
+        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#BECEC6]">
           {(['all', 'database', 'ai_provider', 'research_provider', 'vc_integration'] as const).map((cat) => (
             <button
               key={cat}
@@ -196,8 +196,8 @@ export function ProviderCenterV4View() {
               onClick={() => setCategoryFilter(cat)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                 categoryFilter === cat
-                  ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                  : 'bg-[#211C17] text-[#B8ADA0] hover:text-[#F5EFE6]'
+                  ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
+                  : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
               }`}
             >
               {CATEGORY_LABELS[cat]}
@@ -226,19 +226,19 @@ export function ProviderCenterV4View() {
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="h-8 w-8 rounded-xl bg-[#211C17] border border-[#332B23] flex items-center justify-center text-[#D4A373] shrink-0">
+                    <div className="h-8 w-8 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] flex items-center justify-center text-[#8A5A12] shrink-0">
                       <CatIcon className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="font-display text-sm font-bold text-[#F5EFE6]">{p.name}</h3>
+                        <h3 className="font-display text-sm font-bold text-[#14171A]">{p.name}</h3>
                         {p.essential && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#E07A5F]/15 border border-[#E07A5F]/35 font-mono text-[9px] text-[#E07A5F]">
+                          <span className="px-1.5 py-0.5 rounded bg-[#D93A0F]/15 border border-[#D93A0F]/35 font-mono text-[9px] text-[#D93A0F]">
                             ESSENTIAL
                           </span>
                         )}
                       </div>
-                      <div className="font-mono text-[10px] text-[#857A6D]">{p.authMethod}</div>
+                      <div className="font-mono text-[10px] text-[#626A66]">{p.authMethod}</div>
                     </div>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full border font-mono text-[9px] shrink-0 ${badge.cls}`}>
@@ -246,28 +246,28 @@ export function ProviderCenterV4View() {
                   </span>
                 </div>
 
-                <p className="text-xs text-[#C7BDB0] leading-relaxed">{p.honestNote}</p>
+                <p className="text-xs text-[#353A38] leading-relaxed">{p.honestNote}</p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-[#120F0D] border border-[#26201B] rounded-xl p-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] bg-[#F6F4EE] border border-[#D7E1DC] rounded-xl p-3">
                   <div>
-                    <div className="font-mono text-[9px] uppercase text-[#857A6D]">Required Env Vars</div>
-                    <div className="font-mono text-[#D4A373] mt-0.5">
+                    <div className="font-mono text-[9px] uppercase text-[#626A66]">Required Env Vars</div>
+                    <div className="font-mono text-[#8A5A12] mt-0.5">
                       {p.envVars.length > 0 ? p.envVars.join(', ') : 'None (public open endpoint)'}
                     </div>
                   </div>
                   <div>
-                    <div className="font-mono text-[9px] uppercase text-[#857A6D]">Rate Limit Policy</div>
-                    <div className="font-mono text-[#B8ADA0] mt-0.5">
+                    <div className="font-mono text-[9px] uppercase text-[#626A66]">Rate Limit Policy</div>
+                    <div className="font-mono text-[#3F4542] mt-0.5">
                       {p.rateLimitPolicy.requestsPerMinute} rpm · {p.rateLimitPolicy.maxRetries} retries
                     </div>
                   </div>
                   <div className="sm:col-span-2">
-                    <div className="font-mono text-[9px] uppercase text-[#857A6D]">Fallback Mode</div>
-                    <div className="text-[#B8ADA0] mt-0.5">{p.fallbackMode}</div>
+                    <div className="font-mono text-[9px] uppercase text-[#626A66]">Fallback Mode</div>
+                    <div className="text-[#3F4542] mt-0.5">{p.fallbackMode}</div>
                   </div>
                   <div className="sm:col-span-2">
-                    <div className="font-mono text-[9px] uppercase text-[#857A6D]">Dependent Features</div>
-                    <div className="text-[#B8ADA0] mt-0.5">{p.dependentFeatures.join(' · ')}</div>
+                    <div className="font-mono text-[9px] uppercase text-[#626A66]">Dependent Features</div>
+                    <div className="text-[#3F4542] mt-0.5">{p.dependentFeatures.join(' · ')}</div>
                   </div>
                 </div>
 
@@ -275,38 +275,38 @@ export function ProviderCenterV4View() {
                   <div
                     className={`p-2.5 rounded-xl border text-xs font-mono ${
                       outcome.ok
-                        ? 'bg-[#2EC4B6]/10 border-[#2EC4B6]/40 text-[#2EC4B6]'
-                        : 'bg-[#E63946]/10 border-[#E63946]/40 text-[#F5EFE6]'
+                        ? 'bg-[#17694A]/10 border-[#17694A]/40 text-[#17694A]'
+                        : 'bg-[#B3122A]/10 border-[#B3122A]/40 text-[#14171A]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1 font-semibold">
-                        {outcome.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5 text-[#E63946]" />}
+                        {outcome.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5 text-[#B3122A]" />}
                         {outcome.status}
                       </span>
-                      <span className="text-[10px] text-[#857A6D]">{outcome.latencyMs}ms</span>
+                      <span className="text-[10px] text-[#626A66]">{outcome.latencyMs}ms</span>
                     </div>
                     <div className="font-sans text-[11px] mt-1">{outcome.message}</div>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#26201B]">
-                <span className="font-mono text-[10px] text-[#857A6D] truncate">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#D7E1DC]">
+                <span className="font-mono text-[10px] text-[#626A66] truncate">
                   {p.officialApiAvailable ? p.verificationEndpointDescription : 'Upload-only (no public scraping API)'}
                 </span>
                 <button
                   type="button"
                   disabled={testingKey === p.key}
                   onClick={() => void handleTestProvider(p.key)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#211C17] hover:bg-[#2A241E] border border-[#3A3128] text-xs font-medium text-[#F5EFE6] shrink-0 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#A5B9AF] text-xs font-medium text-[#14171A] shrink-0 disabled:opacity-60"
                 >
                   {testingKey === p.key ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2EC4B6]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#17694A]" />
                   ) : p.officialApiAvailable ? (
-                    <PlugZap className="h-3.5 w-3.5 text-[#2EC4B6]" />
+                    <PlugZap className="h-3.5 w-3.5 text-[#17694A]" />
                   ) : (
-                    <Lock className="h-3.5 w-3.5 text-[#D4A373]" />
+                    <Lock className="h-3.5 w-3.5 text-[#8A5A12]" />
                   )}
                   Test Connection
                 </button>
@@ -319,12 +319,12 @@ export function ProviderCenterV4View() {
       {/* Formal V4 Agent Execution Contracts */}
       {showContracts && contracts.length > 0 && (
         <section className="espresso-card rounded-2xl p-5 space-y-3">
-          <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+          <h2 className="font-display text-base font-bold text-[#14171A]">
             Formal Ascension V4 Agent Execution Contracts ({contracts.length})
           </h2>
-          <div className="overflow-x-auto border border-[#2A241E] rounded-xl">
+          <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#1B1713] text-[#857A6D] font-mono text-[10px] uppercase">
+              <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
                 <tr>
                   <th className="px-3 py-2">Agent</th>
                   <th className="px-3 py-2">Loops</th>
@@ -332,20 +332,20 @@ export function ProviderCenterV4View() {
                   <th className="px-3 py-2">Responsibility</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#2A241E]">
+              <tbody className="divide-y divide-[#BECEC6]">
                 {contracts.map((c) => (
                   <tr key={c.agentId}>
-                    <td className="px-3 py-2 font-semibold text-[#F5EFE6] whitespace-nowrap">
+                    <td className="px-3 py-2 font-semibold text-[#14171A] whitespace-nowrap">
                       {c.name}
-                      <div className="font-mono text-[10px] text-[#857A6D]">{c.agentId}</div>
+                      <div className="font-mono text-[10px] text-[#626A66]">{c.agentId}</div>
                     </td>
-                    <td className="px-3 py-2 font-mono text-[10px] text-[#2EC4B6]">
+                    <td className="px-3 py-2 font-mono text-[10px] text-[#17694A]">
                       {c.loopTypes.join(', ')}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[10px] text-[#D4A373] whitespace-nowrap">
+                    <td className="px-3 py-2 font-mono text-[10px] text-[#8A5A12] whitespace-nowrap">
                       {c.resourceBudget.maxIterations} iters · {c.resourceBudget.maxToolCalls} calls · {Math.round(c.resourceBudget.maxElapsedMs / 1000)}s
                     </td>
-                    <td className="px-3 py-2 text-[#B8ADA0]">{c.responsibility}</td>
+                    <td className="px-3 py-2 text-[#3F4542]">{c.responsibility}</td>
                   </tr>
                 ))}
               </tbody>
