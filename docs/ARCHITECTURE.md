@@ -1,58 +1,75 @@
-# ThesisRadar — System Architecture
+# ThesisRadar — System Architecture (Project Ascension V4)
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03  
+**Runtime:** Next.js 15.5 App Router · React 19 · TypeScript 5.8 · Node.js (`pg` + `node:sqlite`)  
+**Compiled Footprint:** 41 Next.js routes (3 static + 38 dynamic API routes).
 
-## High-Level Architecture Diagram
+---
+
+## 1. High-Level Component & Data Flow
+
 ```mermaid
 graph TB
-  subgraph Client["Next.js 15 App Router Frontend"]
-    CoreUI["ThesisRadar Primary Workspace"]
-    StudioUI["Ascension Domain Studio"]
-    Dock["AscensionPlatformDock (Exec/Ops/Adv + Assistant + Evidence + Control Plane + Auth)"]
+  subgraph UI["Next.js 15 Client Workspace (4 Nav Groups · Zero node:* Imports)"]
+    Nav["ThesisRadarApp (Research | Opportunities | Intelligence | Administration)"]
+    Home["HomeWorkspaceView (Empty State + Isolated Toys Ref Case)"]
+    Wiz["NewThesisWizardView (3 Modes + Plan Preview + Explicit Inputs)"]
+    Reader["ThesisReaderV3View (3 Reading Modes + Assassination + VOI + Evolution + Evidence Graph Panel + IC Assistant)"]
+    DNA["FundDnaStudioView (23-Param DNA + Gated PDF Extract + Sandbox)"]
+    ResWS["LiveResearchWorkspaceView (Dynamic Plan + Real Control-Plane Runs + Evidence Graph)"]
+    Comp["CompanyProfilesV4View (Living Profiles + Comparison Matrix + Watchlist)"]
+    Prov["ProviderCenterV4View (Section 32 Matrix + Live Test Connection)"]
+    Dock["AscensionPlatformDock (Auth, Org Switcher, Control Plane, Assistant)"]
   end
 
-  subgraph API["Server API Layer (22 Routes)"]
-    AuthAPI["/api/auth/* & /api/org"]
-    CPAPI["/api/control-plane/runs*"]
-    MemAPI["/api/memory & /api/evidence"]
-    OutAPI["/api/outcomes & /api/monitor/tick & /api/assistant"]
-    DomainAPI["ThesisRadar Domain API Routes"]
+  subgraph API["38 Tenant-Scoped Next.js API Routes (src/app/api/)"]
+    V4API["/api/fund-dna · /api/research/plan · /api/assassinate · /api/info-value · /api/companies/profiles · /api/monitoring/evolution · /api/evidence-graph · /api/providers"]
+    ThesisAPI["/api/theses · /api/theses/[id] · /api/theses/[id]/export · /api/rubrics · /api/backtest · /api/handoff/*"]
+    CoreAPI["/api/auth/* · /api/org · /api/control-plane/runs* · /api/worker/tick · /api/monitor/tick · /api/assistant · /api/outcomes · /api/health"]
   end
 
-  subgraph Core["Platform & Domain Engines (src/lib/)"]
-    AuthMod["auth.ts (HMAC Cookie + scrypt + RBAC)"]
-    CPMod["controlPlane.ts (Bounded Loops A-G + DLQ)"]
-    MemMod["memory.ts (4-Layer + TF-IDF Cosine + Entity Graph)"]
-    EvMod["evidence.ts (9 Classes + Cycle/Stale Audit)"]
-    GWMod["modelGateway.ts (Task Router + Cache + Fallback)"]
-    DomMod["ThesisRadar Domain Modules"]
+  subgraph Engines["V4 Intelligence & Platform Engines (src/lib/)"]
+    R4["researchEngineV4.ts + sourceRouterV4.ts (23 Categories)"]
+    C4["evidenceModelCompiler.ts + financialLab.ts (Zero LLM Math)"]
+    S4["evidenceScoringV4.ts + startupDiscoveryV4.ts"]
+    A4["assassinationEngine.ts + informationValueEngine.ts"]
+    E4["evidenceGraph.ts (9-Tier) + thesisEvolutionV4.ts"]
+    F4["fundDnaStore.ts + backtestEngine.ts + documentExports.ts"]
+    CP["controlPlane.ts + agentContracts.ts + auth.ts + providerConfig.ts + openrouter.ts"]
   end
 
-  subgraph Storage["Dual-Mode Durable Persistence"]
-    PG["PostgreSQL 15+ (pg.Pool via DATABASE_URL)"]
-    FS["Atomic JSON-WAL (.ascension-data / /tmp)"]
+  subgraph DB["48-Table Normalized Relational Layer (src/lib/platform/db.ts)"]
+    PG["Neon Serverless PostgreSQL (DATABASE_URL + SSL + ASCENSION_STRICT_DB=1)"]
+    SQLite["Normalized Local node:sqlite (Dev/Test Only)"]
   end
 
-  Client --> API
-  API --> AuthMod
-  API --> CPMod
-  API --> MemMod
-  API --> EvMod
-  API --> DomMod
-  DomMod --> GWMod
-  AuthMod --> Storage
-  CPMod --> Storage
-  MemMod --> Storage
-  EvMod --> Storage
+  UI --> API
+  API --> Engines
+  Engines --> DB
 ```
 
-## Implemented Domain Modules
-- `src/lib/radar/thesisStudio.ts` — Natural-language Thesis Compiler (Mandatory/Preference/Exploratory rules), Version History with diffs, and Thesis Critique Agent (contradictions, overly broad scope, unmeasurable claims, missing business model)
-- `src/lib/radar/sourceAdapters.ts` — Real permitted public adapters: GitHub Search API, Hacker News Algolia Show HN API, SSRF-hardened Website Metadata Harvester, Structured CSV/JSON Cohort Intake + source health monitoring, TTL cache, SHA-256 dedup & entity canonicalization
-- `src/lib/radar/opportunityEngine.ts` — Multidimensional Opportunity Scoring separating opportunityQuality from researchConfidence, sparse-data stealth protection, >90d stale momentum decay, weight sensitivity analysis, audited manual overrides, Pre-Consensus Market Map & Contrarian Outlier lane, and ACL-safe Portfolio Conflict/Synergy Engine
-- `src/lib/radar/handoff.ts` — ThesisRadar -> MeridianVC handoff serializer (ascension-handoff-1.0) & MeridianVC feedback ingestion + discovery precision tracker
-- `src/lib/radar/engine.ts` — Core 7-node sourcing DAG (Deconstructor, Signal Harvester, Ranker, Skeptic, Warm-Intro Strategist, Exporter)
+---
 
-## Deployment & Isolation Guarantees
-- Each of the 5 Ascension products is an independently deployable Next.js 15 application with zero shared runtime memory or cross-product database leakage.
-- Cross-product data flow (specifically ThesisRadar ↔ MeridianVC) occurs exclusively via explicit, schema-validated `ascension-handoff-1.0` packets with user authorization.
+## 2. Strict Client / Server Separation
+
+- **Client-Safe Contracts (`src/lib/radar/v4Types.ts`, `src/lib/radar/v3Types.ts`, `src/lib/radar/financialLab.ts`, `src/lib/radar/icPrepGenerator.ts`):** Contain zero `node:*` imports so Next.js 15 client bundles remain lean (`285 kB` First Load JS on `/`) and never leak database or crypto modules.
+- **Server-Only Execution (`export const runtime = 'nodejs'`):** All DB queries, cryptographic hashing/encryption (`node:crypto`), SSRF DNS validation, PDF/OOXML binary export generation, and external API calls run strictly on Node.js route handlers.
+
+---
+
+## 3. Cross-Product Boundary (ThesisRadar ↔ MeridianVC)
+
+- ThesisRadar and MeridianVC remain completely independent applications with separate repositories, databases, and deployments.
+- Cross-product promotion occurs exclusively via schema-versioned **Ascension Handoff 1.0** (`src/lib/radar/handoff.ts`, `POST /api/handoff/promote`, `POST /api/handoff/feedback`), transferring full sector thesis context, rubric weights, company uncertainty bounds, evidence ledger, financial assumptions, and known unknowns without duplicating research.
+
+---
+
+## 4. Section 42 Architecture Readiness
+
+| Architectural Layer | Section 42 Status |
+|---|---|
+| Normalized 48-table schema (`0002` + `0003`) & local SQLite runtime | **Implemented and locally verified** |
+| Neon Managed PostgreSQL cloud connection & production pooling | **Implemented but awaiting external credentials** |
+| Executable Control Plane, Worker Checkpoint Recovery & V4 Intelligence Engines | **Implemented and locally verified** |
+| 4-Group V4 Institutional Frontend UI wired to all APIs | **Implemented and verified** |
+| Live LLM Synthesis (Google-only OpenRouter) & Tavily Web Research | **Implemented but awaiting external credentials** |

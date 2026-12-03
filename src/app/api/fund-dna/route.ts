@@ -1,0 +1,182 @@
+// Project Ascension V4 — Full 23-Parameter Fund DNA Workspace & Visual Sandbox API
+import { NextRequest, NextResponse } from 'next/server';
+import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import {
+  confirmFundDnaMandate,
+  createDefaultDataDependentConditions,
+  createDefaultFundDnaParameters23,
+  extractFundDnaProposalFromDocument,
+  FUND_DNA_23_PARAMETER_KEYS,
+  getActiveFundDnaMandate,
+  getFundDnaMandate,
+  listFundDnaMandates,
+  listFundDnaVersionHistory,
+  runFundDnaSandbox,
+  saveFundDnaMandate,
+} from '@/lib/radar/fundDnaStore';
+import {
+  buildScoringSubjectFromProfile,
+  listCompanyProfiles,
+} from '@/lib/radar/startupDiscoveryV4';
+import type { MandateGate, RubricCriterion, RubricCriterionKey } from '@/lib/radar/v3Types';
+import type {
+  DataDependentConditionV4,
+  FundDnaParameters23,
+} from '@/lib/radar/v4Types';
+
+export const runtime = 'nodejs';
+
+export async function GET(req: NextRequest) {
+  const principal = await resolvePrincipal(req);
+  const url = new URL(req.url);
+  const mandateId = url.searchParams.get('id');
+
+  const [mandates, active] = await Promise.all([
+    listFundDnaMandates(principal),
+    getActiveFundDnaMandate(principal),
+  ]);
+
+  let versionHistory = undefined;
+  if (mandateId) {
+    const selected = await getFundDnaMandate(principal, mandateId);
+    if (selected) {
+      versionHistory = await listFundDnaVersionHistory(principal, selected.rubricId);
+    }
+  } else if (active) {
+    versionHistory = await listFundDnaVersionHistory(principal, active.rubricId);
+  }
+
+  return NextResponse.json({
+    orgId: principal.orgId,
+    authenticated: principal.authenticated,
+    parameterKeys23: FUND_DNA_23_PARAMETER_KEYS,
+    defaultParameters: createDefaultFundDnaParameters23(),
+    defaultDataDependentConditions: createDefaultDataDependentConditions(),
+    activeMandate: active,
+    mandates,
+    versionHistory: versionHistory ?? [],
+  });
+}
+
+export async function POST(req: NextRequest) {
+  const principal = await resolvePrincipal(req);
+  try {
+    assertRole(principal, 'analyst');
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Analyst role required.' },
+      { status: principal.authenticated ? 403 : 401 }
+    );
+  }
+
+  const contentType = req.headers.get('content-type') || '';
+
+  // Support multipart file uploads for mandate document extraction (PDF/DOCX/TXT/MD -> DRAFT only)
+  if (contentType.includes('multipart/form-data')) {
+    try {
+      const form = await req.formData();
+      const file = form.get('file');
+      if (!file || !(file instanceof File)) {
+        return NextResponse.json({ error: 'file field is required for multipart upload.' }, { status: 400 });
+      }
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const proposal = await extractFundDnaProposalFromDocument(principal, {
+        buffer,
+        filename: file.name,
+      });
+      return NextResponse.json({ proposal }, { status: 201 });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Failed to extract Fund DNA proposal.' },
+        { status: 400 }
+      );
+    }
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  const action = String(body.action || 'save');
+
+  try {
+    if (action === 'extract_document') {
+      const proposal = await extractFundDnaProposalFromDocument(principal, {
+        rawText: typeof body.rawText === 'string' ? body.rawText : undefined,
+        filename: typeof body.filename === 'string' ? body.filename : 'mandate-upload.txt',
+      });
+      return NextResponse.json({ proposal }, { status: 201 });
+    }
+
+    if (action === 'confirm') {
+      const mandateId = String(body.mandateId || body.draftMandateId || '').trim();
+      if (!mandateId) {
+        return NextResponse.json({ error: 'mandateId is required to confirm a draft mandate.' }, { status: 400 });
+      }
+      const confirmed = await confirmFundDnaMandate(principal, mandateId, {
+        name: typeof body.name === 'string' ? body.name : undefined,
+        philosophy: typeof body.philosophy === 'string' ? body.philosophy : undefined,
+        parameters: body.parameters as Partial<FundDnaParameters23> | undefined,
+        weightedCriteria: body.weightedCriteria as RubricCriterion[] | undefined,
+        mandatoryGates: body.mandatoryGates as MandateGate[] | undefined,
+        softPreferences: body.softPreferences as MandateGate[] | undefined,
+        exploratoryHypotheses: body.exploratoryHypotheses as MandateGate[] | undefined,
+        dataDependentConditions: body.dataDependentConditions as DataDependentConditionV4[] | undefined,
+        exclusions: body.exclusions as MandateGate[] | undefined,
+      });
+      return NextResponse.json({ mandate: confirmed, confirmed: true });
+    }
+
+    if (action === 'sandbox') {
+      const baseMandate =
+        (typeof body.mandateId === 'string' ? await getFundDnaMandate(principal, body.mandateId) : null) ??
+        (await getActiveFundDnaMandate(principal));
+      if (!baseMandate) {
+        return NextResponse.json(
+          { error: 'No Fund DNA mandate found to run sandbox simulation against.' },
+          { status: 404 }
+        );
+      }
+      const profiles = await listCompanyProfiles(principal, {
+        sector: typeof body.sector === 'string' ? body.sector : undefined,
+      });
+      const industry = typeof body.industry === 'string' ? body.industry : baseMandate.parameters.sectorMandates[0] || 'Venture';
+      const subjects = profiles.map((p) => buildScoringSubjectFromProfile(p, industry));
+      const simulation = runFundDnaSandbox({
+        baseMandate,
+        hypotheticalWeightOverrides: body.hypotheticalWeightOverrides as
+          | Partial<Record<RubricCriterionKey, number>>
+          | undefined,
+        hypotheticalParameterOverrides: body.hypotheticalParameterOverrides as
+          | Partial<FundDnaParameters23>
+          | undefined,
+        subjects,
+      });
+      return NextResponse.json({ simulation });
+    }
+
+    const saved = await saveFundDnaMandate(principal, {
+      id: typeof body.id === 'string' ? body.id : undefined,
+      name: String(body.name || 'Primary Fund DNA Mandate'),
+      philosophy: typeof body.philosophy === 'string' ? body.philosophy : undefined,
+      status: body.status === 'draft' ? 'draft' : 'active',
+      parameters: body.parameters as Partial<FundDnaParameters23> | undefined,
+      weightedCriteria: body.weightedCriteria as RubricCriterion[] | undefined,
+      mandatoryGates: body.mandatoryGates as MandateGate[] | undefined,
+      softPreferences: body.softPreferences as MandateGate[] | undefined,
+      exploratoryHypotheses: body.exploratoryHypotheses as MandateGate[] | undefined,
+      dataDependentConditions: body.dataDependentConditions as DataDependentConditionV4[] | undefined,
+      exclusions: body.exclusions as MandateGate[] | undefined,
+      diffSummary: typeof body.diffSummary === 'string' ? body.diffSummary : undefined,
+    });
+    return NextResponse.json({ mandate: saved }, { status: 201 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Fund DNA operation failed.' },
+      { status: 400 }
+    );
+  }
+}

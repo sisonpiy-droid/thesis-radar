@@ -24,6 +24,9 @@ import {
   Library,
   History,
   Plug,
+  Dna,
+  Activity,
+  ServerCog,
 } from 'lucide-react';
 import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
 import type { FundWorkspace, RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
@@ -33,8 +36,12 @@ export type ActiveView =
   | 'new-thesis'
   | 'library'
   | 'reader'
+  | 'research-workspace'
+  | 'company-profiles'
+  | 'fund-dna'
   | 'rubrics'
   | 'backtest'
+  | 'providers'
   | 'sources'
   | 'guide'
   | 'radar'
@@ -179,6 +186,46 @@ export function CommandPalette({
         keywords: 'library theses archive documents reference case',
         icon: Library,
         onSelect: () => onNavigate('library'),
+      },
+      {
+        id: 'nav-research-workspace',
+        group: 'Navigation',
+        title: 'Live Research Workspace (Engine 2.0)',
+        subtitle: 'Dynamic plans, 23-category source routing, real control-plane runs & evidence graph',
+        keywords: 'live research workspace runs control plane evidence graph plan engine v4',
+        icon: Activity,
+        accent: '#2EC4B6',
+        onSelect: () => onNavigate('research-workspace'),
+      },
+      {
+        id: 'nav-company-profiles',
+        group: 'Navigation',
+        title: 'Startup Discovery 2.0 & Living Profiles',
+        subtitle: '5-axis evidence scores, comparison matrix, team overrides & reconsideration watchlist',
+        keywords: 'companies profiles startup discovery comparison matrix watchlist stealth v4',
+        icon: Building2,
+        accent: '#E07A5F',
+        onSelect: () => onNavigate('company-profiles'),
+      },
+      {
+        id: 'nav-fund-dna',
+        group: 'Navigation',
+        title: '23-Parameter Fund DNA Studio',
+        subtitle: 'Fund economics, confirmation-gated PDF extraction & visual ranking sandbox',
+        keywords: 'fund dna 23 parameters mandate sandbox confirmation version history',
+        icon: Dna,
+        accent: '#E07A5F',
+        onSelect: () => onNavigate('fund-dna'),
+      },
+      {
+        id: 'nav-providers',
+        group: 'Navigation',
+        title: 'Provider & Source Center (Section 32)',
+        subtitle: 'AI, Research & VC provider readiness matrix with live connection tests',
+        keywords: 'providers api keys openrouter tavily neon exa tracxn harmonic test connection',
+        icon: ServerCog,
+        accent: '#2EC4B6',
+        onSelect: () => onNavigate('providers'),
       },
       {
         id: 'nav-rubrics',

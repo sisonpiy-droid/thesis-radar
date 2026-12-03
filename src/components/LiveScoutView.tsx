@@ -67,10 +67,8 @@ interface LiveScoutViewProps {
 }
 
 const SAMPLE_CSV = `company,website,github,sector,stage,founders,pitch
-Kova Audit AI,https://linear.app,vercel/ai,Regulated FinOps AI,Seed,Ex-Stripe Risk Lead & Ex-IIT Kanpur ML Engineer,Deterministic autonomous reconciliation and SOC2 compliance agent for multi-entity treasury ops with live ERP connectors.
-PulseRelay Voice,https://stripe.com,,Healthcare Voice AI,Seed,Ex-Twilio Telephony Architect & Ex-Epic Integration Lead,Sub-300ms HIPAA compliant patient intake and prior-auth voice agent integrated directly with EHR queues.
-HypeGPT Wrapper Co,https://example.com,,Consumer AI,Pre-Seed,Viral growth marketer,Generic chatbot wrapper and AI headshot prompt marketplace with 35k waitlist signups and zero enterprise pilots.
-RustEdge Telemetry,https://cloudflare.com,supabase/supabase,Open-Source DevTools,Seed,Ex-Datadog Principal Systems Engineer (Rust),Open-source low-latency eBPF observability collector for production Kubernetes and LLM agent sandboxes.`;
+Vercel AI SDK,https://sdk.vercel.ai,vercel/ai,Developer Infrastructure,Seed,Vercel Open-Source Team,TypeScript SDK for structured tool calls and deterministic application workflows.
+Supabase,https://supabase.com,supabase/supabase,Open-Source Database Infra,Seed,Supabase Founding Team,Open-source PostgreSQL developer platform with auth, vector indexing, and edge APIs.`;
 
 const SCOUT_PRESETS: Array<{ label: string; data: LiveScoutPayload }> = [
   {

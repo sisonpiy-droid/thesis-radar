@@ -5,10 +5,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Compass,
   Cpu,
   Globe,
   Loader2,
   Scale,
+  Sliders,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -18,10 +20,50 @@ import {
   type RubricCriterion,
   type ThesisDocument,
 } from '@/lib/radar/v3Types';
+import type {
+  DynamicResearchPlanV4,
+  ResearchModeV4,
+  UserModelInputOverrideV4,
+} from '@/lib/radar/v4Types';
 
 interface NewThesisWizardViewProps {
   onThesisGenerated: (thesis: ThesisDocument) => void;
   onCancel: () => void;
+}
+
+const RESEARCH_MODES: Array<{
+  mode: ResearchModeV4;
+  label: string;
+  badge: string;
+  details: string;
+}> = [
+  {
+    mode: 'quick_scan',
+    label: 'Quick Scan',
+    badge: '1 Iteration · 4 Queries · 500 MC',
+    details: 'Single-pass rapid orientation across primary public adapters; fast initial hypotheses & gap map.',
+  },
+  {
+    mode: 'deep_research',
+    label: 'Deep Research',
+    badge: '3 Iterations · 10 Queries · 2k MC',
+    details: 'Multi-iteration gap-driven search, syndication dedup, counter-evidence checks & full Thesis Assassination.',
+  },
+  {
+    mode: 'ic_grade',
+    label: 'Investment Committee Grade',
+    badge: '5 Iterations · 18 Queries · 5k MC',
+    details: 'Exhaustive bounded 5-iteration loop with cross-source triangulation, regulatory counter-checks & 5,000-run MC.',
+  },
+];
+
+interface OptionalAssumptionDraft {
+  base_market_retail_value: string;
+  market_cagr_pct: string;
+  net_order_value: string;
+  gross_margin_pct: string;
+  paid_cac: string;
+  orders_per_customer_12m: string;
 }
 
 const SECTOR_QUICK_PICKS: Array<{
@@ -83,12 +125,23 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
   const [geography, setGeography] = useState('India');
   const [archetype, setArchetype] = useState<BusinessModelArchetype>('consumer_repeat_cpg');
   const [currency, setCurrency] = useState<CurrencyCode>('INR_CR');
+  const [researchMode, setResearchMode] = useState<ResearchModeV4>('deep_research');
 
   const [checkSize, setCheckSize] = useState(5);
   const [entryPostMoney, setEntryPostMoney] = useState(60);
   const [fundSize, setFundSize] = useState(300);
   const [targetRevenueScale, setTargetRevenueScale] = useState(1000);
   const [horizonYears, setHorizonYears] = useState(8);
+
+  const [assumptionTag, setAssumptionTag] = useState<'user_provided' | 'explicit_scenario_assumption'>('user_provided');
+  const [assumptionDraft, setAssumptionDraft] = useState<OptionalAssumptionDraft>({
+    base_market_retail_value: '',
+    market_cagr_pct: '',
+    net_order_value: '',
+    gross_margin_pct: '',
+    paid_cac: '',
+    orders_per_customer_12m: '',
+  });
 
   const [criteria, setCriteria] = useState<RubricCriterion[]>(() =>
     DEFAULT_SEVEN_CRITERIA.map((c) => ({ ...c }))
@@ -99,10 +152,94 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
   const [seedCsvText, setSeedCsvText] = useState('');
   const [primaryNotes, setPrimaryNotes] = useState('');
 
+  const [planPreview, setPlanPreview] = useState<DynamicResearchPlanV4 | null>(null);
+  const [loadingPlan, setLoadingPlan] = useState(false);
+
   const [isRunning, setIsRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const weightTotal = criteria.reduce((acc, c) => acc + c.weightPct, 0);
+  const enteredAssumptionsCount = Object.values(assumptionDraft).filter((v) => v.trim().length > 0).length;
+
+  function buildExplicitAssumptionOverrides(): {
+    userAssumptions?: UserModelInputOverrideV4[];
+    explicitScenarioAssumptions?: UserModelInputOverrideV4[];
+  } {
+    const entries: UserModelInputOverrideV4[] = [];
+    const fields: Array<{ key: keyof OptionalAssumptionDraft; unitLabel: string }> = [
+      { key: 'base_market_retail_value', unitLabel: currency === 'INR_CR' ? 'INR crore' : 'USD million' },
+      { key: 'market_cagr_pct', unitLabel: '%' },
+      { key: 'net_order_value', unitLabel: currency === 'INR_CR' ? 'INR' : 'USD' },
+      { key: 'gross_margin_pct', unitLabel: '%' },
+      { key: 'paid_cac', unitLabel: currency === 'INR_CR' ? 'INR' : 'USD' },
+      { key: 'orders_per_customer_12m', unitLabel: 'orders/yr' },
+    ];
+    for (const f of fields) {
+      const raw = assumptionDraft[f.key].trim();
+      if (!raw) continue;
+      const num = Number(raw);
+      if (!Number.isFinite(num)) continue;
+      entries.push({
+        variableName: f.key,
+        numericValue: num,
+        unit: f.unitLabel,
+        currency: currency === 'INR_CR' ? 'INR' : 'USD',
+        geography: geography.trim() || 'India',
+        source:
+          assumptionTag === 'user_provided'
+            ? 'Explicit user-provided wizard input'
+            : 'Explicit scenario assumption entered in wizard',
+        assumptionStatus: assumptionTag,
+      });
+    }
+    if (entries.length === 0) return {};
+    return assumptionTag === 'user_provided'
+      ? { userAssumptions: entries }
+      : { explicitScenarioAssumptions: entries };
+  }
+
+  async function handlePreviewResearchPlan() {
+    if (!industry.trim()) {
+      setErrorMsg('Enter an industry name first to preview the Dynamic Research Plan.');
+      return;
+    }
+    setLoadingPlan(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/research/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          industry: industry.trim(),
+          subSector: subSector.trim() || undefined,
+          geography: geography.trim() || 'India',
+          researchMode,
+          execute: false,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.plan) {
+        setPlanPreview(data.plan as DynamicResearchPlanV4);
+        return;
+      }
+      const qs = new URLSearchParams({
+        industry: industry.trim(),
+        geography: geography.trim() || 'India',
+        mode: researchMode,
+      });
+      const getRes = await fetch(`/api/research/plan?${qs.toString()}`, { cache: 'no-store' });
+      const getData = await getRes.json();
+      if (getRes.ok && getData.previewPlan) {
+        setPlanPreview(getData.previewPlan as DynamicResearchPlanV4);
+        return;
+      }
+      throw new Error(data.error || 'Could not preview dynamic research plan.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Research plan preview failed.');
+    } finally {
+      setLoadingPlan(false);
+    }
+  }
 
   function applyQuickPick(pick: (typeof SECTOR_QUICK_PICKS)[number]) {
     setIndustry(pick.industry);
@@ -137,6 +274,8 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
         .map((u) => u.trim())
         .filter(Boolean);
 
+      const assumptionPayload = buildExplicitAssumptionOverrides();
+
       const res = await fetch('/api/theses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -147,6 +286,8 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
           geography: geography.trim() || 'India',
           businessModelArchetype: archetype,
           currency,
+          researchMode,
+          ...assumptionPayload,
           fundParameters: {
             currency,
             checkSize,
@@ -336,13 +477,46 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 </select>
               </div>
             </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#2A241E]">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#2EC4B6]">
+                Research Execution Mode (Controls Real Loop Depth, Counter-Evidence &amp; Monte Carlo Budget)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {RESEARCH_MODES.map((m) => {
+                  const active = researchMode === m.mode;
+                  return (
+                    <button
+                      key={m.mode}
+                      type="button"
+                      onClick={() => {
+                        setResearchMode(m.mode);
+                        setPlanPreview(null);
+                      }}
+                      className={`p-3.5 rounded-xl border text-left transition space-y-1.5 ${
+                        active
+                          ? 'bg-[#26201A] border-[#E07A5F] shadow-[0_4px_16px_rgba(224,122,95,0.18)]'
+                          : 'bg-[#120F0D] border-[#26201B] hover:border-[#3A3128]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-bold text-[#F5EFE6]">{m.label}</span>
+                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#E07A5F] shrink-0" />}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#D4A373]">{m.badge}</div>
+                      <p className="text-[11px] text-[#B8ADA0] leading-relaxed">{m.details}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
         {step === 2 && (
           <div className="space-y-4">
             <h2 className="font-display text-lg font-semibold text-[#F5EFE6]">
-              Step 2: Fund Economics &amp; Underwriting Parameters
+              Step 2: Fund Economics &amp; Optional Explicit Model Assumptions
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
@@ -409,6 +583,52 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 />
               </div>
             </div>
+
+            <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[#F5EFE6] flex items-center gap-1.5">
+                    <Sliders className="h-3.5 w-3.5 text-[#D4A373]" />
+                    Optional Explicit Model Assumptions ({enteredAssumptionsCount} entered)
+                  </div>
+                  <p className="text-[11px] text-[#857A6D]">
+                    Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#E07A5F]">unknown</code> until researched — never fabricated.
+                  </p>
+                </div>
+                <select
+                  value={assumptionTag}
+                  onChange={(e) => setAssumptionTag(e.target.value as 'user_provided' | 'explicit_scenario_assumption')}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1B1713] border border-[#332B23] font-mono text-[10px] text-[#D4A373]"
+                >
+                  <option value="user_provided">Tag: User-Provided Assumption (UPA)</option>
+                  <option value="explicit_scenario_assumption">Tag: Explicit Scenario Assumption (HYP)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+                {(
+                  [
+                    { key: 'base_market_retail_value', label: `Base TAM (${sym}${unit})` },
+                    { key: 'market_cagr_pct', label: 'Base CAGR (%)' },
+                    { key: 'net_order_value', label: `Net AOV / ACV (${sym})` },
+                    { key: 'gross_margin_pct', label: 'Gross Margin (%)' },
+                    { key: 'paid_cac', label: `Paid CAC (${sym})` },
+                    { key: 'orders_per_customer_12m', label: '12m Repeat Orders' },
+                  ] as Array<{ key: keyof OptionalAssumptionDraft; label: string }>
+                ).map((f) => (
+                  <label key={f.key} className="space-y-1">
+                    <span className="block text-[10px] text-[#857A6D]">{f.label}</span>
+                    <input
+                      type="number"
+                      step="any"
+                      value={assumptionDraft[f.key]}
+                      onChange={(e) => setAssumptionDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                      placeholder="Blank (unknown)"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#191512] border border-[#2A241E] text-[#F5EFE6] placeholder:text-[#5E554B]"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -466,10 +686,62 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 4 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#F5EFE6] flex items-center gap-2">
-              <Globe className="h-4 w-4 text-[#2EC4B6]" />
-              Step 4: Live Public Discovery &amp; Optional Seed Companies
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-[#F5EFE6] flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#2EC4B6]" />
+                Step 4: Live Dynamic Research Plan Preview &amp; Sources
+              </h2>
+              <button
+                type="button"
+                disabled={loadingPlan || !industry.trim()}
+                onClick={() => void handlePreviewResearchPlan()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2EC4B6] text-[#0E0C0A] font-semibold text-xs disabled:opacity-50"
+              >
+                {loadingPlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Compass className="h-3.5 w-3.5" />}
+                Preview Dynamic Plan (/api/research/plan)
+              </button>
+            </div>
+
+            {planPreview && (
+              <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2EC4B6]/40 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[#F5EFE6]">
+                    Vertical: <span className="text-[#2EC4B6]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
+                    <span className="text-[#D4A373]">{planPreview.modeBudget.label}</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#2EC4B6]">
+                    {planPreview.modeBudget.maxIterations} iters · {planPreview.modeBudget.maxQueries} queries · 0 hardcoded facts
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase text-[#857A6D] mb-1">
+                      Primary Source Categories ({planPreview.sourcePlan.primaryCategories.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {planPreview.sourcePlan.primaryCategories.map((c) => (
+                        <span key={c} className="px-1.5 py-0.5 rounded bg-[#2EC4B6]/10 border border-[#2EC4B6]/30 font-mono text-[9.5px] text-[#2EC4B6]">
+                          {c.replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase text-[#E63946] mb-1">
+                      Excluded Sources ({planPreview.sourcePlan.excludedCategories.length})
+                    </div>
+                    {planPreview.sourcePlan.excludedCategories.slice(0, 3).map((ex) => (
+                      <div key={ex.category} className="text-[11px] text-[#B8ADA0]">
+                        <span className="font-mono text-[#E63946]">{ex.category}:</span> {ex.reason}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="text-[11px] text-[#B8ADA0]">
+                  <strong className="text-[#D4A373]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
+                </div>
+              </div>
+            )}
 
             <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#120F0D] border border-[#2F2821] cursor-pointer">
               <input
@@ -480,10 +752,10 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               />
               <div>
                 <div className="text-xs font-semibold text-[#F5EFE6]">
-                  Enable Live Public Source Harvesting (Wikipedia + HN Algolia + GitHub Public API)
+                  Enable Live Vertical-Aware Source Harvesting
                 </div>
                 <div className="text-[11px] text-[#857A6D]">
-                  Executes SSRF-guarded live fetches and records timestamped Evidence Ledger entries. Zero fabricated companies if APIs return few hits.
+                  Executes SSRF-guarded live fetches across industry-appropriate registries (OpenAlex, CrossRef, SEC EDGAR, RSS, Tavily/Exa when configured; GitHub/HN strictly restricted to tech verticals).
                 </div>
               </div>
             </label>
@@ -509,7 +781,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 rows={3}
                 value={seedCsvText}
                 onChange={(e) => setSeedCsvText(e.target.value)}
-                placeholder={'companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote\nFreshPaws Nutrition,https://freshpaws.example,Pet Nutrition,Seed,India,Clean-label canine meals with 48% repeat,₹1.2 cr monthly net revenue'}
+                placeholder={'companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
                 className="w-full px-3 py-2 rounded-xl bg-[#120F0D] border border-[#2F2821] text-xs font-mono text-[#F5EFE6]"
               />
             </div>
@@ -536,10 +808,16 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               Step 5: Execute Durable 7-Step Autonomous Thesis Pipeline
             </h2>
 
-            <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
+            <div className="p-4 rounded-xl bg-[#120F0D] border border-[#2F2821] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
               <div>
                 <div className="text-[10px] text-[#857A6D] uppercase">Industry</div>
                 <div className="text-[#F5EFE6] font-semibold mt-0.5">{industry || 'Not set'}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[#857A6D] uppercase">Research Mode</div>
+                <div className="text-[#E07A5F] font-semibold mt-0.5">
+                  {RESEARCH_MODES.find((m) => m.mode === researchMode)?.label}
+                </div>
               </div>
               <div>
                 <div className="text-[10px] text-[#857A6D] uppercase">Geography</div>
@@ -552,9 +830,9 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#857A6D] uppercase">Target Scale</div>
+                <div className="text-[10px] text-[#857A6D] uppercase">Explicit Inputs</div>
                 <div className="text-[#D4A373] font-semibold mt-0.5">
-                  {sym}{targetRevenueScale.toLocaleString()}{unit} ({horizonYears}y)
+                  {enteredAssumptionsCount === 0 ? 'None (0 fabricated)' : `${enteredAssumptionsCount} tagged`}
                 </div>
               </div>
             </div>

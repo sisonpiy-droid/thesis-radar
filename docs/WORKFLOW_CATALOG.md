@@ -1,10 +1,17 @@
-# ThesisRadar — Workflow Catalog
+# ThesisRadar — Executable Workflow Catalog (Ascension V4)
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03  
+**Section 42 Status:** **Implemented and locally verified** (`npm test` 43/43 PASS across all V3 & V4 workflows).
 
-| Workflow ID | Trigger | Loop Type | Durable Persistence | Human Approval Gate | Output Artifact |
+| Workflow / Endpoint | Trigger | Loop / Handlers | Durable Persistence | Human Approval Gate | Output Artifact |
 |---|---|---|---|---|---|
-| `bounded_agent_workflow` | Manual / API / Assistant | A–G selectable | Control Plane (`agent_runs`) | Configurable (default ON for C & D) | Trace steps + linked `[EV-#]` + validation summary |
-| `monitor_triggered_investigation` | Scheduled (`vercel.json` 6h) / `/api/monitor/tick` | Loop F | Control Plane + Notifications + Episodic Memory | Read-only investigation; actions gated | Material delta notification + investigation run |
-| `assistant_triggered_workflow` | Universal AI Workspace (`/api/assistant`) | A / B / F / G | Control Plane (`trigger='assistant'`) | Enforced per loop policy | Cited assistant brief + durable run ID |
-| Core ThesisRadar Domain Pipelines | Workspace UI & Domain APIs | A + B + G | Org `domainData` + Evidence + Entity Twins | Enforced for IC votes / mode-gated actions / external dispatches | Structured domain dossiers, memos, clusters, business cases, exports |
+| **Autonomous 25-Section Thesis Run** (`POST /api/theses`) | `NewThesisWizardView` / API | `tr.plan_research` → `tr.harvest_industry_sources` → `tr.discover_startups` → `tr.build_financial_models` → `tr.score_and_rank` → `tr.red_team_adversarial` → `tr.synthesize_thesis` | `agent_runs`, `agent_run_steps`, `research_projects`, `domain_records` | Analyst chooses mode (`quick_scan`/`deep_research`/`ic_grade`) & optional explicit inputs | 25-section `ThesisDocument`, V4 compiled model, assassination report, VOI plan |
+| **Dynamic Research Loop** (`POST /api/research/plan`) | `LiveResearchWorkspaceView` / API | `buildDynamicResearchPlan` + `executeResearchLoopV4` + `compileEvidenceToModel` | `sources`, `evidence_graph_nodes` | Optional plan preview (`execute: false`) | `DynamicResearchPlanV4`, `ResearchExecutionResultV4`, `CompiledFinancialModelBundleV4` |
+| **Thesis Assassination** (`POST /api/assassinate`) | `ThesisReaderV3View` Tab 4 / API | `adversarial_loop` (`runThesisAssassination`) | Evidence Graph risk/challenge nodes | Advisory `not_investable` / conditional verdict; human decides | `ThesisAssassinationReportV4` |
+| **Information Value Ranking** (`POST /api/info-value`) | `ThesisReaderV3View` Tab 5 / API | `computeInformationValuePlan` | Derived from compiled model & scoring gaps | Analysts select founder questions / data-room docs | `InformationValuePlanV4` |
+| **Fund DNA Extraction & Sandbox** (`POST /api/fund-dna`) | `FundDnaStudioView` / API | `extract_document` → `confirm` / `sandbox` / `save` | `funds`, `fund_mandates`, `rubrics`, `rubric_versions` | **Mandatory human confirmation** (`autoApplied: false`) | Versioned 23-parameter `FundDnaMandateV4` / non-mutating sandbox output |
+| **Startup Discovery 2.0** (`POST /api/companies/profiles`) | `CompanyProfilesV4View` / API | `discover` / `compare` / `override` / `watchlist` / `upsert` | `company_profiles`, `startup_rankings` | Team overrides require rationale | Living `CompanyIntelligenceProfileV4` + `CompanyComparisonMatrixV4` |
+| **Thesis Evolution & Monitoring** (`POST /api/monitoring/evolution`, `/api/monitor/tick`) | Manual signal / 6h cron (`vercel.json`) | `monitoring_loop` → `propagateEvidenceChange()` | `monitors`, `monitor_snapshots`, `thesis_monitoring_events`, `revision_proposals` | **Human review** (`Accept`/`Reject` proposal) | `ThesisEvolutionEventV4` + `RevisionProposal` |
+| **Single-Source Binary Export** (`GET /api/theses/[id]/export`) | `ThesisReaderV3View` export strip | `documentExports.ts` | Read-only export from canonical thesis | None | `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv` |
+| **MeridianVC Handoff** (`POST /api/handoff/promote`, `/feedback`) | `ThesisReaderV3View` Tab 10 / API | `ascension-handoff-1.0` serializer + feedback sync | Audited handoff record + episodic memory | Explicit analyst/partner action | Complete thesis + company diligence transfer bundle |
+| **Worker Checkpoint Tick** (`POST /api/worker/tick`, `npm run worker`) | Cron / `scripts/worker.mjs` | Reclaims expired leases & resumes queued runs | `agent_runs` lease lock + `dead_letter` | `WORKER_SECRET` / `CRON_SECRET` | Completed or retried `AgentRunRecord` |

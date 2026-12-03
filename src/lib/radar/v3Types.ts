@@ -2,6 +2,18 @@
 // Single validated schema shared by Toys Reference Case, Autonomous Thesis Generator,
 // Deterministic Financial Lab, Rubric Studio, Backtesting Engine, Binary Exports & MeridianVC Handoff.
 
+import type {
+  BacktestV4Extensions,
+  CompiledFinancialModelBundleV4,
+  DynamicResearchPlanV4,
+  InformationValuePlanV4,
+  InvestabilityVerdictV4,
+  ResearchExecutionResultV4,
+  ResearchModeV4,
+  ThesisAssassinationReportV4,
+  UniverseScoringReportV4,
+} from './v4Types';
+
 export type EvidenceTag = 'V' | 'F' | 'S' | 'I' | 'A' | 'H' | 'U';
 
 export const EVIDENCE_TAG_LABELS: Record<EvidenceTag, string> = {
@@ -754,6 +766,16 @@ export interface ThesisDocument {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+
+  // Ascension V4 Intelligence Extensions (optional for full V3 backward compatibility)
+  researchMode?: ResearchModeV4;
+  investabilityVerdict?: InvestabilityVerdictV4;
+  v4ResearchPlan?: DynamicResearchPlanV4;
+  v4ResearchExecution?: ResearchExecutionResultV4;
+  v4CompiledModel?: CompiledFinancialModelBundleV4;
+  v4Scoring?: UniverseScoringReportV4;
+  v4Assassination?: ThesisAssassinationReportV4;
+  v4InformationValue?: InformationValuePlanV4;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -781,7 +803,7 @@ export interface HistoricalCohortCompany {
   observableCriteria?: Partial<Record<RubricCriterionKey, CriterionScoreValue>>;
 }
 
-export interface BacktestRunInput {
+export interface BacktestRunInput extends BacktestV4Extensions {
   name: string;
   asOfDate: string; // Strict point-in-time cutoff ISO YYYY-MM-DD
   rubric: InvestmentRubric;
@@ -801,6 +823,8 @@ export interface BacktestRankedCompany {
   signalsStrippedLookAhead: number;
   discoveryLeadTimeDays: number | null;
   falsePositiveFlag: boolean;
+  falseNegativeFlag?: boolean;
+  historicalDecision?: 'invested' | 'passed' | 'watchlist';
 }
 
 export interface BacktestRunResult {
@@ -825,7 +849,54 @@ export interface BacktestRunResult {
   meanDiscoveryLeadTimeDays: number | null;
   coveragePct: number;
   rankedCohort: BacktestRankedCompany[];
-  falsePositives: Array<{ companyName: string; rank: number; centreScore: number; actualOutcome: string }>;
+  falsePositives: Array<{
+    companyName: string;
+    rank: number;
+    centreScore: number;
+    actualOutcome: string;
+    historicalDecision?: string;
+  }>;
+  falseNegatives?: Array<{
+    companyId: string;
+    companyName: string;
+    rank: number;
+    centreScore: number;
+    actualOutcome: string;
+    reason: 'ranked_below_top_k' | 'historically_passed';
+    historicalDecision?: string;
+  }>;
+  historicalCoverage?: {
+    totalPipelineCount: number;
+    companiesWithPreCutoffSignals: number;
+    signalCoveragePct: number;
+    decisionCoveragePct: number;
+    knownOutcomesMatchedCount: number;
+    historicalThesesEvaluated: number;
+    thesisOutcomeAlignmentPct: number | null;
+    failedOrStalledCount: number;
+    survivorshipBiasRisk: 'low' | 'moderate' | 'high';
+    missingHistoricalFields: string[];
+  };
+  rubricComparison?: Array<{
+    rubricId: string;
+    rubricName: string;
+    rubricVersion: number;
+    primaryK: number;
+    recallAtKPct: number;
+    precisionAtKPct: number;
+    falsePositivesCount: number;
+    falseNegativesCount: number;
+  }>;
+  decisionAudit?: {
+    totalDecisionsEvaluated: number;
+    investedCount: number;
+    investedWinnersCount: number;
+    investedWinRatePct: number | null;
+    passedCount: number;
+    passedAntiPortfolioMissesCount: number;
+    passedMisses: Array<{ companyName: string; actualOutcome: string; rationale?: string }>;
+    rubricVsIcAgreementPct: number | null;
+  };
   survivorshipBiasDisclosure: string;
   limitations: string[];
 }

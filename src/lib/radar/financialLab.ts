@@ -124,6 +124,7 @@ export function computeMarketSizingModel(input: MarketSizingInput): MarketSizing
   const base = scenarios[1];
   const sym = input.currency === 'INR_CR' ? '₹' : '$';
   const unit = input.currency === 'INR_CR' ? 'cr' : 'M';
+  const safeNetReal = Math.max(0.05, base.brandNetRealisationPct / 100);
 
   return {
     input,
@@ -148,7 +149,10 @@ export function computeMarketSizingModel(input: MarketSizingInput): MarketSizing
     blendedSpendPerUnit,
     bottomUpTotalRetail,
     scenarios,
-    denominatorAuditWarning: `Comparing ${sym}${input.targetBrandNetRevenue.toLocaleString()} ${unit} brand net revenue directly against whole-market retail TAM understates required share by ~${roundTo(1 / (base.brandNetRealisationPct / 100), 1)}x (${base.shareWholeNaivePct}% naive vs ${base.shareWholeLikeForLikePct}% like-for-like retail, ${base.shareSegmentLikeForLikePct}% of ${input.segmentName}, and ${base.shareSamLikeForLikePct}% of addressable SAM).`,
+    denominatorAuditWarning:
+      input.baseMarketRetailValue <= 0
+        ? `Base retail market size is currently unknown (0 ${unit} placeholder); supply researched market evidence or an explicit user scenario assumption to compute like-for-like market share.`
+        : `Comparing ${sym}${input.targetBrandNetRevenue.toLocaleString()} ${unit} brand net revenue directly against whole-market retail TAM understates required share by ~${roundTo(1 / safeNetReal, 1)}x (${base.shareWholeNaivePct}% naive vs ${base.shareWholeLikeForLikePct}% like-for-like retail, ${base.shareSegmentLikeForLikePct}% of ${input.segmentName}, and ${base.shareSamLikeForLikePct}% of addressable SAM).`,
   };
 }
 
@@ -734,12 +738,13 @@ export function runRobustnessLaboratory(params: {
   const highEntrySim = computeExpectedMoicForEntry(params.ventureReturns.input, baseEntry * 0.5);
 
   const ue = params.unitEconomics;
+  const safePaidCac = Math.max(1, ue.input.paidCac);
   const baseLtvCac = ue.ltvToPaidCac;
-  const lowCacLtv = roundTo(ue.ltv12m / (ue.input.paidCac * 1.4), 2);
-  const highCacLtv = roundTo(ue.ltv12m / Math.max(1, ue.input.paidCac * 0.5), 2);
+  const lowCacLtv = roundTo(ue.ltv12m / (safePaidCac * 1.4), 2);
+  const highCacLtv = roundTo(ue.ltv12m / Math.max(1, safePaidCac * 0.5), 2);
 
-  const lowRepeatLtv = roundTo((ue.contributionBeforeMarketing * 1.2) / ue.input.paidCac, 2);
-  const highRepeatLtv = roundTo((ue.contributionBeforeMarketing * 3.0) / ue.input.paidCac, 2);
+  const lowRepeatLtv = roundTo((ue.contributionBeforeMarketing * 1.2) / safePaidCac, 2);
+  const highRepeatLtv = roundTo((ue.contributionBeforeMarketing * 3.0) / safePaidCac, 2);
 
   const lowGmUe = computeUnitEconomicsModel({ ...ue.input, grossMarginPct: Math.max(25, ue.input.grossMarginPct - 10) });
   const highGmUe = computeUnitEconomicsModel({ ...ue.input, grossMarginPct: Math.min(92, ue.input.grossMarginPct + 10) });

@@ -1,25 +1,37 @@
-# ThesisRadar — Product Requirements Document (PRD)
+# ThesisRadar — Product Requirements Document (Ascension V4)
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03  
+**Product:** ThesisRadar (Autonomous Sector Investment Thesis & Startup Intelligence OS)  
+**Verification Baseline:** `npx tsc --noEmit` (0 errors), `npm test` (43/43 PASS), `npm run eval` (24/24 PASS), `npm run eval:ascension` (16/16 PASS), `npm run build` (41 routes compiled).
 
-## Functional Requirements & Verification Matrix
-| Feature | Business Problem | Impl Status | Backend | Frontend | Integration | Agent Workflow | Test Status | Dependencies | Known Limitations |
-|---|---|---|---|---|---|---|---|---|---|
-| Versioned Thesis Studio & Critique Agent | Prevent vague or contradictory fund mandates from polluting sourcing | Implemented | GET/POST /api/thesis/critique | AscensionSourcingStudio (Thesis Studio tab) | Persisted version history per org | Loop B (Thesis Critique) | Unit A5 + ASC-10/11 PASS | None | Explicit user confirmation required to save new mandate versions (by design) |
-| Live Multi-Source Public Discovery (GitHub + HN + Web + CSV) | Continuously discover technical & stealth startups without manual entry | Implemented | GET/POST /api/sources/harvest | Live Discovery & Source Health Console | Live GitHub REST + HN Algolia + SSRF Web + CSV/JSON | Loop A + Loop F | ASC-02/12 PASS | Optional GITHUB_TOKEN to raise 60 req/hr unauthenticated cap | LinkedIn/Crunchbase/PitchBook require licensed enterprise API keys (not scraped) |
-| Quality vs Research Confidence Separation + Stealth Fairness | Avoid penalizing stealth technical founders for sparse public marketing | Implemented | src/lib/radar/opportunityEngine.ts | Side-by-Side Comparison Workspace | Pure deterministic scoring + sensitivity engine | Loop G (Calibration) | Unit A5 + ASC-03/04/06/13 PASS | None | Commercial ARR remains explicitly unknown unless disclosed in verified sources |
-| Pre-Consensus Market Map & Contrarian Outlier Lane | Surface non-consensus category clusters separately from strict mandate matches | Implemented | src/lib/radar/opportunityEngine.ts | Market Map & Contrarian Lane tab | Auto-clustered from evaluated twins | Loop A (Discovery) | ASC-14 PASS | None | Category taxonomy uses deterministic clustering; embedding clustering scales with pgvector |
-| Portfolio-Aware Conflict & Synergy Engine (ACL-Safe) | Prevent pitching competitors of existing portfolio or leaking secret term sheets | Implemented | GET/POST /api/portfolio-overlap | Portfolio Conflict Importer & Matrix | CSV/JSON portfolio import + room ACL check | Permission-scoped check | Unit A5 + ASC-08/09 PASS | None | Live automatic sync from external fund accounting requires API key |
-| MeridianVC Bidirectional Handoff & Feedback Loop | Promote qualified startups to IC with zero re-work and learn from IC outcomes | Implemented | POST /api/handoff/promote & /feedback | MeridianVC Handoff & Feedback Sync tab | ascension-handoff-1.0 JSON + SSRF webhook | Loop D + Loop E | Unit A6 + ASC-16 PASS | Target MeridianVC URL for live cross-host push | Manual JSON transfer supported when cross-host URL not set |
+---
 
+## 1. Core Functional Requirements & Section 42 Status Classification
 
-## Progressive Disclosure UX Requirements (Implemented)
-1. **Executive Layer (`executive`):** Verdicts, key risks, discrepancy banners, and high-level impact KPIs.
-2. **Operator Layer (`operator`):** Full editing, document intake, comparison matrices, hypothesis/experiment/prevention management, and team collaboration.
-3. **Advanced Intelligence Layer (`advanced`):** Agent Control Plane runs, OpenTelemetry spans, 4-layer memory graph search, evidence integrity audits, and unseen evaluation diagnostics.
+| Requirement | Backend & API | Frontend UI | Section 42 Status | Verification Evidence |
+|---|---|---|---|---|
+| **23-Parameter Fund DNA Studio + Gated Extraction + Sandbox** | `src/lib/radar/fundDnaStore.ts`, `GET/POST /api/fund-dna` | `src/components/FundDnaStudioView.tsx` | **Implemented and locally verified** | `test/thesis-radar-v4.test.mjs` V4-8 & V4-11 PASS (`autoApplied: false` draft gate, non-mutating sandbox) |
+| **Dynamic Research Engine 2.0 (3 Real Modes: Quick Scan / Deep Research / IC Grade)** | `src/lib/radar/researchEngineV4.ts`, `GET/POST /api/research/plan` | `NewThesisWizardView.tsx`, `LiveResearchWorkspaceView.tsx` | **Implemented and locally verified** (offline/public) / **Implemented but awaiting external credentials** (Tavily/Exa/OpenRouter live) | V4-1, V4-2, V4-11 PASS; live acceptance protocol in `LIVE_ACCEPTANCE_TEST.md` |
+| **23-Category Source Router + Strict Tech-Only GitHub/HN Guard + Syndication Dedup** | `src/lib/radar/sourceRouterV4.ts`, `GET/POST /api/research/plan` | `LiveResearchWorkspaceView.tsx`, `ProviderCenterV4View.tsx` | **Implemented and locally verified** | V4-1 PASS (GitHub/HN excluded on Pet Nutrition & Jewellery; duplicate wire releases collapsed) |
+| **Evidence-to-Model Compiler (Zero Hardcoded Market Facts, Zero LLM Math)** | `src/lib/radar/evidenceModelCompiler.ts`, `src/lib/radar/financialLab.ts` | `NewThesisWizardView.tsx`, `ThesisReaderV3View.tsx` | **Implemented and verified** | V4-3 PASS (`unknown` preserved explicitly when unretrieved; deterministic TS calculations) |
+| **Evidence-Based Investment Scoring 2.0 (5 Separate Dimensions + Stealth Fairness + Overrides)** | `src/lib/radar/evidenceScoringV4.ts`, `POST /api/companies/profiles` | `CompanyProfilesV4View.tsx`, `ThesisReaderV3View.tsx` | **Implemented and verified** | V4-4 PASS (zero GitHub-star/keyword shortcuts, rank-overlap guards, reviewer disagreements) |
+| **Adversarial Thesis Assassination Engine (Capable of `not_investable`)** | `src/lib/radar/assassinationEngine.ts`, `POST /api/assassinate` | `ThesisReaderV3View.tsx` (Thesis Assassination tab) | **Implemented and locally verified** | V4-5 & V4-11 PASS (downside math stress, fatal flaws, `doNotInvest: true` verified) |
+| **Information Value (VOI) Diligence Prioritizer** | `src/lib/radar/informationValueEngine.ts`, `POST /api/info-value` | `ThesisReaderV3View.tsx` (Information Value tab) | **Implemented and verified** | V4-6 & V4-11 PASS (`VOI = (verdictFlipImpact * uncertaintyScore) / verificationCost`) |
+| **Startup Discovery 2.0 (Living Profiles, Matrix, Reconsideration Watchlist)** | `src/lib/radar/startupDiscoveryV4.ts`, `GET/POST /api/companies/profiles` | `CompanyProfilesV4View.tsx` | **Implemented and locally verified** | V4-7 & V4-11 PASS (zero fabricated startups, `company_profiles` persistence, triggers) |
+| **9-Tier Epistemic Evidence Graph & Incremental Evolution Engine** | `src/lib/platform/evidenceGraph.ts`, `src/lib/radar/thesisEvolutionV4.ts`, `/api/evidence-graph`, `/api/monitoring/evolution` | `ThesisReaderV3View.tsx` (Evidence Graph side panel & Evolution tab), `LiveResearchWorkspaceView.tsx` | **Implemented and locally verified** | V4-9 & V4-11 PASS (`whatWeBelieved/Learned/Changed/Why/Implication`, revision proposals) |
+| **3 Institutional Thesis Reading Modes + Interactive Grounded IC Prep Assistant** | `src/lib/radar/icPrepGenerator.ts`, `POST /api/assistant` | `ThesisReaderV3View.tsx` (`Partner Brief`, `Full Research Thesis`, `Analyst Evidence Workspace`) | **Implemented and locally verified** | Built & verified cleanly; dynamic IC prep derived from live thesis |
+| **Isolated Read-Only Toys Reference Case + Empty-Workspace Integrity** | `src/lib/radar/toysReferenceCase.ts`, `GET/POST /api/theses` | `HomeWorkspaceView.tsx`, `ResearchLibraryView.tsx` | **Implemented and verified** | T1, T13, 3.0 PASS (0 default org theses/startups; read-only reference with explicit clone) |
+| **Single-Source Binary Exports (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`)** | `src/lib/radar/documentExports.ts`, `GET /api/theses/[id]/export` | `ThesisReaderV3View.tsx` export strip | **Implemented and verified** | T11 PASS (magic bytes & OOXML entries verified) |
+| **Historical Thesis & Decision Backtesting V4** | `src/lib/radar/backtestEngine.ts`, `GET/POST /api/backtest` | `BacktestLabView.tsx` | **Implemented and verified** | T13 & V4-10 PASS (anti-lookahead masking, multi-rubric, anti-portfolio false negatives) |
+| **Ascension Handoff 1.0 (ThesisRadar → MeridianVC + Feedback Loop)** | `src/lib/radar/handoff.ts`, `POST /api/handoff/promote`, `POST /api/handoff/feedback` | `ThesisReaderV3View.tsx` (Tab 10) | **Implemented and locally verified** | A6, T12, ASC-16 PASS |
+| **Section 32 Provider Readiness & Live Connection Testing** | `src/lib/platform/providerConfig.ts`, `GET/POST /api/providers` | `ProviderCenterV4View.tsx` | **Implemented and locally verified** | Live matrix & connection probes; honest `unconnected` / `public_no_key_required` states |
+| **Neon Managed PostgreSQL Cloud Persistence & Live Tavily/OpenRouter Inference** | `src/lib/platform/db.ts`, `src/lib/platform/openrouter.ts`, `src/lib/radar/sourceRouterV4.ts` | `ProviderCenterV4View.tsx` | **Implemented but awaiting external credentials** | Verified locally on SQLite + fail-closed `ASCENSION_STRICT_DB=1`; awaiting `DATABASE_URL`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY` |
 
-## Non-Functional Requirements
-- **Strict Tenant Isolation:** Every API route resolves `principal.orgId` server-side and filters all reads/writes/searches strictly by `orgId` and `restrictedRoomIds`.
-- **Bounded Execution:** Every agentic loop enforces `maxIterations`, `maxElapsedMs`, `maxToolCalls`, and `idempotencyKey` deduplication.
-- **Deterministic Math:** Zero reliance on LLMs as sole calculators for financial, unit-economics, or operational KPIs.
-- **Graceful Honesty:** Missing credentials or upstream HTTP failures surface transparent notices; live data is never replaced silently with fabricated values.
+---
+
+## 2. Non-Functional & Governance Mandates
+
+- **Navigation Restraint (Section 17):** Top navigation organized cleanly into 4 groups (**Research**, **Opportunities**, **Intelligence**, **Administration**) with contextual sub-tabs and `⌘K` Command Palette (`ThesisRadarApp.tsx`, `CommandPalette.tsx`).
+- **Epistemic Integrity:** 9-tier epistemic separation (`IVF`, `PSS`, `CRI`, `FRI`, `SEC`, `INF`, `UPA`, `HYP`, `UNK`). Unknown variables remain explicitly `unknown`.
+- **Zero Fabrication Policy:** Zero fake startups, zero fake hours-saved/ROI claims (`BusinessImpactCard.tsx` reads `/api/outcomes` only), zero decorative agent graphs, zero billing/pricing/marketing modules.
+- **Confidentiality:** No private presenter playbooks or hardcoded credentials exist anywhere in the repository.

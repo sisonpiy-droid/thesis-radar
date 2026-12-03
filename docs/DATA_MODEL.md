@@ -1,20 +1,22 @@
-# ThesisRadar — Data Model & Migrations
+# ThesisRadar — Data Model & Normalized Relational Schema (Ascension V4)
 
-**Date:** 2026-12-02  
-**Primary Migration:** `db/migrations/0001_ascension_core.sql`  
-**Runner:** `npm run db:migrate` (`scripts/migrate.mjs`)
+**Date:** 2026-12-03  
+**Active Migrations:** `db/migrations/0002_ascension_v3_normalized.sql` (20 tables) + `db/migrations/0003_ascension_v4_intelligence.sql` (28 tables) = **48 normalized tables** (legacy `0001_ascension_core.sql` retained for history).  
+**Runner:** `npm run db:migrate` (`scripts/migrate.mjs`)  
+**Section 42 Status:** **Implemented and locally verified** (normalized local `node:sqlite` + fail-closed `ASCENSION_STRICT_DB=1`) / **Implemented but awaiting external credentials** (Neon PostgreSQL `DATABASE_URL`).
 
-## Core Relational Tables (PostgreSQL 15+)
-- `schema_migrations`: Idempotent migration tracking.
-- `organisations`: Multi-tenant root (`id`, `slug`, `name`, `app_slug`, `retention_days`, `settings_json`).
-- `users` & `org_memberships`: Salted `scrypt` users + per-org RBAC (`admin | partner | analyst | viewer`) and `restricted_room_ids TEXT[]`.
-- `sessions`: SHA-256 hashed session tokens with expiry.
-- `agent_runs`: Durable Control Plane state machine with `org_id`, `loop_type`, `state`, `idempotency_key` unique index, `steps_json`, `budget_json`, `approval_required`, `error_history_json`.
-- `entity_nodes` & `entity_edges`: Canonicalized digital twins with longitudinal `snapshots_json` and temporal observed/inferred edges.
-- `memory_records`: 4-layer immutable memory with `superseded_by` lineage and `restricted_room_id`.
-- `evidence_claims`: 9-class provenance ledger with `source_url`, `excerpt`, `content_hash`, `cited_evidence_ids`, and `contradicts_evidence_ids`.
-- `outcomes`, `monitor_schedules`, `audit_logs`, `notifications`, and `ascension_app_state` (transactional JSONB sync).
+## 1. Operational Core Tables (`0002_ascension_v3_normalized.sql` — 20 Tables)
+- **Auth & Governance:** `ascension_schema_migrations`, `organisations`, `users`, `memberships` (role + `restricted_room_ids_json`), `sessions` (SHA-256 token hash + CSRF), `audit_logs`.
+- **Control Plane & Workers:** `agent_runs` (`org_id + idempotency_key` unique index, `lease_owner`, `lease_expires_at`, `checkpoint_step_index`), `agent_run_steps`.
+- **Memory, Entities & Evidence:** `entities`, `entity_edges`, `memory_items` (4 layers + `superseded_by`), `evidence_ledger`, `outcomes`.
+- **Monitoring & Integrations:** `monitors`, `monitor_snapshots`, `notifications`, `integrations` (AES-256-GCM encrypted secrets), `webhook_deliveries`, `domain_records`, `gateway_metrics`.
 
-## Dual-Mode Persistence Behavior
-- **`DATABASE_URL` set:** Connects via `pg.Pool` and persists transactionally to PostgreSQL.
-- **`DATABASE_URL` unset:** Persists via atomic write-and-rename JSON-WAL in `.ascension-data/thesis-radar.state.json` (local) or `/tmp/ascension-data/thesis-radar.state.json` (Vercel serverless). Storage mode is surfaced transparently by `GET /api/health` and `GET /api/auth/me`.
+## 2. Institutional VC Intelligence Tables (`0003_ascension_v4_intelligence.sql` — 28 Tables)
+- **Fund DNA & Rubrics:** `funds`, `fund_mandates` (`draft | active | archived`, `confirmed_by`, `confirmed_at`, 23-parameter `dna_json`), `rubrics`, `rubric_versions`.
+- **Research & 9-Tier Evidence Graph:** `research_projects`, `sources` (`syndication_group_id`, `content_hash`), `evidence_graph_nodes` (`epistemic_class`, `extraction_accuracy`, `verification_status`, `version`, `superseded_by`), `evidence_graph_edges`, `revision_proposals`, `thesis_monitoring_events`.
+- **Discovery 2.0 & Financial Modeling:** `company_profiles` (`canonical_key`, `watchlist_status`, `reconsideration_triggers_json`, `known_unknowns_json`), `financial_observations`, `financial_models`, `startup_rankings`, `investment_hypotheses`.
+- **Shared Institutional Diligence & Portfolio Schema:** `documents`, `document_versions`, `diligence_requests`, `founder_portal_invites`, `founder_submissions`, `investment_memos`, `committee_reviews`, `ic_votes`, `investment_decisions`, `portfolio_companies`, `portfolio_metrics`, `portfolio_interventions`, `provider_configurations`.
+
+## 3. Dual-Mode Persistence Behavior (`src/lib/platform/db.ts`)
+- **`DATABASE_URL` set:** Connects via `pg.Pool` with TLS SSL enforcement (`rejectUnauthorized: true` on `.neon.tech` / `sslmode=require`) and configurable `PG_POOL_MAX` (default 8).
+- **`DATABASE_URL` unset:** Uses normalized local `node:sqlite` mirroring all 48 tables (never a single-row JSONB blob). Setting `ASCENSION_STRICT_DB=1` without `DATABASE_URL` fails closed (`DATABASE_NOT_CONFIGURED`).

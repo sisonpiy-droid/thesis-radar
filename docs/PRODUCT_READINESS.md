@@ -1,23 +1,26 @@
-# ThesisRadar — Project Ascension V3 Product Readiness & Classification Report
+# ThesisRadar — Project Ascension V4 Product Readiness & Section 42 Classification Report
 
-**Date:** 2026-12-03
-**Branch:** `main`
-**Verification Command:** `npx tsc --noEmit && npm test && npm run build` (33/33 automated tests passing, 32 Next.js routes compiled cleanly).
+**Date:** 2026-12-03  
+**Branch:** `main`  
+**Verification Commands:** `npx tsc --noEmit` (0 errors) · `npm test` (43/43 PASS across 5 suites) · `npm run eval` (24/24 PASS) · `npm run eval:ascension` (16/16 PASS) · `npm run build` (41 Next.js routes compiled cleanly).
 
-## Requirement Status Classification
+## Section 42 Requirement Status Classification
 
-| Requirement Area | Status | Verification Evidence |
+| Requirement Area | Section 42 Status | Verification Evidence |
 |---|---|---|
-| Real executable Control Plane (`controlPlane.ts` + 7-step `tr.*` handlers + durable worker lease/recovery) | **Implemented and verified** | `test/ascension-v3-core.test.mjs` (8/8 pass) + `test/thesis-radar-v3.test.mjs` T4–T10 |
-| Normalized relational schema (`0002_ascension_v3_normalized.sql`) + fail-closed `ASCENSION_STRICT_DB=1` | **Implemented and verified** (SQLite local) / **Implemented but externally blocked** (managed Postgres `DATABASE_URL` not yet provisioned) | `db/migrations/0002_ascension_v3_normalized.sql`, `src/lib/platform/db.ts`, test 2.4 |
-| Strict Empty-Workspace Integrity + Isolated Read-Only Toys Reference Case (`Indian Kids' Toys — Reference Investment Thesis, 2 December 2026`) | **Implemented and verified** | `STARTER_CANDIDATES = []`, 0 org theses by default, `ref_indian_kids_toys_2026_12_02` read-only with explicit clone action (T1, T4–T10, T13) |
-| Generalised Autonomous 25-Section Thesis Engine (verified on non-toy `Indian Pet Nutrition` with zero toy leakage) | **Implemented and verified** | `src/lib/radar/thesisGenerator.ts` 7-step DAG + `test/thesis-radar-v3.test.mjs` T4–T10 |
-| Investment Mandate & Rubric Studio (configurable criteria/gates/exclusions, text proposal extraction, live weight re-ranking) | **Implemented and verified** | `src/lib/radar/rubricStudio.ts`, `/api/rubrics`, `src/components/RubricStudioView.tsx`, T2–T3 |
-| Deterministic Financial & Robustness Laboratory (Multi-base TAM/SAM/SOM, Unit Economics, 2D Sensitivity Grids, 6-outcome 100%-validated Venture Returns, Mulberry32 Monte Carlo & Tornado) | **Implemented and verified** | `src/lib/radar/financialLab.ts`, `src/components/ThesisReaderV3View.tsx`, T1, T4–T10, T13 |
-| Real Single-Source Binary Exports (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`) | **Implemented and verified** | `src/lib/radar/documentExports.ts`, `/api/theses/[id]/export`, T11 (`%PDF`, `word/document.xml`, `ppt/presentation.xml`, `xl/workbook.xml`) |
-| Primary Research Ingestion & Live Re-Evaluation + Preserved Version History | **Implemented and verified** | `reevaluateOrgThesis`, `PATCH /api/theses/[id]`, T9–T10 |
-| Dynamic Analyst IC Preparation Pack (derived from live thesis; private presenter playbook NOT committed or exposed) | **Implemented and verified** | `src/lib/radar/icPrepGenerator.ts`, confidentiality grep = 0 matches |
-| Point-in-Time Historical Backtesting (strips post-cutoff signals, computes Recall@K / Precision@K & lead time) | **Implemented and verified** | `src/lib/radar/backtestEngine.ts`, `/api/backtest`, `src/components/BacktestLabView.tsx`, T13 |
-| Full ThesisRadar -> MeridianVC Ascension Handoff 1.0 (`thesisTransfer` bundle + feedback loop) | **Implemented and verified** | `src/lib/radar/handoff.ts`, `/api/handoff/promote`, `/api/handoff/feedback`, T12, A6 |
-| Google-Only OpenRouter Policy (`google/*` + `provider: { only: ["google-vertex", "google-ai-studio"], allow_fallbacks: false }`) | **Implemented but externally blocked** | Policy enforced & verified in `src/lib/platform/openrouter.ts`; live inference blocked by external HTTP 401 `User not found.` on supplied `OPENROUTER_API_KEY` |
-| Payment gateways, billing, pricing plans, marketing funnels | **Intentionally deferred with justification** | Explicitly excluded per Project Ascension V3 mandate |
+| **Normalized 48-Table Relational Schema (`0002` + `0003`) & Fail-Closed `ASCENSION_STRICT_DB=1`** | **Implemented and locally verified** (SQLite) / **Implemented but awaiting external credentials** (Neon PG) | `db/migrations/0002_ascension_v3_normalized.sql`, `0003_ascension_v4_intelligence.sql`, `src/lib/platform/db.ts`, test `2.4` PASS |
+| **Executable Control Plane (`controlPlane.ts` + 7 `tr.*` Handlers + Worker Checkpoint Recovery)** | **Implemented and verified** | `test/ascension-v3-core.test.mjs` (8/8 PASS) + `test/thesis-radar-v3.test.mjs` T4–T10 |
+| **Strict Empty-Workspace Integrity + Isolated Read-Only Toys Reference Case (`Indian Kids' Toys — Reference Investment Thesis, 2 December 2026`)** | **Implemented and verified** | `STARTER_CANDIDATES = []`, 0 default org theses/startups, `ref_indian_kids_toys_2026_12_02` read-only with explicit clone (`T1`, `T13`, `3.0`) |
+| **23-Category Source Router, Strict Tech-Only GitHub/HN Guard & Syndication Deduplication** | **Implemented and locally verified** | `src/lib/radar/sourceRouterV4.ts`, `test/thesis-radar-v4.test.mjs` V4-1 PASS |
+| **Dynamic Research Engine 2.0 (3 Genuine Modes: Quick Scan / Deep Research / IC Grade)** | **Implemented and locally verified** (offline/public) / **Implemented but awaiting external credentials** (Tavily/Exa live) | `src/lib/radar/researchEngineV4.ts`, `/api/research/plan`, `NewThesisWizardView.tsx`, `LiveResearchWorkspaceView.tsx`, V4-2 & V4-11 PASS |
+| **Evidence-to-Model Compiler & Deterministic Financial Lab (Zero Hardcoded Facts, Zero LLM Math)** | **Implemented and verified** | `src/lib/radar/evidenceModelCompiler.ts`, `src/lib/radar/financialLab.ts`, `T1`, `V4-3` PASS |
+| **Evidence-Based Investment Scoring 2.0 (5 Axes, Zero Star/Keyword Shortcuts, Stealth Fairness, Overrides)** | **Implemented and verified** | `src/lib/radar/evidenceScoringV4.ts`, `V4-4` PASS |
+| **Adversarial Thesis Assassination Engine (Capable of `not_investable`) & Information Value (VOI)** | **Implemented and locally verified** | `assassinationEngine.ts`, `informationValueEngine.ts`, `/api/assassinate`, `/api/info-value`, `ThesisReaderV3View.tsx`, V4-5, V4-6, V4-11 PASS |
+| **Startup Discovery 2.0 (Living Profiles, Comparison Matrix, Reconsideration Watchlist)** | **Implemented and locally verified** | `startupDiscoveryV4.ts`, `/api/companies/profiles`, `CompanyProfilesV4View.tsx`, V4-7 & V4-11 PASS |
+| **23-Parameter Fund DNA Studio, Confirmation-Gated PDF Extraction & Visual Ranking Sandbox** | **Implemented and locally verified** | `fundDnaStore.ts`, `/api/fund-dna`, `FundDnaStudioView.tsx`, V4-8 & V4-11 PASS (`autoApplied: false`) |
+| **9-Tier Epistemic Evidence Graph & Incremental Thesis Evolution Engine** | **Implemented and locally verified** | `evidenceGraph.ts`, `thesisEvolutionV4.ts`, `/api/evidence-graph`, `/api/monitoring/evolution`, `ThesisReaderV3View.tsx` side panel & Evolution tab, V4-9 & V4-11 PASS |
+| **Section 17 Institutional UI (4 Navigation Groups, 3 Reading Modes, Grounded IC Prep Assistant)** | **Implemented and verified** | `ThesisRadarApp.tsx`, `CommandPalette.tsx`, `ThesisReaderV3View.tsx`, `HomeWorkspaceView.tsx`; `npm run build` 0 errors |
+| **Single-Source Binary Exports (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`)** | **Implemented and verified** | `src/lib/radar/documentExports.ts`, `/api/theses/[id]/export`, `T11` PASS |
+| **V4 Historical Thesis & Decision Backtesting + Ascension Handoff 1.0 (MeridianVC)** | **Implemented and locally verified** | `backtestEngine.ts`, `handoff.ts`, `T12`, `T13`, `V4-10`, `A6`, `ASC-16` PASS |
+| **Section 32 Provider Readiness Matrix & Live OpenRouter / Tavily / Neon / Licensed VC APIs** | **Implemented but awaiting external credentials** | `providerConfig.ts`, `/api/providers`, `ProviderCenterV4View.tsx`; Google-only OpenRouter pinning enforced; live runs await valid keys |
+| **DocSend Automated Scraping / Payment Gateways / Billing / Marketing Funnels** | **Not implemented** (explicitly excluded by mandate) | DocSend marked upload-only (`officialApiAvailable: false`); zero billing/marketing code |

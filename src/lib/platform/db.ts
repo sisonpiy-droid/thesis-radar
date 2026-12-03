@@ -13,6 +13,20 @@ import { APP_PLATFORM_CONFIG } from './appConfig';
 import type { DatabaseStatus } from './types';
 
 export const SCHEMA_VERSION = '0002_ascension_v3_normalized';
+export const V4_SCHEMA_VERSION = '0003_ascension_v4_intelligence';
+
+function pgMigrationToSqliteDdl(pgSql: string): string {
+  return pgSql
+    .replace(/--[^\n]*/g, '')
+    .replace(/\bTIMESTAMPTZ\b/gi, 'TEXT')
+    .replace(/\bDEFAULT\s+NOW\(\)/gi, "DEFAULT (datetime('now'))")
+    .replace(/\bBOOLEAN\b/gi, 'INTEGER')
+    .replace(/\bDEFAULT\s+FALSE\b/gi, 'DEFAULT 0')
+    .replace(/\bDEFAULT\s+TRUE\b/gi, 'DEFAULT 1')
+    .replace(/\bNUMERIC\b/gi, 'REAL')
+    .replace(/INSERT INTO ascension_schema_migrations\s*\(version\)\s*VALUES\s*\('([^']+)'\)\s*ON CONFLICT\s*\(version\)\s*DO NOTHING;/gi,
+      "INSERT OR IGNORE INTO ascension_schema_migrations (version) VALUES ('$1');");
+}
 
 export interface SqlResult<T = Record<string, unknown>> {
   rows: T[];
@@ -404,6 +418,10 @@ async function createSqliteAdapter(dbFilePath: string): Promise<RelationalDb> {
   sqlite.exec('PRAGMA journal_mode = WAL;');
   sqlite.exec('PRAGMA busy_timeout = 5000;');
   sqlite.exec(SQLITE_SCHEMA_DDL);
+  const v4SqlPath = path.join(process.cwd(), 'db', 'migrations', '0003_ascension_v4_intelligence.sql');
+  if (fs.existsSync(v4SqlPath)) {
+    sqlite.exec(pgMigrationToSqliteDdl(fs.readFileSync(v4SqlPath, 'utf-8')));
+  }
 
   const adapter: RelationalDb = {
     kind: 'sqlite',
@@ -444,20 +462,23 @@ async function createSqliteAdapter(dbFilePath: string): Promise<RelationalDb> {
 
 async function createPostgresAdapter(connectionString: string): Promise<RelationalDb> {
   const { Pool: PgPool } = await import('pg');
+  const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+  const isNeon = connectionString.includes('.neon.tech') || connectionString.includes('sslmode=require');
   const pool = new PgPool({
     connectionString,
-    max: 10,
-    ssl:
-      connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
-        ? undefined
-        : { rejectUnauthorized: false },
+    max: Number(process.env.PG_POOL_MAX || 8),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
   });
 
-  // Apply normalized V3 schema if migrations table is missing our version
-  const migrationPath = path.join(process.cwd(), 'db', 'migrations', '0002_ascension_v3_normalized.sql');
-  if (fs.existsSync(migrationPath)) {
-    const ddl = fs.readFileSync(migrationPath, 'utf-8');
-    await pool.query(ddl);
+  // Apply normalized V3 + V4 schemas in deterministic order
+  for (const migFile of ['0002_ascension_v3_normalized.sql', '0003_ascension_v4_intelligence.sql']) {
+    const migrationPath = path.join(process.cwd(), 'db', 'migrations', migFile);
+    if (fs.existsSync(migrationPath)) {
+      const ddl = fs.readFileSync(migrationPath, 'utf-8');
+      await pool.query(ddl);
+    }
   }
   activePgPool = pool;
 
@@ -531,6 +552,8 @@ export async function getDb(): Promise<RelationalDb> {
   activeDb = await createSqliteAdapter(targetPath);
   return activeDb;
 }
+
+export const getRelationalDb = getDb;
 
 export async function resetDbConnectionForTest(): Promise<void> {
   if (activePgPool) {

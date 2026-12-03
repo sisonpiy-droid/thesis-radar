@@ -2,18 +2,17 @@
 
 import React from 'react';
 import {
+  Activity,
   ArrowRight,
   BookOpen,
+  Building2,
   Copy,
-  FileSpreadsheet,
-  FlaskConical,
+  Dna,
   History,
   Layers,
   Plus,
   Radar,
-  Scale,
-  ShieldCheck,
-  Sparkles,
+  ServerCog,
 } from 'lucide-react';
 import { BusinessImpactCard } from './BusinessImpactCard';
 
@@ -30,6 +29,8 @@ export interface ThesisSummaryCard {
   readOnlyReference: boolean;
   industry: string;
   geography: string;
+  researchMode?: string;
+  investabilityVerdict?: string;
   convictionLevel: string;
   companiesCount: number;
   somBaseRevenue: number;
@@ -146,11 +147,11 @@ export function HomeWorkspaceView({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigateView('rubrics')}
+                onClick={() => onNavigateView('fund-dna')}
                 className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#1A1612] hover:bg-[#241E19] border border-[#2A241E] text-xs text-[#F5EFE6] transition"
               >
-                <Scale className="h-3.5 w-3.5 text-[#D4A373]" />
-                Mandate &amp; Rubric Studio
+                <Dna className="h-3.5 w-3.5 text-[#E07A5F]" />
+                23-Param Fund DNA
               </button>
               <button
                 type="button"
@@ -234,35 +235,35 @@ export function HomeWorkspaceView({
         </div>
       </section>
 
-      {/* Capability Architecture Cards */}
+      {/* V4 Institutional Workspace Entry Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           {
-            icon: Sparkles,
-            title: 'Any-Industry 7-Step Engine',
-            desc: 'Generates sector-native frameworks, live public web/HN/GitHub evidence, and 24-Q red-teaming with zero cross-sector leakage.',
-            view: 'new-thesis',
-            accent: '#E07A5F',
-          },
-          {
-            icon: FlaskConical,
-            title: 'Deterministic Financial Lab',
-            desc: 'Zero LLM math: bottom-up TAM/SAM/SOM, zero-double-count unit economics, 6-outcome returns, and seeded Mulberry32 Monte Carlo.',
-            view: 'library',
+            icon: Activity,
+            title: 'Live Research Workspace',
+            desc: 'Build dynamic vertical plans, inspect real control-plane runs, retrieved sources & 9-tier evidence graph nodes.',
+            view: 'research-workspace',
             accent: '#2EC4B6',
           },
           {
-            icon: FileSpreadsheet,
-            title: 'Real Binary IC Exports',
-            desc: 'One-click PDF, DOCX, 12-slide PPTX, 7-tab formula-driven XLSX workbooks, CSV universes, and MeridianVC handoff packets.',
-            view: 'library',
+            icon: Building2,
+            title: 'Startup Discovery 2.0',
+            desc: 'Living company intelligence profiles, 5-axis scoring, side-by-side matrix with honest Unknowns & reconsideration watchlist.',
+            view: 'company-profiles',
+            accent: '#E07A5F',
+          },
+          {
+            icon: Dna,
+            title: '23-Parameter Fund DNA',
+            desc: 'Configure fund economics, mandatory gates, confirmation-gated PDF mandate extraction & non-mutating visual ranking sandbox.',
+            view: 'fund-dna',
             accent: '#D4A373',
           },
           {
-            icon: ShieldCheck,
-            title: 'Epistemic & Source Honesty',
-            desc: 'Every claim tagged V/F/S/I/A/H/U; unknowns widen score bounds instead of being guessed; unconnected registries honestly disclosed.',
-            view: 'sources',
+            icon: ServerCog,
+            title: 'Provider & Source Center',
+            desc: 'Section 32 AI, Research & VC provider readiness matrix with honest unconnected states and live connection tests.',
+            view: 'providers',
             accent: '#2EC4B6',
           },
         ].map((card) => {

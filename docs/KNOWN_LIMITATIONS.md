@@ -1,14 +1,22 @@
-# ThesisRadar — Known Limitations & Honest Gaps
+# ThesisRadar — Known Limitations & Honest Gaps (Ascension V4)
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03  
+**Policy:** Every technical constraint, unconnected dependency, and non-verified production condition is disclosed explicitly below using Section 42 classifications.
 
-## Current Technical & Operational Limitations
-- Unauthenticated GitHub Search API rate-limits aggressively; when HTTP 403/429 occurs, ThesisRadar records source status=`rate_limited` transparently without fabricating live metrics.
-- Without `DATABASE_URL`, Vercel serverless storage uses `/tmp/ascension-data/` (ephemeral on cold start).
-- Private startup metrics (revenue, NRR, cap table) are NEVER invented; they remain explicitly tagged `unknown` until verified in diligence.
+---
 
-## External Credentials / Dependencies Still Required for Full Enterprise Integration
-- `DATABASE_URL`: PostgreSQL 15+ URL for durable multi-region persistence.
-- `AUTH_SECRET`: >=32-byte random secret for HMAC session signing.
-- `GITHUB_TOKEN` (recommended): Increases GitHub API search limit from 10–60 req/hr to 5,000 req/hr.
-- Licensed data connectors (Product Hunt GraphQL token, Crunchbase, PitchBook, Affinity API): contracts documented; live calls blocked pending licensed keys.
+## 1. External Credential Dependencies (**Implemented but awaiting external credentials**)
+
+- **Managed Cloud PostgreSQL (`DATABASE_URL`):** Local development and automated tests verify all 48 normalized tables against `node:sqlite`. Live Neon PostgreSQL concurrency (`PG_POOL_MAX`, concurrent worker lease contention, and large-table `EXPLAIN ANALYZE` plans) must be verified once `DATABASE_URL` is provisioned (see `docs/NEON_SETUP.md`).
+- **Live LLM Synthesis (`OPENROUTER_API_KEY`):** Google-only OpenRouter pinning (`google/*` on `google-vertex` / `google-ai-studio`) is enforced in `src/lib/platform/openrouter.ts`, but live model synthesis remains blocked until a valid active `OPENROUTER_API_KEY` is supplied. Without it, ThesisRadar runs deterministically with `tokensInput: null, costUsd: null`.
+- **Deep Web & Commercial VC APIs (`TAVILY_API_KEY`, `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `HARMONIC_API_KEY`, `TRACXN_API_TOKEN`, `PITCHBOOK_API_KEY`, `DEALROOM_API_KEY`):** Public open endpoints (OpenAlex, CrossRef, SEC EDGAR, RSS, SSRF-guarded direct HTML) work immediately; broader consumer/marketplace web coverage and private funding databases require customer API credentials (see `docs/CREDENTIALS_REQUIRED.md`).
+
+---
+
+## 2. Structural & Epistemic Limitations (By Design)
+
+- **Private Startup Metrics Remain Unknown Until Verified:** Audited net revenue, cohort repeat rates, gross margin by channel, and cap-table terms of private companies are never fabricated. When unretrieved, they stay explicitly `unknown` (`UNK`) and widen uncertainty bands.
+- **No Unauthorised Scraping of Gated/Paywalled Portals:** DocSend, paywalled industry reports, LinkedIn, and private MCA21 paid downloads are never scraped or bypassed (`officialApiAvailable: false`); users ingest authorised PDF/XLSX/CSV files directly.
+- **Unauthenticated Public Rate Limits:** Unauthenticated GitHub Search API (routed strictly for tech/software verticals) caps at ~10 req/min; supplying `GITHUB_TOKEN` raises this to 5,000 req/hr. Rate-limit responses are logged honestly (`status: 'degraded'`) with zero fabricated results.
+- **Historical Backtest Survivorship Bias:** Backtesting accuracy (`src/lib/radar/backtestEngine.ts`) depends on the completeness of user-supplied historical cohorts (including failed/passed deals). When failed/stalled coverage is low, the engine explicitly raises `survivorshipBiasRisk: 'high'`.
+- **Serverless Cold-Start Durability Without `DATABASE_URL`:** Running on Vercel without `DATABASE_URL` falls back to ephemeral local SQLite unless `ASCENSION_STRICT_DB=1` is set (which intentionally fails closed in production).

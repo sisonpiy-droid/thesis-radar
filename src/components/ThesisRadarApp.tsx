@@ -26,6 +26,9 @@ import {
   Library,
   History,
   Plug,
+  Activity,
+  Dna,
+  ServerCog,
 } from 'lucide-react';
 import {
   DEFAULT_DIGEST_SCHEDULE,
@@ -101,6 +104,10 @@ import { ThesisReaderV3View } from './ThesisReaderV3View';
 import { RubricStudioView } from './RubricStudioView';
 import { BacktestLabView } from './BacktestLabView';
 import { SourceConnectionCenterView } from './SourceConnectionCenterView';
+import { FundDnaStudioView } from './FundDnaStudioView';
+import { LiveResearchWorkspaceView } from './LiveResearchWorkspaceView';
+import { CompanyProfilesV4View } from './CompanyProfilesV4View';
+import { ProviderCenterV4View } from './ProviderCenterV4View';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import {
   AscensionPlatformDock,
@@ -126,22 +133,71 @@ const ESPRESSO_COPPER_THEME: PlatformTheme = {
   mutedText: 'text-[#B8ADA0]',
 };
 
-const NAV_ITEMS: Array<{
-  id: ActiveView;
+type NavGroupId = 'research' | 'opportunities' | 'intelligence' | 'administration';
+
+const NAV_GROUPS: Array<{
+  id: NavGroupId;
   label: string;
-  shortLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
+  defaultView: ActiveView;
+  items: Array<{
+    id: ActiveView;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }>;
 }> = [
-  { id: 'home', label: 'Home Workspace', shortLabel: 'Home', icon: Home },
-  { id: 'new-thesis', label: 'New Thesis', shortLabel: 'New Thesis', icon: Sparkles },
-  { id: 'library', label: 'Research Library', shortLabel: 'Library', icon: Library },
-  { id: 'rubrics', label: 'Mandates & Rubrics', shortLabel: 'Rubrics', icon: Scale },
-  { id: 'radar', label: 'Startup Discovery', shortLabel: 'Discovery', icon: Radar },
-  { id: 'backtest', label: 'Backtesting', shortLabel: 'Backtest', icon: History },
-  { id: 'sources', label: 'Sources & Vault', shortLabel: 'Sources', icon: Plug },
-  { id: 'pipeline', label: 'Deal Pipeline', shortLabel: 'Pipeline', icon: Kanban },
-  { id: 'settings', label: 'Settings & Ops', shortLabel: 'Settings', icon: SlidersHorizontal },
+  {
+    id: 'research',
+    label: 'Research',
+    defaultView: 'home',
+    items: [
+      { id: 'home', label: 'Home Workspace', icon: Home },
+      { id: 'new-thesis', label: 'New Thesis', icon: Sparkles },
+      { id: 'library', label: 'Thesis Library', icon: Library },
+      { id: 'research-workspace', label: 'Live Research', icon: Activity },
+    ],
+  },
+  {
+    id: 'opportunities',
+    label: 'Opportunities',
+    defaultView: 'company-profiles',
+    items: [
+      { id: 'company-profiles', label: 'Company Profiles', icon: Building2 },
+      { id: 'radar', label: 'Discovery Radar', icon: Radar },
+      { id: 'scout', label: 'Live Scout & CSV', icon: Globe },
+      { id: 'pipeline', label: 'Deal Pipeline', icon: Kanban },
+    ],
+  },
+  {
+    id: 'intelligence',
+    label: 'Intelligence',
+    defaultView: 'fund-dna',
+    items: [
+      { id: 'fund-dna', label: 'Fund DNA (23-Param)', icon: Dna },
+      { id: 'rubrics', label: 'Rubric Studio', icon: Scale },
+      { id: 'backtest', label: 'Backtest Lab', icon: History },
+      { id: 'evals', label: 'AI Trust & Evals', icon: FlaskConical },
+    ],
+  },
+  {
+    id: 'administration',
+    label: 'Administration',
+    defaultView: 'providers',
+    items: [
+      { id: 'providers', label: 'Providers Center', icon: ServerCog },
+      { id: 'sources', label: 'Source Probe', icon: Plug },
+      { id: 'integrations', label: 'Webhooks & CRM', icon: Webhook },
+      { id: 'settings', label: 'Settings & Team', icon: SlidersHorizontal },
+    ],
+  },
 ];
+
+function getNavGroupForView(view: ActiveView): NavGroupId {
+  if (view === 'reader') return 'research';
+  if (view === 'studio') return 'intelligence';
+  if (view === 'architecture' || view === 'guide') return 'administration';
+  const match = NAV_GROUPS.find((g) => g.items.some((item) => item.id === view));
+  return match?.id ?? 'research';
+}
 
 function triggerFileDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -181,8 +237,13 @@ export function ThesisRadarApp({
       const res = await fetch('/api/theses', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.theses)) {
-        setOrgTheses(data.theses as ThesisSummaryCard[]);
+      const list = Array.isArray(data.orgTheses)
+        ? data.orgTheses
+        : Array.isArray(data.theses)
+          ? data.theses
+          : null;
+      if (list) {
+        setOrgTheses(list as ThesisSummaryCard[]);
       }
     } catch {
       // Non-blocking
@@ -241,7 +302,7 @@ export function ThesisRadarApp({
 
   // Multi-Fund isolated workspaces + firm-level SaaS settings
   const [workspaces, setWorkspaces] = useState<FundWorkspace[]>(() => createInitialWorkspaces());
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('ws-copperline-ai');
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('ws-primary-workspace');
   const [teamRoster, setTeamRoster] = useState<TeamMember[]>(DEFAULT_TEAM_ROSTER);
   const [digestSchedule, setDigestSchedule] = useState<WeeklyDigestSchedule>(
     DEFAULT_DIGEST_SCHEDULE
@@ -399,7 +460,7 @@ export function ThesisRadarApp({
     // Only run silent mount scan if user customized workspaces away from SSR default
     const isDefaultInitial =
       Boolean(initialDiscovery) &&
-      currentWs.id === 'ws-copperline-ai' &&
+      currentWs.id === 'ws-primary-workspace' &&
       currentWs.candidates.length === STARTER_CANDIDATES.length &&
       currentWs.mandate.mandateTitle === DEFAULT_MANDATE.mandateTitle;
 
@@ -810,13 +871,10 @@ export function ThesisRadarApp({
   );
 
   const handleResetCandidates = useCallback(() => {
-    const seed =
-      activeWorkspace.id === 'ws-saffron-consumer'
-        ? SAFFRON_CONSUMER_CANDIDATES.map((c) => ({ ...c }))
-        : STARTER_CANDIDATES.map((c) => ({ ...c }));
+    const seed = STARTER_CANDIDATES.map((c) => ({ ...c }));
     updateActiveWorkspace((ws) => ({ ...ws, candidates: seed }));
     void executeDiscoveryScan({ candidatesOverride: seed });
-  }, [activeWorkspace.id, updateActiveWorkspace, executeDiscoveryScan]);
+  }, [updateActiveWorkspace, executeDiscoveryScan]);
 
   const handleUpdatePipelineStatus = useCallback(
     (dossierId: string, status: PipelineStatus) => {
@@ -1235,52 +1293,30 @@ export function ThesisRadarApp({
               </div>
             </button>
 
-            {/* Desktop Segmented Pill Nav */}
+            {/* Desktop 4-Group Institutional Navigation (Section 17) */}
             <nav
-              aria-label="Primary navigation"
-              className="hidden xl:flex items-center gap-0.5 p-1 rounded-xl bg-[#100E0C] border border-[#26201B] min-w-0 overflow-x-auto"
+              aria-label="Primary navigation groups"
+              className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#100E0C] border border-[#26201B]"
             >
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeView === item.id;
+              {NAV_GROUPS.map((group) => {
+                const activeGroupId = getNavGroupForView(activeView);
+                const isGroupActive = activeGroupId === group.id;
                 return (
                   <button
-                    key={item.id}
+                    key={group.id}
                     type="button"
-                    onClick={() => setActiveView(item.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium transition whitespace-nowrap shrink-0 ${
-                      active
+                    onClick={() => {
+                      if (!isGroupActive) {
+                        setActiveView(group.defaultView);
+                      }
+                    }}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                      isGroupActive
                         ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold shadow-[0_2px_12px_rgba(224,122,95,0.3)]'
                         : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
                     }`}
                   >
-                    <Icon className="h-3 w-3 shrink-0" />
-                    <span className="hidden 2xl:inline">{item.label}</span>
-                    <span className="2xl:hidden">{item.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Compact Tablet Nav */}
-            <nav
-              aria-label="Compact navigation"
-              className="hidden md:flex xl:hidden items-center gap-1 p-1 rounded-xl bg-[#100E0C] border border-[#26201B] overflow-x-auto"
-            >
-              {NAV_ITEMS.map((item) => {
-                const active = activeView === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveView(item.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition whitespace-nowrap ${
-                      active
-                        ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                        : 'text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
-                    }`}
-                  >
-                    {item.shortLabel}
+                    {group.label}
                   </button>
                 );
               })}
@@ -1312,9 +1348,34 @@ export function ThesisRadarApp({
             </div>
           </div>
 
-          {/* Row 2: Multi-Fund Workspace Switcher Dropdown + Live Telemetry Strip */}
+          {/* Row 2: Contextual Group Sub-Nav + Workspace Switcher */}
           <div className="rounded-xl bg-[#13100E]/92 backdrop-blur-md border border-[#26201B] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {/* Contextual sub-tabs for active Section 17 group */}
+              <div className="hidden md:flex items-center gap-1">
+                {(NAV_GROUPS.find((g) => g.id === getNavGroupForView(activeView)) ?? NAV_GROUPS[0]).items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveView(item.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#26201A] border border-[#E07A5F]/50 text-[#F5EFE6] font-semibold'
+                          : 'border border-transparent text-[#B8ADA0] hover:text-[#F5EFE6] hover:bg-[#1E1915]'
+                      }`}
+                    >
+                      <Icon className={`h-3 w-3 ${isActive ? 'text-[#E07A5F]' : 'text-[#857A6D]'}`} />
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-[#3A3128] hidden lg:inline">|</span>
+
               {/* Crisp Multi-Fund Workspace Switcher Dropdown */}
               <div ref={wsDropdownRef} className="relative">
                 <button
@@ -1547,6 +1608,14 @@ export function ThesisRadarApp({
           )
         )}
 
+        {activeView === 'research-workspace' && <LiveResearchWorkspaceView />}
+
+        {activeView === 'company-profiles' && <CompanyProfilesV4View />}
+
+        {activeView === 'fund-dna' && <FundDnaStudioView />}
+
+        {activeView === 'providers' && <ProviderCenterV4View />}
+
         {activeView === 'rubrics' && <RubricStudioView />}
 
         {activeView === 'backtest' && <BacktestLabView />}
@@ -1747,7 +1816,7 @@ export function ThesisRadarApp({
                     required
                     value={newWsName}
                     onChange={(e) => setNewWsName(e.target.value)}
-                    placeholder="e.g. Foundry DevTools Fund II"
+                    placeholder="e.g. Early-Stage Consumer Workspace"
                     className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] placeholder:text-[#857A6D] focus:outline-none focus:border-[#E07A5F]"
                   />
                 </div>
@@ -1759,7 +1828,7 @@ export function ThesisRadarApp({
                     type="text"
                     value={newWsFundName}
                     onChange={(e) => setNewWsFundName(e.target.value)}
-                    placeholder="e.g. Foundry Infra Capital"
+                    placeholder="e.g. Institutional Fund I"
                     className="w-full px-3 py-2 rounded-xl bg-[#211C17] border border-[#2A241E] text-xs text-[#F5EFE6] focus:outline-none focus:border-[#E07A5F]"
                   />
                 </div>
@@ -1866,29 +1935,36 @@ export function ThesisRadarApp({
                 </button>
               </div>
 
-              <div className="mt-4 space-y-1">
-                {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeView === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveView(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
-                        active
-                          ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
-                          : 'text-[#B8ADA0] hover:bg-[#211C17] hover:text-[#F5EFE6]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {item.label}
-                    </button>
-                  );
-                })}
+              <div className="mt-4 space-y-4 overflow-y-auto max-h-[75vh] pr-1">
+                {NAV_GROUPS.map((group) => (
+                  <div key={group.id} className="space-y-1">
+                    <div className="px-3 text-[10px] font-mono uppercase tracking-wider text-[#857A6D]">
+                      {group.label}
+                    </div>
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeView === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveView(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                            active
+                              ? 'bg-[#E07A5F] text-[#0E0C0A] font-semibold'
+                              : 'text-[#B8ADA0] hover:bg-[#211C17] hover:text-[#F5EFE6]'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             </div>
 
