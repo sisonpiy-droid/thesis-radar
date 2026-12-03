@@ -388,9 +388,9 @@ export function ThesisRadarApp({
     setLlmConfig(savedLlm);
 
     if (hasWorked) {
-      setActiveView('radar');
+      setActiveView('home');
     } else {
-      setActiveView('guide');
+      setActiveView('home');
     }
 
     const currentWs =
@@ -1187,7 +1187,7 @@ export function ThesisRadarApp({
     setLlmConfig({ provider: 'local', apiKey: '', model: '' });
     setLastScoutResult(null);
     setSelectedDossierId(null);
-    setActiveView('guide');
+    setActiveView('home');
     void executeDiscoveryScan({
       mandateOverride: freshWorkspaces[0].mandate,
       candidatesOverride: freshWorkspaces[0].candidates,
@@ -1202,7 +1202,7 @@ export function ThesisRadarApp({
     saveHasWorked(false);
     setChecklist(DEFAULT_CHECKLIST);
     saveChecklistProgress(DEFAULT_CHECKLIST);
-    setActiveView('guide');
+    setActiveView('home');
     showToast('Onboarding reset — How to Use & 3-Step Checklist active');
   }, [showToast]);
 
@@ -1219,7 +1219,7 @@ export function ThesisRadarApp({
             {/* Brand Identity (White-Label Synced) */}
             <button
               type="button"
-              onClick={() => setActiveView('guide')}
+              onClick={() => setActiveView('home')}
               className="flex items-center gap-2.5 shrink-0 group text-left"
             >
               <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-[#E07A5F] to-[#B8573E] flex items-center justify-center shadow-[0_0_16px_rgba(224,122,95,0.35)]">
