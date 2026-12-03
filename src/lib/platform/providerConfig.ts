@@ -2,8 +2,10 @@
 // Implements Section 32 (API & Integration Readiness):
 //  - Never invents unsupported APIs
 //  - Never presents an integration as connected unless verified
-//  - Preserves Google-only OpenRouter pinning when using OpenRouter, while exposing clean
-//    adapter metadata for multi-provider deployment readiness after keys are supplied.
+//  - Preserves Google-only OpenRouter pinning when using OpenRouter, while supporting live
+//    Google Gemini Direct API (with multi-key failover) and live Tavily research probes.
+
+import { callGeminiDirect, getGeminiDirectApiKeys } from './geminiDirect';
 
 export type ProviderCategory = 'ai_provider' | 'research_provider' | 'vc_integration' | 'database';
 
@@ -503,6 +505,71 @@ export async function testProviderConnection(providerKey: string): Promise<{
         status: 'error',
         latencyMs: Date.now() - started,
         message: `OpenRouter network check failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+  if (providerKey === 'gemini_direct') {
+    const keys = getGeminiDirectApiKeys();
+    const res = await callGeminiDirect({
+      tier: 'fast',
+      userPrompt: 'Reply with exactly: OK',
+      maxTokens: 16,
+      timeoutMs: 12_000,
+    });
+    if (!res.ok) {
+      return {
+        providerKey,
+        ok: false,
+        status: 'error',
+        latencyMs: res.latencyMs,
+        message: res.error || 'Gemini direct API check failed.',
+      };
+    }
+    return {
+      providerKey,
+      ok: true,
+      status: 'connected_verified',
+      latencyMs: res.latencyMs,
+      message: `Google Gemini API verified live (${res.modelUsed}, ${keys.length} active key(s) configured, ${res.usage?.totalTokens ?? 0} tokens).`,
+    };
+  }
+  if (providerKey === 'tavily_search') {
+    try {
+      const res = await fetch('https://api.tavily.com/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: process.env.TAVILY_API_KEY,
+          query: 'venture capital consumer market India',
+          max_results: 1,
+          search_depth: 'basic',
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const json = (await res.json().catch(() => ({}))) as { results?: unknown[]; detail?: string; error?: string };
+      if (!res.ok) {
+        return {
+          providerKey,
+          ok: false,
+          status: 'error',
+          latencyMs: Date.now() - started,
+          message: `Tavily returned HTTP ${res.status}: ${json.detail || json.error || 'Authentication or quota error'}`,
+        };
+      }
+      return {
+        providerKey,
+        ok: true,
+        status: 'connected_verified',
+        latencyMs: Date.now() - started,
+        message: `Tavily Web Research API verified live (${Array.isArray(json.results) ? json.results.length : 0} probe result(s) retrieved).`,
+      };
+    } catch (err) {
+      return {
+        providerKey,
+        ok: false,
+        status: 'error',
+        latencyMs: Date.now() - started,
+        message: `Tavily network check failed: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }

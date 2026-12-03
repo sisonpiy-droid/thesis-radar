@@ -8,6 +8,11 @@ import { createControlPlaneRun, listControlPlaneRuns } from './controlPlane';
 import { listEvidenceForPrincipal } from './evidence';
 import { searchOrgMemory } from './memory';
 import {
+  VERIFIED_GEMINI_DIRECT_MODELS,
+  callGeminiDirect,
+  isGeminiDirectConfigured,
+} from './geminiDirect';
+import {
   VERIFIED_GOOGLE_MODELS,
   callGoogleViaOpenRouter,
   isOpenRouterConfigured,
@@ -48,7 +53,7 @@ export interface AssistantResponse {
   }>;
   launchedRunId?: string;
   modelUsed?: string;
-  gatewayMode?: 'openrouter-google' | 'deterministic-local';
+  gatewayMode?: 'openrouter-google' | 'gemini-direct' | 'deterministic-local';
 }
 
 export async function runWorkspaceAssistant(
@@ -199,11 +204,11 @@ export async function runWorkspaceAssistant(
 
   let finalAnswer = lines.join('\n');
   let modelUsed = 'local-hybrid-retriever';
-  let gatewayMode: 'openrouter-google' | 'deterministic-local' = 'deterministic-local';
+  let gatewayMode: 'openrouter-google' | 'gemini-direct' | 'deterministic-local' = 'deterministic-local';
 
-  // When OPENROUTER_API_KEY is configured, synthesize a grounded executive answer via Google Gemini 3.7 Flash
+  // When GEMINI_API_KEY or OPENROUTER_API_KEY is configured, synthesize a grounded executive answer
   // strictly over tenant- & ACL-filtered evidence and memories.
-  if (isOpenRouterConfigured()) {
+  if (isGeminiDirectConfigured() || isOpenRouterConfigured()) {
     const scopedContext = JSON.stringify({
       app: APP_PLATFORM_CONFIG.appName,
       org: principal.orgName,
@@ -226,22 +231,43 @@ export async function runWorkspaceAssistant(
       launchedRunId: launchedRunId || null,
     });
 
-    const llm = await callGoogleViaOpenRouter({
-      model: VERIFIED_GOOGLE_MODELS.default,
-      tier: 'default',
-      systemPrompt:
-        `You are the scoped workspace intelligence assistant for ${APP_PLATFORM_CONFIG.appName}. ` +
-        `Answer concisely using ONLY the provided evidence and organisational memories. ` +
-        `Cite evidence inline as [EV-...]. Never invent private figures; state Unknown when evidence is missing.`,
-      userPrompt: `User Question: ${query}\n\nScoped Authorised Context:\n${scopedContext}`,
-      maxTokens: 650,
-      timeoutMs: 12_000,
-    });
+    const systemPrompt =
+      `You are the scoped workspace intelligence assistant for ${APP_PLATFORM_CONFIG.appName}. ` +
+      `Answer concisely using ONLY the provided evidence and organisational memories. ` +
+      `Cite evidence inline as [EV-...]. Never invent private figures; state Unknown when evidence is missing.`;
+    const userPrompt = `User Question: ${query}\n\nScoped Authorised Context:\n${scopedContext}`;
 
-    if (llm.ok && llm.text) {
-      finalAnswer = llm.text;
-      modelUsed = llm.modelUsed;
-      gatewayMode = 'openrouter-google';
+    if (isGeminiDirectConfigured()) {
+      const llm = await callGeminiDirect({
+        model: VERIFIED_GEMINI_DIRECT_MODELS.default,
+        tier: 'default',
+        systemPrompt,
+        userPrompt,
+        maxTokens: 650,
+        timeoutMs: 15_000,
+      });
+      if (llm.ok && llm.text) {
+        finalAnswer = llm.text;
+        modelUsed = llm.modelUsed;
+        gatewayMode = 'gemini-direct';
+      }
+    }
+
+    if (gatewayMode === 'deterministic-local' && isOpenRouterConfigured()) {
+      const llm = await callGoogleViaOpenRouter({
+        model: VERIFIED_GOOGLE_MODELS.default,
+        tier: 'default',
+        systemPrompt,
+        userPrompt,
+        maxTokens: 650,
+        timeoutMs: 12_000,
+      });
+
+      if (llm.ok && llm.text) {
+        finalAnswer = llm.text;
+        modelUsed = llm.modelUsed;
+        gatewayMode = 'openrouter-google';
+      }
     }
   }
 

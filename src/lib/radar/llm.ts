@@ -1,4 +1,10 @@
 import {
+  VERIFIED_GEMINI_DIRECT_MODELS,
+  callGeminiDirect,
+  getGeminiDirectApiKeys,
+  isGeminiDirectConfigured,
+} from '@/lib/platform/geminiDirect';
+import {
   VERIFIED_GOOGLE_MODELS,
   callGoogleViaOpenRouter,
   getOpenRouterApiKey,
@@ -41,16 +47,16 @@ export interface LlmSynthesisResult {
 
 function getEnvApiKey(provider: LlmProvider): string | undefined {
   if (provider === 'local') return undefined;
-  return getOpenRouterApiKey() || undefined;
+  return getGeminiDirectApiKeys()[0] || getOpenRouterApiKey() || undefined;
 }
 
 /**
  * Resolves effective LLM configuration in priority order:
- * (1) Per-request BYOK OpenRouter key, (2) OPENROUTER_API_KEY env var, (3) local engine fallback.
- * Strictly permits Google models ("google/...") via OpenRouter only.
+ * (1) Per-request BYOK key, (2) GEMINI_API_KEY env var, (3) OPENROUTER_API_KEY env var, (4) local engine fallback.
  */
 export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
-  const provider: LlmProvider = input?.provider ?? (getOpenRouterApiKey() ? 'gemini' : 'local');
+  const provider: LlmProvider =
+    input?.provider ?? (isGeminiDirectConfigured() || getOpenRouterApiKey() ? 'gemini' : 'local');
 
   if (provider === 'local') {
     return {
@@ -123,7 +129,31 @@ async function callProviderRaw(
     };
   }
   if (!resolved.isLive || !resolved.apiKey) {
-    return { ok: false, error: 'OPENROUTER_API_KEY is not configured.' };
+    return { ok: false, error: 'Neither GEMINI_API_KEY nor OPENROUTER_API_KEY is configured.' };
+  }
+
+  const useDirectGemini =
+    isGeminiDirectConfigured() ||
+    resolved.apiKey.startsWith('AIza') ||
+    resolved.apiKey.startsWith('AQ.');
+
+  if (useDirectGemini) {
+    const direct = await callGeminiDirect({
+      apiKey: resolved.apiKey.startsWith('sk-or-') ? undefined : resolved.apiKey,
+      model: VERIFIED_GEMINI_DIRECT_MODELS.default,
+      systemPrompt:
+        'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2].',
+      userPrompt: prompt,
+      temperature: 0.2,
+      maxTokens: 320,
+      timeoutMs,
+    });
+    if (direct.ok && direct.text) {
+      return { ok: true, text: direct.text };
+    }
+    if (!getOpenRouterApiKey()) {
+      return { ok: false, error: direct.error || mapProviderHttpError('gemini', direct.httpStatus ?? 503) };
+    }
   }
 
   const res = await callGoogleViaOpenRouter({

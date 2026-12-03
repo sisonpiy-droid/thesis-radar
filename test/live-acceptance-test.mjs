@@ -40,15 +40,16 @@ test(
         orgName: 'Live Acceptance Fund',
       });
 
+      const testIndustry = process.env.LIVE_TEST_INDUSTRY?.trim() || 'Indian Pet Nutrition';
       // Strictly ZERO supplied companies and ZERO supplied market/unit assumptions!
       const gen = await generateAutonomousThesis(reg.principal, {
-        industry: 'Indian Pet Nutrition',
-        subSector: 'Fresh and clean-label dog & cat food',
+        industry: testIndustry,
+        subSector: process.env.LIVE_TEST_SUBSECTOR?.trim() || 'Commercial nutrition & preventive wellness',
         geography: 'India',
         currency: 'INR_CR',
         researchMode: 'deep_research',
         enableLivePublicDiscovery: true,
-        disableLiveLlm: !process.env.OPENROUTER_API_KEY,
+        disableLiveLlm: !(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY),
       });
 
       assert.equal(gen.runState, 'completed');
