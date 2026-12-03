@@ -25,9 +25,10 @@ const pool = new Pool({
 });
 
 const migrationsDir = path.join(process.cwd(), 'db', 'migrations');
+// Apply V3 normalized schema + V4 institutional intelligence schema (skip deprecated V2 0001 JSON-blob schema)
 const files = fs
   .readdirSync(migrationsDir)
-  .filter((f) => f.endsWith('.sql'))
+  .filter((f) => f.endsWith('.sql') && !f.startsWith('0001_'))
   .sort();
 
 try {
