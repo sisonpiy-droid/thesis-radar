@@ -37,6 +37,8 @@ export type ActiveView =
   | 'library'
   | 'reader'
   | 'research-workspace'
+  | 'tracker'
+  | 'sauce'
   | 'company-profiles'
   | 'fund-dna'
   | 'rubrics'
@@ -196,6 +198,24 @@ export function CommandPalette({
         icon: Activity,
         accent: '#17694A',
         onSelect: () => onNavigate('research-workspace'),
+      },
+      {
+        id: 'nav-sauce',
+        group: 'Navigation',
+        title: 'Sauce Desk',
+        subtitle: 'Sauce.vc workspace: pick an industry, get a thesis in the fund frame',
+        keywords: 'sauce vc desk industry thesis toys kids play scorecard kill criteria',
+        icon: Plus,
+        onSelect: () => onNavigate('sauce'),
+      },
+      {
+        id: 'nav-tracker',
+        group: 'Navigation',
+        title: 'Thesis Tracker',
+        subtitle: 'Falsification scorecard, catalyst calendar and conviction log for a thesis',
+        keywords: 'tracker thesis falsification catalyst conviction monitor stale review',
+        icon: Activity,
+        onSelect: () => onNavigate('tracker'),
       },
       {
         id: 'nav-company-profiles',

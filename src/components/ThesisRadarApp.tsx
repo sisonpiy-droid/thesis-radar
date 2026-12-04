@@ -24,6 +24,8 @@ import {
   Trash2,
   Home,
   Library,
+  ListChecks,
+  Compass,
   History,
   Plug,
   Activity,
@@ -106,6 +108,8 @@ import { BacktestLabView } from './BacktestLabView';
 import { SourceConnectionCenterView } from './SourceConnectionCenterView';
 import { FundDnaStudioView } from './FundDnaStudioView';
 import { LiveResearchWorkspaceView } from './LiveResearchWorkspaceView';
+import { ThesisTrackerView } from './ThesisTrackerView';
+import { SauceDeskView } from './sauce/SauceDeskView';
 import { CompanyProfilesV4View } from './CompanyProfilesV4View';
 import { ProviderCenterV4View } from './ProviderCenterV4View';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
@@ -150,10 +154,12 @@ const NAV_GROUPS: Array<{
     label: 'Research',
     defaultView: 'home',
     items: [
+      { id: 'sauce', label: 'Sauce Desk', icon: Compass },
       { id: 'home', label: 'Home Workspace', icon: Home },
       { id: 'new-thesis', label: 'New Thesis', icon: Sparkles },
       { id: 'library', label: 'Thesis Library', icon: Library },
       { id: 'research-workspace', label: 'Live Research', icon: Activity },
+      { id: 'tracker', label: 'Thesis Tracker', icon: ListChecks },
     ],
   },
   {
@@ -231,6 +237,21 @@ export function ThesisRadarApp({
   const [activeThesis, setActiveThesis] = useState<ThesisDocument | null>(null);
   const [loadingThesis, setLoadingThesis] = useState(false);
   const [isCloningRef, setIsCloningRef] = useState(false);
+
+  // Sauce.vc organisations land on the Sauce Desk after signing in.
+  useEffect(() => {
+    const openSauceIfFirm = async () => {
+      try {
+        const j = await (await fetch('/api/sauce', { cache: 'no-store' })).json();
+        if (j.authenticated && j.workspace?.firm === 'sauce') setActiveView('sauce');
+      } catch {
+        /* stay on the current view */
+      }
+    };
+    void openSauceIfFirm();
+    window.addEventListener('thesisradar-auth-changed', openSauceIfFirm);
+    return () => window.removeEventListener('thesisradar-auth-changed', openSauceIfFirm);
+  }, []);
 
   const refreshOrgTheses = useCallback(async () => {
     try {
@@ -1668,6 +1689,21 @@ export function ThesisRadarApp({
         )}
 
         {activeView === 'research-workspace' && <LiveResearchWorkspaceView />}
+
+        {activeView === 'sauce' && (
+          <SauceDeskView
+            theses={orgTheses}
+            onOpenThesis={(id) => void handleOpenThesis(id)}
+            onThesesChanged={() => void refreshOrgTheses()}
+          />
+        )}
+
+        {activeView === 'tracker' && (
+          <ThesisTrackerView
+            theses={orgTheses}
+            onOpenThesis={(id) => void handleOpenThesis(id)}
+          />
+        )}
 
         {activeView === 'company-profiles' && <CompanyProfilesV4View />}
 

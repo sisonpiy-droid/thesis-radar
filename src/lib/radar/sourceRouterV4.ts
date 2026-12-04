@@ -1358,7 +1358,7 @@ export async function queryLicensedProviderIfConfigured(
         .map((r) => {
           const url = String(r.url);
           const title = String(r.title);
-          const excerpt = String(r.content || title).slice(0, 450);
+          const excerpt = String(r.content || title).slice(0, 1500);
           const host = (() => {
             try {
               return new URL(url).hostname.replace(/^www\./, '');

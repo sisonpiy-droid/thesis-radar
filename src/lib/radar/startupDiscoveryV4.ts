@@ -30,6 +30,23 @@ import {
   searchHackerNewsTechOnly,
 } from './sourceRouterV4';
 import type { InvestmentRubric } from './v3Types';
+import { callGeminiDirect, isGeminiDirectConfigured } from '../platform/geminiDirect';
+
+/** Names of companies a listing page mentions. Verbatim-in-text filter keeps this from inventing anything. */
+export async function extractListedCompanies(text: string, industry: string): Promise<string[]> {
+  if (!isGeminiDirectConfigured() || text.length < 40) return [];
+  const r = await callGeminiDirect({
+    tier: 'fast', jsonMode: true, temperature: 0, maxTokens: 400, timeoutMs: 15000,
+    systemPrompt: 'Extract only. Never add names that are not in the text.',
+    userPrompt: `From this text about ${industry} startups, return a JSON array of the startup or brand names it mentions (max 8, no big incumbents, no publishers). Text:\n${text}`,
+  });
+  if (!r.ok || !r.text) return [];
+  try {
+    const arr = JSON.parse(r.text.replace(/^```json|```$/g, '').trim());
+    const lower = text.toLowerCase();
+    return (Array.isArray(arr) ? arr : []).filter((n): n is string => typeof n === 'string' && n.length > 1 && n.length < 40 && lower.includes(n.toLowerCase())).slice(0, 8);
+  } catch { return []; }
+}
 import type {
   CompanyComparisonMatrixV4,
   CompanyEvidenceScoreV4,
@@ -613,6 +630,25 @@ export async function discoverStartupsV4(
           /\b(wikipedia|reuters|bloomberg|techcrunch|inc42|yourstory|economictimes|livemint|forbes|statista|grandview|mordor|linkedin|youtube|reddit|amazon|flipkart)\b/.test(
             publisher
           );
+        // A "Top 20 startups" page is not a company. Have the LLM read it and name the companies it lists;
+        // keep only names that appear verbatim in the page text (no invented companies).
+        if (/\b(top|best|list of|startups? (in|to)|brands? (in|to)|\d{2,3}\s+\w+\s+(startups|brands|companies))\b/i.test(item.title)) {
+          for (const name of await extractListedCompanies(item.excerpt, industry)) {
+            drafts.push({
+              companyName: name,
+              aliases: [],
+              subCategory: subSector,
+              stage: 'Unknown',
+              geography,
+              businessSummary: `Named on "${item.title}" (${item.publisher}). Not yet verified.`,
+              founderSummary: 'Named in a listing page; founder and company verification required.',
+              evidenceSources: [{ sourceId: item.id, adapter: 'tavily_search', category: 'market_research_reports', url: item.url, title: item.title, observedAt: item.retrievedAt, epistemicClass: item.epistemicClass, excerpt: item.excerpt }],
+              observedMetrics: {},
+              knownUnknowns: ['Existence, stage, revenue, margin, repeat and cap table all unverified: named only in a third-party list'],
+            });
+          }
+          continue;
+        }
         if (isPressOrDirectory) continue;
         const guessName = item.title.split(/\s*(?:[–—|-]|:\s)\s*/)[0]?.trim().slice(0, 52) || publisher;
         drafts.push({

@@ -179,6 +179,7 @@ export function AscensionPlatformDock({
   const [loginPassword, setLoginPassword] = useState('');
   const [regName, setRegName] = useState('');
   const [regOrgName, setRegOrgName] = useState('');
+  const [regSauce, setRegSauce] = useState(false);
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -513,6 +514,7 @@ export function AscensionPlatformDock({
     await loadAuthMe();
     await loadOrg();
     await loadRuns();
+    window.dispatchEvent(new Event('thesisradar-auth-changed'));
     flash(`Signed in as ${data.principal.email} (${data.principal.role})`);
   };
 
@@ -533,11 +535,15 @@ export function AscensionPlatformDock({
       flash(data.error || 'Registration failed', 'err');
       return;
     }
+    if (regSauce) {
+      await fetch('/api/sauce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'set_firm', firm: 'sauce' }) });
+    }
     await loadAuthMe();
     await loadOrg();
     await loadRuns();
     await loadEvidence();
     await loadMemory();
+    window.dispatchEvent(new Event('thesisradar-auth-changed'));
     flash(`Created isolated organisation "${data.principal.orgName}"`);
   };
 
@@ -1580,6 +1586,10 @@ export function AscensionPlatformDock({
                         placeholder="Password (min 8 chars)"
                         className={inputCls}
                       />
+                      <label className="flex items-center gap-2 text-xs">
+                        <input type="checkbox" checked={regSauce} onChange={(e) => setRegSauce(e.target.checked)} className="h-4 w-4" />
+                        I am with Sauce.vc (opens the Sauce Desk after sign-in)
+                      </label>
                       <button
                         type="submit"
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${theme.accentBg} ${theme.accentText}`}
