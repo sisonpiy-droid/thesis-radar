@@ -8,9 +8,16 @@ import { extractCanonicalReadableText, safeFetchExternal } from './ssrf';
 import {
   appendAuditLog,
   canPrincipalAccessRecord,
+  findRunByIdempotencyKey,
   hasRoleAtLeast,
+  insertSingleAuditLogRow,
+  insertSingleEvidenceRow,
+  insertSingleMemoryRow,
+  loadOrgMemoriesAndEvidence,
   loadPlatformState,
+  loadSingleAgentRun,
   mutatePlatformState,
+  upsertSingleAgentRun,
 } from './store';
 import type {
   AgentCapabilityDef,
@@ -554,19 +561,20 @@ export async function createControlPlaneRun(
     maxToolCalls: Math.max(1, Math.min(40, input.budget?.maxToolCalls ?? DEFAULT_BUDGET.maxToolCalls)),
   };
 
-  const created = await mutatePlatformState((state) => {
+  const created = await (async (): Promise<{ run: AgentRunRecord; deduplicated: boolean }> => {
     if (input.idempotencyKey) {
-      const existing = state.runs.find(
-        (r) => r.orgId === principal.orgId && r.idempotencyKey === input.idempotencyKey
-      );
+      const existing = await findRunByIdempotencyKey(principal.orgId, input.idempotencyKey);
       if (existing) {
         return { run: structuredClone(existing), deduplicated: true };
       }
     }
 
-    const activeCount = state.runs.filter(
-      (r) => r.orgId === principal.orgId && r.state === 'running'
-    ).length;
+    const db = await getDb();
+    const activeRes = await db.query<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM agent_runs WHERE org_id = $1 AND state = 'running'",
+      [principal.orgId]
+    );
+    const activeCount = Number(activeRes.rows[0]?.cnt ?? 0);
     if (activeCount >= MAX_CONCURRENT_RUNS_PER_ORG) {
       throw new Error(
         `CONCURRENCY_LIMIT: Organisation already has ${activeCount} running workflow(s) (max ${MAX_CONCURRENT_RUNS_PER_ORG}).`
@@ -660,8 +668,8 @@ export async function createControlPlaneRun(
       updatedAt: now,
     };
 
-    state.runs.unshift(run);
-    appendAuditLog(state, {
+    await upsertSingleAgentRun(run);
+    await insertSingleAuditLogRow({
       orgId: principal.orgId,
       actorId: principal.userId,
       actorRole: principal.role,
@@ -677,7 +685,7 @@ export async function createControlPlaneRun(
     });
 
     return { run: structuredClone(run), deduplicated: false };
-  });
+  })();
 
   if (!created.deduplicated && !input.queueOnly) {
     const executed = await executeRunWithLease(created.run.id, `inline_${process.pid}`);
@@ -705,45 +713,48 @@ export async function executeRunWithLease(
   const startWall = performance.now();
   const leaseExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
 
-  const acquired = await mutatePlatformState((state) => {
-    const run = state.runs.find((r) => r.id === runId);
-    if (!run) return null;
-    if (
-      run.state === 'cancelled' ||
-      run.state === 'paused' ||
-      run.state === 'completed' ||
-      run.state === 'dead_letter' ||
-      run.state === 'failed'
-    ) {
-      return { run: structuredClone(run), leased: false };
-    }
-    const nowMs = Date.now();
-    const existingLeaseActive =
-      run.leaseOwner &&
-      run.leaseOwner !== workerId &&
-      run.leaseExpiresAt &&
-      new Date(run.leaseExpiresAt).getTime() > nowMs;
-    if (existingLeaseActive) {
-      return { run: structuredClone(run), leased: false };
-    }
+  const initialRun = await loadSingleAgentRun(runId);
+  if (!initialRun) return null;
+  if (
+    initialRun.state === 'cancelled' ||
+    initialRun.state === 'paused' ||
+    initialRun.state === 'completed' ||
+    initialRun.state === 'dead_letter' ||
+    initialRun.state === 'failed'
+  ) {
+    return structuredClone(initialRun);
+  }
+  const nowMs = Date.now();
+  const existingLeaseActive =
+    initialRun.leaseOwner &&
+    initialRun.leaseOwner !== workerId &&
+    initialRun.leaseExpiresAt &&
+    new Date(initialRun.leaseExpiresAt).getTime() > nowMs;
+  if (existingLeaseActive) {
+    return structuredClone(initialRun);
+  }
 
-    run.state = 'running';
-    run.leaseOwner = workerId;
-    run.leaseExpiresAt = leaseExpiry;
-    run.updatedAt = new Date().toISOString();
-    return { run: structuredClone(run), leased: true };
-  });
+  const run: AgentRunRecord = structuredClone(initialRun);
+  run.state = 'running';
+  run.leaseOwner = workerId;
+  run.leaseExpiresAt = leaseExpiry;
+  run.updatedAt = new Date().toISOString();
+  await upsertSingleAgentRun(run, -1);
 
-  if (!acquired) return null;
-  if (!acquired.leased) return acquired.run;
+  const principalScope = {
+    orgId: run.orgId,
+    role: 'analyst' as const,
+    restrictedRoomIds: run.restrictedRoomId ? [run.restrictedRoomId] : [],
+  };
+  const orgContext = await loadOrgMemoriesAndEvidence(run.orgId);
+  const scopedMemories = orgContext.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
+  const scopedEvidence = orgContext.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
 
   let stepsExecutedThisTick = 0;
   const maxSteps = options?.maxStepsPerTick ?? 100;
 
   while (stepsExecutedThisTick < maxSteps) {
-    const state = await loadPlatformState();
-    const run = state.runs.find((r) => r.id === runId);
-    if (!run || run.state !== 'running') return run ? structuredClone(run) : null;
+    if (run.state !== 'running') return structuredClone(run);
 
     const nextIdx = run.steps.findIndex((s) => s.status === 'pending' || s.status === 'running');
     if (nextIdx === -1) break;
@@ -755,34 +766,27 @@ export async function executeRunWithLease(
       run.resourceUsage.toolCallsUsed >= run.budget.maxToolCalls ||
       performance.now() - startWall > run.budget.maxElapsedMs
     ) {
-      await mutatePlatformState((st) => {
-        const r = st.runs.find((x) => x.id === runId);
-        if (!r) return;
-        for (const s of r.steps) {
-          if (s.status === 'pending') s.status = 'skipped';
-        }
-        r.validation.notes.push('Terminated cleanly at configured execution budget bound.');
-        r.state = 'completed';
-        r.leaseOwner = null;
-        r.leaseExpiresAt = null;
-        r.updatedAt = new Date().toISOString();
-      });
+      for (const s of run.steps) {
+        if (s.status === 'pending') s.status = 'skipped';
+      }
+      run.validation.notes.push('Terminated cleanly at configured execution budget bound.');
+      run.state = 'completed';
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = new Date().toISOString();
+      await upsertSingleAgentRun(run);
       break;
     }
 
     if (run.approvalRequired && !run.approvedBy && nextIdx === run.steps.length - 1) {
-      const gated = await mutatePlatformState((st) => {
-        const r = st.runs.find((x) => x.id === runId);
-        if (!r) return null;
-        r.steps[nextIdx].status = 'awaiting_approval';
-        r.state = 'awaiting_approval';
-        r.checkpointStepIndex = nextIdx;
-        r.leaseOwner = null;
-        r.leaseExpiresAt = null;
-        r.updatedAt = new Date().toISOString();
-        return structuredClone(r);
-      });
-      return gated;
+      run.steps[nextIdx].status = 'awaiting_approval';
+      run.state = 'awaiting_approval';
+      run.checkpointStepIndex = nextIdx;
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = new Date().toISOString();
+      await upsertSingleAgentRun(run, nextIdx);
+      return structuredClone(run);
     }
 
     const dependencyOutputs: Record<string, Record<string, unknown>> = {};
@@ -797,59 +801,47 @@ export async function executeRunWithLease(
     }
 
     if (missingDep) {
-      const blocked = await mutatePlatformState((st) => {
-        const r = st.runs.find((x) => x.id === runId);
-        if (!r) return null;
-        const target = r.steps[nextIdx];
-        target.status = 'blocked';
-        target.error = `BLOCKED: Upstream dependency step "${missingDep}" has not completed.`;
-        r.state = 'blocked';
-        r.errorHistory.push({
-          timestamp: new Date().toISOString(),
-          message: target.error,
-          stepId: target.stepId,
-        });
-        r.leaseOwner = null;
-        r.leaseExpiresAt = null;
-        r.updatedAt = new Date().toISOString();
-        return structuredClone(r);
+      const target = run.steps[nextIdx];
+      target.status = 'blocked';
+      target.error = `BLOCKED: Upstream dependency step "${missingDep}" has not completed.`;
+      run.state = 'blocked';
+      run.errorHistory.push({
+        timestamp: new Date().toISOString(),
+        message: target.error,
+        stepId: target.stepId,
       });
-      return blocked;
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = new Date().toISOString();
+      await upsertSingleAgentRun(run, nextIdx);
+      return structuredClone(run);
     }
 
     const handler = stepHandlerRegistry.get(step.handlerKey);
     if (!handler) {
-      const failed = await mutatePlatformState((st) => {
-        const r = st.runs.find((x) => x.id === runId);
-        if (!r) return null;
-        const target = r.steps[nextIdx];
-        target.status = 'failed';
-        target.error = `HANDLER_NOT_REGISTERED: No executable handler registered for "${target.handlerKey}".`;
-        r.retryCount += 1;
-        r.errorHistory.push({
-          timestamp: new Date().toISOString(),
-          message: target.error,
-          stepId: target.stepId,
-        });
-        r.state = r.retryCount >= r.maxRetries ? 'dead_letter' : 'failed';
-        r.leaseOwner = null;
-        r.leaseExpiresAt = null;
-        r.updatedAt = new Date().toISOString();
-        return structuredClone(r);
+      const target = run.steps[nextIdx];
+      target.status = 'failed';
+      target.error = `HANDLER_NOT_REGISTERED: No executable handler registered for "${target.handlerKey}".`;
+      run.retryCount += 1;
+      run.errorHistory.push({
+        timestamp: new Date().toISOString(),
+        message: target.error,
+        stepId: target.stepId,
       });
-      return failed;
+      run.state = run.retryCount >= run.maxRetries ? 'dead_letter' : 'failed';
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = new Date().toISOString();
+      await upsertSingleAgentRun(run, nextIdx);
+      return structuredClone(run);
     }
 
     const stepStartedAt = new Date().toISOString();
     const stepT0 = performance.now();
-    await mutatePlatformState((st) => {
-      const r = st.runs.find((x) => x.id === runId);
-      if (!r) return;
-      r.steps[nextIdx].status = 'running';
-      r.steps[nextIdx].startedAt = stepStartedAt;
-      r.leaseExpiresAt = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
-      r.updatedAt = stepStartedAt;
-    });
+    run.steps[nextIdx].status = 'running';
+    run.steps[nextIdx].startedAt = stepStartedAt;
+    run.leaseExpiresAt = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
+    run.updatedAt = stepStartedAt;
 
     if (options?.onStepEvent) {
       try {
@@ -857,20 +849,12 @@ export async function executeRunWithLease(
           type: 'step_started',
           runId,
           stepIndex: nextIdx,
-          step: { ...structuredClone(step), status: 'running', startedAt: stepStartedAt },
+          step: structuredClone(run.steps[nextIdx]),
         });
       } catch {
         // Streaming observer failure must never abort control-plane execution
       }
     }
-
-    const principalScope = {
-      orgId: run.orgId,
-      role: 'analyst' as const,
-      restrictedRoomIds: run.restrictedRoomId ? [run.restrictedRoomId] : [],
-    };
-    const scopedMemories = state.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
-    const scopedEvidence = state.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
 
     const newlyRecordedEvidenceIds: string[] = [];
 
@@ -907,9 +891,7 @@ export async function executeRunWithLease(
           reviewStatus: 'unreviewed',
           contentHash,
         };
-        await mutatePlatformState((st) => {
-          st.evidence.unshift(rec);
-        });
+        await insertSingleEvidenceRow(rec);
         newlyRecordedEvidenceIds.push(rec.id);
         scopedEvidence.unshift(rec);
         return rec;
@@ -929,9 +911,7 @@ export async function executeRunWithLease(
           createdBy: `agent:${step.agentId}`,
           createdAt: new Date().toISOString(),
         };
-        await mutatePlatformState((st) => {
-          st.memories.unshift(rec);
-        });
+        await insertSingleMemoryRow(rec);
         scopedMemories.unshift(rec);
         return rec;
       },
@@ -955,75 +935,85 @@ export async function executeRunWithLease(
     const durationMs = Math.max(0, Math.round(performance.now() - stepT0));
     const completedAt = new Date().toISOString();
 
-    const afterStep = await mutatePlatformState((st) => {
-      const r = st.runs.find((x) => x.id === runId);
-      if (!r) return null;
-      const target = r.steps[nextIdx];
-      target.status = result.status;
-      target.completedAt = completedAt;
-      target.durationMs = durationMs;
-      target.summary = result.summary;
-      target.output = result.output;
-      target.evidenceIds = [...new Set([...(result.evidenceIds ?? []), ...newlyRecordedEvidenceIds])];
-      target.error = result.error;
-      target.telemetry = {
-        source: result.telemetry?.source ?? 'deterministic_local',
-        modelUsed: result.telemetry?.modelUsed,
-        tokensInput: result.telemetry?.tokensInput ?? null,
-        tokensOutput: result.telemetry?.tokensOutput ?? null,
-        costUsd: result.telemetry?.costUsd ?? null,
-        claimsProduced: result.claimsProduced ?? 0,
-        claimsSupported: result.claimsSupported ?? 0,
-        toolCallsExecuted: result.toolCallsExecuted ?? 1,
-      };
+    const target = run.steps[nextIdx];
+    target.status = result.status;
+    target.completedAt = completedAt;
+    target.durationMs = durationMs;
+    target.summary = result.summary;
+    target.output = result.output;
+    target.evidenceIds = [...new Set([...(result.evidenceIds ?? []), ...newlyRecordedEvidenceIds])];
+    target.error = result.error;
+    target.telemetry = {
+      source: result.telemetry?.source ?? 'deterministic_local',
+      modelUsed: result.telemetry?.modelUsed,
+      tokensInput: result.telemetry?.tokensInput ?? null,
+      tokensOutput: result.telemetry?.tokensOutput ?? null,
+      costUsd: result.telemetry?.costUsd ?? null,
+      claimsProduced: result.claimsProduced ?? 0,
+      claimsSupported: result.claimsSupported ?? 0,
+      toolCallsExecuted: result.toolCallsExecuted ?? 1,
+    };
 
-      r.evidenceIds = [...new Set([...r.evidenceIds, ...target.evidenceIds])];
-      r.resourceUsage.iterationsUsed += 1;
-      r.resourceUsage.toolCallsUsed += target.telemetry.toolCallsExecuted;
-      r.resourceUsage.elapsedMs += durationMs;
+    run.evidenceIds = [...new Set([...run.evidenceIds, ...target.evidenceIds])];
+    run.resourceUsage.iterationsUsed += 1;
+    run.resourceUsage.toolCallsUsed += target.telemetry.toolCallsExecuted;
+    run.resourceUsage.elapsedMs += durationMs;
 
-      if (target.telemetry.tokensInput !== null) {
-        r.resourceUsage.tokensInput = (r.resourceUsage.tokensInput ?? 0) + target.telemetry.tokensInput;
-        r.resourceUsage.telemetrySource = 'provider_reported';
+    if (target.telemetry.tokensInput !== null) {
+      run.resourceUsage.tokensInput = (run.resourceUsage.tokensInput ?? 0) + target.telemetry.tokensInput;
+      run.resourceUsage.telemetrySource = 'provider_reported';
+    }
+    if (target.telemetry.tokensOutput !== null) {
+      run.resourceUsage.tokensOutput = (run.resourceUsage.tokensOutput ?? 0) + target.telemetry.tokensOutput;
+    }
+    if (target.telemetry.costUsd !== null) {
+      run.resourceUsage.costUsd = Number(((run.resourceUsage.costUsd ?? 0) + target.telemetry.costUsd).toFixed(6));
+    }
+
+    if (result.status === 'failed' || result.status === 'blocked') {
+      run.retryCount += result.status === 'failed' ? 1 : 0;
+      run.errorHistory.push({
+        timestamp: completedAt,
+        message: result.error || result.summary,
+        stepId: target.stepId,
+      });
+      run.state =
+        result.status === 'blocked'
+          ? 'blocked'
+          : run.retryCount >= run.maxRetries
+            ? 'dead_letter'
+            : 'failed';
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = completedAt;
+      await upsertSingleAgentRun(run, nextIdx);
+      if (options?.onStepEvent) {
+        try {
+          options.onStepEvent({
+            type: 'step_completed',
+            runId,
+            stepIndex: nextIdx,
+            step: structuredClone(run.steps[nextIdx]),
+            result,
+          });
+        } catch {
+          // Streaming observer failure must never abort control-plane execution
+        }
       }
-      if (target.telemetry.tokensOutput !== null) {
-        r.resourceUsage.tokensOutput = (r.resourceUsage.tokensOutput ?? 0) + target.telemetry.tokensOutput;
-      }
-      if (target.telemetry.costUsd !== null) {
-        r.resourceUsage.costUsd = Number(((r.resourceUsage.costUsd ?? 0) + target.telemetry.costUsd).toFixed(6));
-      }
+      return structuredClone(run);
+    }
 
-      if (result.status === 'failed' || result.status === 'blocked') {
-        r.retryCount += result.status === 'failed' ? 1 : 0;
-        r.errorHistory.push({
-          timestamp: completedAt,
-          message: result.error || result.summary,
-          stepId: target.stepId,
-        });
-        r.state =
-          result.status === 'blocked'
-            ? 'blocked'
-            : r.retryCount >= r.maxRetries
-              ? 'dead_letter'
-              : 'failed';
-        r.leaseOwner = null;
-        r.leaseExpiresAt = null;
-        r.updatedAt = completedAt;
-        return structuredClone(r);
-      }
+    run.checkpointStepIndex = nextIdx + 1;
+    run.updatedAt = completedAt;
+    await upsertSingleAgentRun(run, nextIdx);
 
-      r.checkpointStepIndex = nextIdx + 1;
-      r.updatedAt = completedAt;
-      return structuredClone(r);
-    });
-
-    if (options?.onStepEvent && afterStep) {
+    if (options?.onStepEvent) {
       try {
         options.onStepEvent({
           type: 'step_completed',
           runId,
           stepIndex: nextIdx,
-          step: structuredClone(afterStep.steps[nextIdx]),
+          step: structuredClone(run.steps[nextIdx]),
           result,
         });
       } catch {
@@ -1031,61 +1021,54 @@ export async function executeRunWithLease(
       }
     }
 
-    if (!afterStep || afterStep.state !== 'running') {
-      return afterStep;
-    }
-
     stepsExecutedThisTick += 1;
   }
 
-  return mutatePlatformState((st) => {
-    const r = st.runs.find((x) => x.id === runId);
-    if (!r) return null;
-    const allDone = r.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
-    if (allDone && r.state === 'running') {
-      const materialClaims = r.steps.reduce((acc, s) => acc + (s.telemetry.claimsProduced || 0), 0);
-      const supportedClaims = r.steps.reduce((acc, s) => acc + (s.telemetry.claimsSupported || 0), 0);
-      const unsupportedClaims = Math.max(0, materialClaims - supportedClaims);
-      const coveragePct =
-        r.evidenceIds.length === 0 || materialClaims === 0
-          ? 0
-          : Math.round((supportedClaims / materialClaims) * 100);
+  const allDone = run.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+  if (allDone && run.state === 'running') {
+    const materialClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsProduced || 0), 0);
+    const supportedClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsSupported || 0), 0);
+    const unsupportedClaims = Math.max(0, materialClaims - supportedClaims);
+    const coveragePct =
+      run.evidenceIds.length === 0 || materialClaims === 0
+        ? 0
+        : Math.round((supportedClaims / materialClaims) * 100);
 
-      const finalOutputs: Record<string, unknown> = {
-        stepOutputs: Object.fromEntries(r.steps.map((s) => [s.stepId, s.output ?? {}])),
-        linkedEvidenceIds: r.evidenceIds,
-        terminationReason: 'all_steps_verified_within_budget',
-      };
-      const lastCompleted = [...r.steps].reverse().find((s) => s.status === 'completed');
-      if (lastCompleted) {
-        finalOutputs.summary = lastCompleted.summary;
-      }
-
-      r.state = 'completed';
-      r.outputs = finalOutputs;
-      r.validation = {
-        passed: unsupportedClaims === 0 && (materialClaims === 0 || r.evidenceIds.length > 0),
-        materialClaimsCount: materialClaims,
-        supportedClaimsCount: supportedClaims,
-        unsupportedClaimsCount: unsupportedClaims,
-        evidenceCoveragePct: coveragePct,
-        notes: [
-          `Executed ${r.resourceUsage.iterationsUsed}/${r.steps.length} real registered step handler(s) in ${r.resourceUsage.elapsedMs}ms.`,
-          r.evidenceIds.length > 0
-            ? `${supportedClaims}/${materialClaims} material claim(s) grounded across ${r.evidenceIds.length} evidence record(s).`
-            : 'No supporting evidence records exist yet (0% evidence coverage).',
-        ],
-      };
-      r.leaseOwner = null;
-      r.leaseExpiresAt = null;
-      r.updatedAt = new Date().toISOString();
-    } else if (r.state === 'running') {
-      r.leaseOwner = null;
-      r.leaseExpiresAt = null;
-      r.updatedAt = new Date().toISOString();
+    const finalOutputs: Record<string, unknown> = {
+      stepOutputs: Object.fromEntries(run.steps.map((s) => [s.stepId, s.output ?? {}])),
+      linkedEvidenceIds: run.evidenceIds,
+      terminationReason: 'all_steps_verified_within_budget',
+    };
+    const lastCompleted = [...run.steps].reverse().find((s) => s.status === 'completed');
+    if (lastCompleted) {
+      finalOutputs.summary = lastCompleted.summary;
     }
-    return structuredClone(r);
-  });
+
+    run.state = 'completed';
+    run.outputs = finalOutputs;
+    run.validation = {
+      passed: unsupportedClaims === 0 && (materialClaims === 0 || run.evidenceIds.length > 0),
+      materialClaimsCount: materialClaims,
+      supportedClaimsCount: supportedClaims,
+      unsupportedClaimsCount: unsupportedClaims,
+      evidenceCoveragePct: coveragePct,
+      notes: [
+        `Executed ${run.resourceUsage.iterationsUsed}/${run.steps.length} real registered step handler(s) in ${run.resourceUsage.elapsedMs}ms.`,
+        run.evidenceIds.length > 0
+          ? `${supportedClaims}/${materialClaims} material claim(s) grounded across ${run.evidenceIds.length} evidence record(s).`
+          : 'No supporting evidence records exist yet (0% evidence coverage).',
+      ],
+    };
+    run.leaseOwner = null;
+    run.leaseExpiresAt = null;
+    run.updatedAt = new Date().toISOString();
+  } else if (run.state === 'running') {
+    run.leaseOwner = null;
+    run.leaseExpiresAt = null;
+    run.updatedAt = new Date().toISOString();
+  }
+  await upsertSingleAgentRun(run, -1);
+  return structuredClone(run);
 }
 
 export async function claimAndExecutePendingRuns(

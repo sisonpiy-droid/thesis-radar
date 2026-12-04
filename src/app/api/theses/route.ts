@@ -11,6 +11,7 @@ import {
 import { getToysReferenceCaseSummary } from '@/lib/radar/toysReferenceCase';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   ensureThesisHandlersRegistered();

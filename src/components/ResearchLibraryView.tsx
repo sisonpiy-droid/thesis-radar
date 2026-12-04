@@ -43,62 +43,66 @@ export function ResearchLibraryView({
 
   return (
     <div className="space-y-6">
-      {/* Header + Segmented Switcher */}
+      {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="font-mono text-[11px] uppercase tracking-wider text-[#1D4ED8] font-medium">
             Institutional Research Library
           </div>
           <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-0.5">
-            Workspace Theses &amp; Side-by-Side Comparison
+            {mode === 'compare'
+              ? 'Side-by-Side Investment Thesis Comparison'
+              : 'Workspace Theses & Reference Benchmark'}
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div
-            className="inline-flex items-center p-1 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]"
-            role="tablist"
-            aria-label="Library view mode"
-          >
+        {!onModeChange && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex items-center p-1 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB]"
+              role="tablist"
+              aria-label="Library view mode"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'saved'}
+                onClick={() => handleSwitchMode('saved')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                  mode === 'saved'
+                    ? 'bg-white text-[#1D4ED8] font-semibold shadow-sm border border-[#E5E7EB]'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                <Library className="h-3.5 w-3.5" />
+                Saved Theses ({orgTheses.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'compare'}
+                onClick={() => handleSwitchMode('compare')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                  mode === 'compare'
+                    ? 'bg-white text-[#1D4ED8] font-semibold shadow-sm border border-[#E5E7EB]'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                <Scale className="h-3.5 w-3.5" />
+                Compare Side-by-Side
+              </button>
+            </div>
+
             <button
               type="button"
-              role="tab"
-              aria-selected={mode === 'saved'}
-              onClick={() => handleSwitchMode('saved')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                mode === 'saved'
-                  ? 'bg-white text-[#1D4ED8] font-semibold shadow-sm border border-[#E5E7EB]'
-                  : 'text-[#475569] hover:text-[#0F172A]'
-              }`}
+              onClick={onCreateNew}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition shadow-sm"
             >
-              <Library className="h-3.5 w-3.5" />
-              Saved Theses ({orgTheses.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'compare'}
-              onClick={() => handleSwitchMode('compare')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                mode === 'compare'
-                  ? 'bg-white text-[#1D4ED8] font-semibold shadow-sm border border-[#E5E7EB]'
-                  : 'text-[#475569] hover:text-[#0F172A]'
-              }`}
-            >
-              <Scale className="h-3.5 w-3.5" />
-              Compare Side-by-Side
+              <Plus className="h-3.5 w-3.5" />
+              New Thesis
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs shadow-sm transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Thesis
-          </button>
-        </div>
+        )}
       </div>
 
       {mode === 'compare' ? (

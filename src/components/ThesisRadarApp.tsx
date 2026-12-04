@@ -579,6 +579,12 @@ export function ThesisRadarApp({
     saveHasWorked(true);
   }, []);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [activeView, activeThesis?.id]);
+
   const handleSwitchWorkspace = useCallback(
     async (workspaceId: string) => {
       const target = workspaces.find((w) => w.id === workspaceId);
