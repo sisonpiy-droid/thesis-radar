@@ -578,6 +578,31 @@ export interface ThesisVersionSnapshot {
   diffSummary: string;
 }
 
+export type RefinableSectionKey =
+  | 'executive_summary'
+  | 'market_sizing'
+  | 'unit_economics'
+  | 'value_chain_and_distribution'
+  | 'competitive_moat'
+  | 'startup_funnel_and_ranking'
+  | 'risks_and_bear_case'
+  | 'exits_and_returns'
+  | 'go_no_go_decision';
+
+export interface SectionRefinementLogEntry {
+  id: string;
+  section: RefinableSectionKey;
+  mode: 'ask' | 'regenerate';
+  question?: string;
+  refinementInstruction?: string;
+  customRefinementNote?: string;
+  citedEvidenceIds: string[];
+  diffSummary: string;
+  refinedBy: string;
+  refinedAt: string;
+  thesisVersion: number;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Complete 25-Section ThesisDocument Contract                                */
 /* -------------------------------------------------------------------------- */
@@ -763,6 +788,7 @@ export interface ThesisDocument {
 
   // Section 25: Version History & Governance Metadata
   versionHistory: ThesisVersionSnapshot[];
+  sectionRefinementLog?: SectionRefinementLogEntry[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

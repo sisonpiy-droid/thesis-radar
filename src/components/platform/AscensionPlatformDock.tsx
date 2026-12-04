@@ -75,6 +75,7 @@ interface AscensionPlatformDockProps {
   uxLayer: UxLayer;
   onUxLayerChange: (layer: UxLayer) => void;
   onPrincipalChange?: (principal: RequestPrincipal) => void;
+  defaultCollapsed?: boolean;
 }
 
 type DrawerMode = null | 'assistant' | 'evidence' | 'ops' | 'org';
@@ -113,12 +114,10 @@ export function AscensionPlatformDock({
   uxLayer,
   onUxLayerChange,
   onPrincipalChange,
+  defaultCollapsed = true,
 }: AscensionPlatformDockProps) {
   const [drawer, setDrawer] = useState<DrawerMode>(null);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-  useEffect(() => {
-    if (window.matchMedia('(max-width: 767px)').matches) setDockCollapsed(true);
-  }, []);
+  const [dockCollapsed, setDockCollapsed] = useState(defaultCollapsed);
   const [opsTab, setOpsTab] = useState<OpsSubTab>('runs');
 
   const [principal, setPrincipal] = useState<RequestPrincipal | null>(null);
@@ -613,18 +612,18 @@ export function AscensionPlatformDock({
 
   return (
     <>
-      {/* Sleek Bottom-Right Floating Autonomous Platform Dock (Collapsible, Zero Above-The-Fold Clutter) */}
+      {/* Quiet Bottom-Right Archival Assistant Pill (Default Collapsed, Zero Clutter) */}
       {dockCollapsed ? (
         <button
           type="button"
           onClick={() => setDockCollapsed(false)}
-          className={`fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold shadow-2xl backdrop-blur-md transition hover:scale-[1.02] ${theme.accentBg} ${theme.accentText} ${theme.accentBorder}`}
-          title="Expand Ascension AI Platform Dock"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-[#E5E7EB] bg-white/95 px-3.5 py-2 text-xs font-medium text-[#0F172A] shadow-sm backdrop-blur-md transition hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8] hover:shadow-md"
+          title="Open ThesisRadar Assistant & Platform Controls"
         >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>AI Dock</span>
+          <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
+          <span>Assistant</span>
           {pendingApprovals > 0 && (
-            <span className="rounded-full bg-amber-400 px-1.5 font-mono text-[9px] font-bold text-black">
+            <span className="rounded-full bg-[#B45309]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
               {pendingApprovals}
             </span>
           )}

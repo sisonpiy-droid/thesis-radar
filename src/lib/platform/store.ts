@@ -3,7 +3,13 @@
 
 import crypto from 'node:crypto';
 import { APP_PLATFORM_CONFIG } from './appConfig';
-import { getDatabaseStatus, getDb, resetDbConnectionForTest, SCHEMA_VERSION, type RelationalDb } from './db';
+import {
+  getActiveSchemaVersion,
+  getDatabaseStatus,
+  getDb,
+  resetDbConnectionForTest,
+  type RelationalDb,
+} from './db';
 import type {
   AgentRunRecord,
   AuditLogEntry,
@@ -428,7 +434,7 @@ async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformSt
   };
 
   return {
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: getActiveSchemaVersion(),
     appSlug: APP_PLATFORM_CONFIG.appSlug,
     organisations,
     users,

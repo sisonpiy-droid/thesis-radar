@@ -3,44 +3,54 @@
 @tailwind utilities;
 
 :root {
-  --paper: #E4EAE7;
-  --ink: #14171A;
-  --signal: #D93A0F;
-  --rule: #BECEC6;
+  --canvas: #F9FAFB;
+  --surface: #FFFFFF;
+  --inset: #F3F4F6;
+  --hairline: #E5E7EB;
+  --hairline-strong: #D1D5DB;
+  --ink: #0F172A;
+  --ink-secondary: #475569;
+  --ink-muted: #64748B;
+  --cobalt: #1D4ED8;
+  --cobalt-hover: #1E40AF;
+  --verified: #0F766E;
+  --assumption: #B45309;
+  --risk: #B91C1C;
 }
 
 @layer base {
   html {
-    background-color: var(--paper);
+    background-color: var(--canvas);
     color: var(--ink);
     color-scheme: light;
+    scroll-behavior: smooth;
   }
 
-  /* Chart-recorder paper: 8px minor / 40px major graticule. Cards stay opaque on top. */
   body {
-    background-image:
-      linear-gradient(to right, rgba(20, 23, 26, 0.09) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(20, 23, 26, 0.09) 1px, transparent 1px),
-      linear-gradient(to right, rgba(20, 23, 26, 0.035) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(20, 23, 26, 0.035) 1px, transparent 1px);
-    background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px;
-    background-color: var(--paper);
+    background-color: var(--canvas);
     color: var(--ink);
-    font-feature-settings: 'ss01', 'tnum';
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1,
   h2,
   h3,
   .font-display {
-    font-family: var(--font-instrument), system-ui, sans-serif;
-    letter-spacing: -0.025em;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 
-  /* Data reads as data: mono everywhere it is already requested, never faux-bold. */
+  .font-serif {
+    font-family: 'Instrument Serif', Georgia, Cambria, serif;
+    letter-spacing: -0.015em;
+  }
+
   .font-mono {
-    letter-spacing: -0.01em;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -48,63 +58,171 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A sheet, not a floating card: hairline frame, ink top rule. */
+/* Harmonized Archival Sheet Surface (used across all existing and new sub-views) */
 .espresso-card {
-  background-color: #FBFAF6;
-  border: 1px solid var(--rule);
-  border-top: 2px solid var(--ink);
-  box-shadow: none;
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-/* Strip decorative effects left in component classes. */
-[class*='blur-3xl'],
-[class*='blur-2xl'],
-[class*='blur-xl'] {
-  display: none !important;
+/* Elevated Perplexity x Stripe Command Omnibar */
+.flagship-omnibar {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.03);
+  transition: border-color 180ms ease, box-shadow 200ms ease;
 }
-[class*='shadow-['] {
-  box-shadow: none !important;
+
+.flagship-omnibar:focus-within {
+  border-color: #1D4ED8;
+  box-shadow:
+    0 0 0 4px rgba(29, 78, 216, 0.1),
+    0 18px 40px -14px rgba(29, 78, 216, 0.16);
 }
-[class*='bg-gradient'] {
-  background-image: none !important;
+
+/* Subtle Pointer-Tracked Cobalt Studio Light (updated via rAF CSS vars, zero re-renders) */
+.hero-cobalt-stage {
+  position: relative;
 }
-[class*='backdrop-blur'] {
-  backdrop-filter: none !important;
+
+.hero-cobalt-stage::before {
+  content: '';
+  position: absolute;
+  inset: -24px -16px 0 -16px;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 24px;
+  background: radial-gradient(
+    560px circle at var(--mx, 50%) var(--my, 28%),
+    rgba(29, 78, 216, 0.065),
+    rgba(29, 78, 216, 0.015) 45%,
+    transparent 72%
+  );
+  transition: opacity 250ms ease;
+}
+
+/* GPU-Composited Transitions — Non-zero initial opacity so SSR/first-paint NEVER hides content */
+@keyframes viewEnter {
+  from {
+    opacity: 0.88;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes archivalRise {
+  from {
+    opacity: 0.86;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.archival-rise {
+  animation: archivalRise 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cobaltPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.86);
+  }
+}
+
+.cobalt-pulse {
+  animation: cobaltPulse 1.4s ease-in-out infinite;
+}
+
+/* Buttery Institutional Cobalt Range Slider */
+input[type='range'].cobalt-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: #E5E7EB;
+  outline: none;
+}
+
+input[type='range'].cobalt-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #1D4ED8;
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(29, 78, 216, 0.3);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+input[type='range'].cobalt-slider::-webkit-slider-thumb:hover {
+  background: #1E40AF;
+  transform: scale(1.1);
+}
+
+input[type='range'].cobalt-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #1D4ED8;
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(29, 78, 216, 0.3);
+  cursor: pointer;
 }
 
 ::selection {
-  background: var(--signal);
-  color: #fff;
+  background: var(--cobalt);
+  color: #FFFFFF;
 }
 
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
+
 ::-webkit-scrollbar-track {
-  background: #D7E1DC;
-}
-::-webkit-scrollbar-thumb {
-  background: #9EB2A8;
+  background: #F3F4F6;
 }
 
-/* ---- Usability floor: legible type, visible focus, forgiving targets ---- */
-.text-\[9px\], .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\], .text-\[11px\] {
-  font-size: 12px !important;
-  line-height: 1.4;
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
 }
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
 :focus-visible {
-  outline: 2px solid var(--focus, #D93A0F);
+  outline: 2px solid var(--cobalt);
   outline-offset: 2px;
 }
-@media (pointer: coarse) {
-  button, [role='button'], select, input:not([type='checkbox']):not([type='radio']) { min-height: 44px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-}
 
-/* Decorative kicker chips sitting directly above a view heading add noise; the heading carries the view. */
-:is(div, span, p).uppercase:has(+ :is(h1, h2)) {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

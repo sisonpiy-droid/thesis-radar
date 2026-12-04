@@ -371,7 +371,7 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
   assert.equal(healthRes.status, 200);
   const healthJson = await healthRes.json();
   assert.ok(healthJson.storageMode);
-  assert.equal(healthJson.schemaVersion, '0002_ascension_v3_normalized');
+  assert.equal(healthJson.schemaVersion, '0003_ascension_v4_intelligence');
 
   const promoRes = await promotePost(
     new Request('http://localhost/api/handoff/promote', {

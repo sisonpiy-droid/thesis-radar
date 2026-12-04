@@ -687,10 +687,20 @@ export async function createControlPlaneRun(
   return created;
 }
 
+export interface StepLifecycleEvent {
+  type: 'step_started' | 'step_completed';
+  runId: string;
+  stepIndex: number;
+  step: WorkflowStepRecord;
+  result?: StepExecutionResult;
+}
+
+export type StepLifecycleCallback = (event: StepLifecycleEvent) => void;
+
 export async function executeRunWithLease(
   runId: string,
   workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
-  options?: { maxStepsPerTick?: number }
+  options?: { maxStepsPerTick?: number; onStepEvent?: StepLifecycleCallback }
 ): Promise<AgentRunRecord | null> {
   const startWall = performance.now();
   const leaseExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
@@ -840,6 +850,19 @@ export async function executeRunWithLease(
       r.leaseExpiresAt = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
       r.updatedAt = stepStartedAt;
     });
+
+    if (options?.onStepEvent) {
+      try {
+        options.onStepEvent({
+          type: 'step_started',
+          runId,
+          stepIndex: nextIdx,
+          step: { ...structuredClone(step), status: 'running', startedAt: stepStartedAt },
+        });
+      } catch {
+        // Streaming observer failure must never abort control-plane execution
+      }
+    }
 
     const principalScope = {
       orgId: run.orgId,
@@ -993,6 +1016,20 @@ export async function executeRunWithLease(
       r.updatedAt = completedAt;
       return structuredClone(r);
     });
+
+    if (options?.onStepEvent && afterStep) {
+      try {
+        options.onStepEvent({
+          type: 'step_completed',
+          runId,
+          stepIndex: nextIdx,
+          step: structuredClone(afterStep.steps[nextIdx]),
+          result,
+        });
+      } catch {
+        // Streaming observer failure must never abort control-plane execution
+      }
+    }
 
     if (!afterStep || afterStep.state !== 'running') {
       return afterStep;

@@ -15,9 +15,11 @@
 import crypto from 'node:crypto';
 import {
   createControlPlaneRun,
+  executeRunWithLease,
   registerStepHandler,
   type StepExecutionContext,
   type StepExecutionResult,
+  type StepLifecycleEvent,
 } from '../platform/controlPlane';
 import {
   deleteDomainRecord,
@@ -100,7 +102,116 @@ import type {
   UserModelInputOverrideV4,
 } from './v4Types';
 
-const THESIS_RECORD_TYPE = 'investment_thesis';
+export const THESIS_RECORD_TYPE = 'investment_thesis';
+
+export const THESIS_PIPELINE_STEPS = [
+  {
+    stepIndex: 0,
+    stepId: 'tr_plan',
+    handlerKey: 'tr.plan_research',
+    agentId: 'tr_thesis_architect',
+    label: '1. Research Planner',
+    detail: 'Classifying industry vertical, regulatory map, 23-category source routing & research mode budgets.',
+  },
+  {
+    stepIndex: 1,
+    stepId: 'tr_harvest',
+    handlerKey: 'tr.harvest_industry_sources',
+    agentId: 'tr_multi_source_scout',
+    label: '2. Multi-Source Harvester',
+    detail: 'Running bounded multi-source research loop with syndication deduplication & tech-only guards.',
+  },
+  {
+    stepIndex: 2,
+    stepId: 'tr_discover',
+    handlerKey: 'tr.discover_startups',
+    agentId: 'tr_multi_source_scout',
+    label: '3. Startup Discovery',
+    detail: 'Resolving real startup entities into living company_profiles with zero fabricated companies.',
+  },
+  {
+    stepIndex: 3,
+    stepId: 'tr_finance',
+    handlerKey: 'tr.build_financial_models',
+    agentId: 'tr_financial_lab',
+    label: '4. Deterministic Financial Compiler',
+    detail: 'Compiling evidenced inputs into TypeScript financial models while preserving unknown metrics explicitly.',
+  },
+  {
+    stepIndex: 4,
+    stepId: 'tr_score',
+    handlerKey: 'tr.score_and_rank',
+    agentId: 'tr_financial_lab',
+    label: '5. Evidence Scoring & Robustness',
+    detail: 'Running 5-axis evidence scoring, stealth protection, rank-overlap guards & seeded Monte Carlo.',
+  },
+  {
+    stepIndex: 5,
+    stepId: 'tr_redteam',
+    handlerKey: 'tr.red_team_adversarial',
+    agentId: 'tr_red_team_ic',
+    label: '6. Independent Thesis Critic',
+    detail: 'Executing Thesis Assassination downside stress tests, 24 red-team IC questions & VOI diligence plan.',
+  },
+  {
+    stepIndex: 6,
+    stepId: 'tr_synth',
+    handlerKey: 'tr.synthesize_thesis',
+    agentId: 'tr_thesis_architect',
+    label: '7. IC Thesis Synthesis',
+    detail: 'Synthesising 25-section IC thesis, Safe-Bucket triggers, Evidence Graph & Analyst IC Prep Pack.',
+  },
+] as const;
+
+export type ThesisProgressEvent =
+  | {
+      type: 'start';
+      runId: string;
+      industry: string;
+      geography: string;
+      researchMode: ResearchModeV4;
+      totalSteps: number;
+      steps: Array<{ stepIndex: number; stepId: string; label: string; detail: string }>;
+      timestamp: string;
+    }
+  | {
+      type: 'step_started';
+      runId: string;
+      stepIndex: number;
+      stepId: string;
+      label: string;
+      detail: string;
+      timestamp: string;
+    }
+  | {
+      type: 'step_completed';
+      runId: string;
+      stepIndex: number;
+      stepId: string;
+      label: string;
+      summary: string;
+      status: 'completed' | 'failed' | 'blocked' | 'skipped';
+      durationMs: number;
+      metrics: Record<string, string | number | boolean | null>;
+      timestamp: string;
+    }
+  | {
+      type: 'complete';
+      thesis: ThesisDocument;
+      runId: string;
+      runState: string;
+      timestamp: string;
+    }
+  | {
+      type: 'error';
+      error: string;
+      runId?: string;
+      timestamp: string;
+    };
+
+export interface GenerateThesisOptions {
+  onProgress?: (event: ThesisProgressEvent) => void;
+}
 
 export interface GenerateThesisInput {
   industry: string;
@@ -122,6 +233,7 @@ export interface GenerateThesisInput {
   primaryContextNotes?: string;
   disableLiveLlm?: boolean;
   seed?: number;
+  onProgress?: (event: ThesisProgressEvent) => void;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1050,6 +1162,127 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   const fatalChallengesCount = v4Assassination.challenges.filter((c) => c.severity === 'fatal').length;
   const severeChallengesCount = v4Assassination.challenges.filter((c) => c.severity === 'severe').length;
 
+  // Build industry-adaptive Value Chain Profit-Pool breakdown from v4Plan.industryBoundaries.valueChainLayers
+  // (ZERO hardcoded factual market sizes or invented margin percentages!)
+  const valueChainLayers = v4Plan.industryBoundaries.valueChainLayers ?? [];
+  const valueAccrualTable: ThesisDocument['centralThesis']['valueAccrualTable'] = [
+    ...valueChainLayers.map((layer, idx) => {
+      const isUpstream = idx === 0;
+      const isFinalLayer = idx === valueChainLayers.length - 1 && valueChainLayers.length > 1;
+      return {
+        layer,
+        whoCapturesValue: isUpstream
+          ? `Upstream supply / infrastructure layer in ${industry}: typically low pricing leverage unless IP-protected or supply-constrained; verify gross margin capture in filings.`
+          : isFinalLayer
+            ? `Distribution / channel & customer-access layer in ${industry}: captures platform take-rate, ad wallets, or trade margin stack unless brands build owned direct demand.`
+            : `Core differentiated ${industry} product/platform layer: primary venture profit pool ONLY when audited gross margin and organic repeat/retention clear Fund DNA thresholds.`,
+        evidenceAndClass: isUpstream || isFinalLayer
+          ? 'Value-chain structural inference (verify exact margin split in primary diligence)'
+          : hasCompiledUe
+            ? 'Evidence-to-Model Compiler + value-chain profit-pool audit'
+            : 'Structural profit-pool blueprint (unit margins unknown until audited)',
+        tag: (isUpstream || isFinalLayer ? 'I' : hasCompiledUe ? 'I' : 'U') as EvidenceTag,
+      };
+    }),
+    ...(valueChainLayers.length === 0
+      ? [
+          {
+            layer: `Upstream commodity / contract supply (${industry})`,
+            whoCapturesValue: 'Thin operating margins; value leaks to owners of IP, trust, and direct buyer demand.',
+            evidenceAndClass: 'Structural profit-pool inference',
+            tag: 'I' as EvidenceTag,
+          },
+          {
+            layer: `Differentiated high-retention ${industry} category leaders`,
+            whoCapturesValue: 'Captures durable profit pool ONLY if audited gross margin and organic repeat clear Fund DNA floors.',
+            evidenceAndClass: hasCompiledUe ? 'Evidence-to-Model Compiler' : 'Unknown until audited',
+            tag: (hasCompiledUe ? 'I' : 'U') as EvidenceTag,
+          },
+          {
+            layer: `Distribution intermediaries & channel platforms (${geography})`,
+            whoCapturesValue: 'Captures take-rate + ad wallets unless owned direct distribution scales.',
+            evidenceAndClass: 'Channel waterfall template (values unknown until audited)',
+            tag: 'U' as EvidenceTag,
+          },
+        ]
+      : []),
+  ];
+
+  // Explicit Go / No-Go Investment Gates & Kill Conditions (zero hardcoded sector facts; Fund DNA anchored)
+  const goNoGoFrameworkGates: ThesisDocument['sectorFramework']['gates'] = [
+    ...structuralTemplate.frameworkGates,
+    {
+      code: 'GO-REG',
+      label: `Regulatory & Compliance Gate (${v4Plan.regulatoryMap.governingBodies.slice(0, 2).join(' / ') || geography})`,
+      revisedGate: `GO only with verified compliance across ${v4Plan.regulatoryMap.complianceRequirements[0] || 'mandatory statutory certifications'}; NO-GO on unresolved enforcement, recall, or licensing blocks.`,
+      basis: `Regulatory map: ${v4Plan.regulatoryMap.title}`,
+    },
+    {
+      code: 'GO-VAL',
+      label: 'Entry Valuation & Fund Return Kill Gate',
+      revisedGate: `GO only if entry post-money supports Fund DNA MOIC hurdle on ${sym}${fp.checkSize} ${unit} cheque (reference ${sym}${fp.entryPostMoney} ${unit} post; current weighted MOIC ${ventureReturns.expectedMoic.toFixed(2)}x); NO-GO if live round pricing compresses downside MOIC below hurdle.`,
+      basis: 'Deterministic 6-outcome Venture Return & Assassination stress engine',
+    },
+  ];
+
+  const explicitKillConditions = Array.from(
+    new Set([
+      ...v4Assassination.falsificationConditions,
+      `NO-GO KILL CONDITION (Unit Economics): Audited gross margin or post-channel contribution in ${industry} fails Fund DNA floor after accounting for all intermediary take-rates, ad wallets, and returns/churn.`,
+      `NO-GO KILL CONDITION (Retention / Repeat): Audited 12-month full-price cohort repeat / NRR falls below sustainable LTV:CAC threshold without perpetual discounting.`,
+      `NO-GO KILL CONDITION (Regulatory & Entry Price): Material adverse action from ${v4Plan.regulatoryMap.governingBodies[0] || 'governing regulator'} OR entry valuation exceeds disciplined ${sym}${fp.entryPostMoney} ${unit} return-adjusted ceiling.`,
+    ])
+  );
+
+  // Explicit Safe-Bucket borderline eliminations — NEVER silently drop filtered/borderline/sparse companies,
+  // while keeping [] when 0 real companies exist (ZERO fabricated companies!)
+  const safeBucketMap = new Map<string, { companyName: string; cutAt: string; bringBackTrigger: string }>();
+  for (const w of watchlist) {
+    safeBucketMap.set(w.companyName.toLowerCase(), {
+      companyName: w.companyName,
+      cutAt: `Safe Bucket (${w.cutReason.replace(/_/g, ' ')})`,
+      bringBackTrigger: w.bringBackTrigger,
+    });
+  }
+  for (let idx = 0; idx < companies.length; idx++) {
+    const c = companies[idx];
+    const key = c.companyName.toLowerCase();
+    if (safeBucketMap.has(key)) continue;
+    const isBorderlineStatus =
+      c.funnelStatus === 'safe_bucket' ||
+      c.funnelStatus === 'eliminated_l1' ||
+      c.funnelStatus === 'eliminated_l2' ||
+      c.funnelStatus === 'eliminated_scope' ||
+      c.funnelStatus === 'insufficient_data' ||
+      c.funnelStatus === 'quality_benchmark';
+    const isOutsideTop2 = idx >= 2;
+    const isSparseBorderline = c.sparseDataProtected && companies.length > 1;
+    if (isBorderlineStatus || isOutsideTop2 || isSparseBorderline) {
+      safeBucketMap.set(key, {
+        companyName: c.companyName,
+        cutAt:
+          c.eliminationStage ||
+          (isBorderlineStatus
+            ? `Safe Bucket (${c.funnelStatus.replace(/_/g, ' ')})`
+            : isOutsideTop2
+              ? `Diligence Priority Cut (Rank #${idx + 1} · Centre ${c.centreScore}, ${c.knownWeightPct}% known)`
+              : `Sparse-Evidence Safe Bucket (${c.knownWeightPct}% known)`),
+        bringBackTrigger:
+          c.bringBackTrigger ||
+          `Re-enter diligence priority upon audited ${industry} net revenue, verified gross margin clearing Fund DNA floor, and 12m cohort repeat/NRR (${c.knownUnknowns[0] || 'data-room financials'}).`,
+      });
+    }
+  }
+  const safeBucket = [...safeBucketMap.values()].slice(0, 8);
+
+  // Structured Regulatory & Compliance Environment narrative
+  const regulatoryEnvironmentDetail = [
+    `Governing Bodies (${geography}): ${v4Plan.regulatoryMap.governingBodies.join('; ') || 'Sector-specific statutory authorities'}.`,
+    `Compliance Requirements: ${v4Plan.regulatoryMap.complianceRequirements.join('; ')}.`,
+    `Moat vs Cost Assessment: ${v4Plan.regulatoryMap.moatVsCostAssessment}`,
+    `Compliance Kill Gate: Any unresolved licensing, safety, recall, or statutory filing deficiency triggers immediate NO-GO regardless of top-line growth.`,
+  ].join(' ');
+
   const thesis: ThesisDocument = {
     id: thesisId,
     slug: `${slugBase}-thesis-${today}`,
@@ -1116,12 +1349,8 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
         explanation: structuralTemplate.nonConsensusBody,
         tag: 'H',
       },
-      valueAccrualTable: [
-        { layer: 'Commodity / contract producers', whoCapturesValue: 'Thin single-digit operating margins; value leaks to brand/platform owners', evidenceAndClass: 'Structural inference', tag: 'I' },
-        { layer: `Differentiated high-retention ${industry} leaders`, whoCapturesValue: 'Captures durable profit pool ONLY if audited gross margin and organic repeat clear Fund DNA floors', evidenceAndClass: 'Evidence-to-Model Compiler', tag: hasCompiledUe ? 'I' : 'U' },
-        { layer: 'Intermediaries & distribution platforms', whoCapturesValue: 'Captures take-rate + ad wallets unless direct/owned distribution scales', evidenceAndClass: 'Channel waterfall template', tag: 'U' },
-      ],
-      falsificationConditions: v4Assassination.falsificationConditions,
+      valueAccrualTable,
+      falsificationConditions: explicitKillConditions,
     },
 
     geographyAnalysis: {
@@ -1197,8 +1426,8 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     unitEconomics,
     sectorFramework: {
       frameworkName: structuralTemplate.frameworkName,
-      gates: structuralTemplate.frameworkGates,
-      caveatNote: `Structural gate definitions only — numeric thresholds evaluate dynamically against verified/user-supplied model inputs (zero fabricated factual benchmarks).`,
+      gates: goNoGoFrameworkGates,
+      caveatNote: `Structural Go / No-Go gate definitions only — numeric thresholds evaluate dynamically against verified/user-supplied model inputs and Fund DNA parameters (zero fabricated factual benchmarks).`,
     },
 
     defensibility: {
@@ -1206,20 +1435,22 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
       moatMatrix: structuralTemplate.moatMatrix,
       whatCompounds: 'Compounding advantages include verified organic brand demand, audited repeat trust, proprietary workflow/formulation data, high switching costs, and granted IP.',
       regulatoryTitle: v4Plan.regulatoryMap.title,
-      regulatoryAnalysis: `${v4Plan.regulatoryMap.moatVsCostAssessment} Requirements: ${v4Plan.regulatoryMap.complianceRequirements.join('; ')}.`,
+      regulatoryAnalysis: regulatoryEnvironmentDetail,
     },
 
     screeningFunnel: {
-      funnelSummary: String(discOut.coverageDisclosure || `Screened ${companies.length} real company profile(s) with ZERO fabricated startups.`),
+      funnelSummary: String(discOut.coverageDisclosure || `Screened ${companies.length} real company profile(s) with ZERO fabricated startups; ${safeBucket.length} borderline/watchlist company(ies) tracked in Safe Bucket with explicit re-entry triggers.`),
       stages: [
         { stage: 'Permitted Multi-Source Discovery', count: Number(discOut.rawSignalCount ?? companies.length), rule: `Real signals for "${industry}" (${v4Plan.vertical}); GitHub/HN=${v4Plan.sourcePlan.isTechVertical ? 'permitted' : 'blocked'}.` },
         { stage: 'Entity Resolution & Living Profiles', count: companies.length, rule: 'Deduplicated across website/domain/alias and persisted to company_profiles.' },
         { stage: 'Evidence Scoring 2.0 (5-Axis)', count: companies.length, rule: `Zero GitHub-star/keyword shortcuts; ${v4Scoring.stealthProtectedCount} stealth-protected; ${v4Scoring.rankOverlapGuards.length} rank-overlap pair(s).` },
         { stage: 'Diligence Priorities', count: Math.min(2, companies.length), rule: 'Top-ranked candidates carried forward with VOI founder questions.' },
+        { stage: 'Safe-Bucket Borderline Retentions', count: safeBucket.length, rule: 'Filtered/borderline/sparse companies preserved with explicit quantitative re-entry triggers (zero silent drops).' },
       ],
       filterBiasAudit: [
         { filter: 'Industry-appropriate source routing', challenge: 'Using developer sites for consumer/CPG industries injects noise and bias.', resolution: v4Plan.sourcePlan.excludedCategories.map((e) => `${e.category}: ${e.reason}`).join(' | ') || 'Tech vertical permits developer signals alongside financial/regulatory sources.' },
         { filter: 'Stealth startup protection & rank overlap', challenge: 'Sparse-data stealth startups should not lose to noisy incumbents with thin evidence.', resolution: `5 independent axes separate Opportunity Quality from Evidence Confidence; ${v4Scoring.rankOverlapGuards.length} overlapping pair(s) flagged as statistically indistinguishable.` },
+        { filter: 'Safe-Bucket borderline retention', challenge: 'Hard screening cuts silently drop early or stage-mismatched category winners.', resolution: `${safeBucket.length} borderline/watchlist candidate(s) retained in Safe Bucket with explicit metric bring-back triggers rather than silent elimination.` },
       ],
     },
 
@@ -1228,19 +1459,9 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
       frameworkNote: `Evidence Scoring 2.0: 5 separate axes (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) + 7-criterion rubric (${rubric.criteria.map((c) => `${c.key} ${c.weightPct}%`).join(', ')}). Zero GitHub-star/keyword shortcuts.`,
       interpretation:
         companies.length > 0
-          ? `${v4Scoring.methodologyNote} Top candidate: ${companies[0].companyName} (Centre ${companies[0].centreScore}, range ${companies[0].minScore}–${companies[0].maxScore}, ${companies[0].knownWeightPct}% known).`
+          ? `${v4Scoring.methodologyNote} Top candidate: ${companies[0].companyName} (Centre ${companies[0].centreScore}, range ${companies[0].minScore}–${companies[0].maxScore}, ${companies[0].knownWeightPct}% known). ${safeBucket.length} borderline/watchlist candidate(s) tracked in Safe Bucket with explicit re-entry triggers.`
           : `Zero real startups discovered for "${industry}" from currently connected sources. Supply candidate CSV/URLs or connect licensed databases (${v4Plan.sourcePlan.unconnectedLicensedProviders.map((u) => u.providerKey).slice(0, 4).join(', ')}). Zero fake startups invented.`,
-      safeBucket: watchlist.length > 0
-        ? watchlist.slice(0, 6).map((w) => ({
-            companyName: w.companyName,
-            cutAt: w.cutReason,
-            bringBackTrigger: w.bringBackTrigger,
-          }))
-        : companies.slice(2, 6).map((c) => ({
-            companyName: c.companyName,
-            cutAt: 'Watchlist / Pending Primary Data',
-            bringBackTrigger: 'Verify audited net revenue, gross margin, and 12-month repeat/retention cohorts.',
-          })),
+      safeBucket,
     },
 
     investmentMemos,
@@ -1378,24 +1599,126 @@ ensureThesisHandlersRegistered();
 /* Public Thesis Orchestration, Cloning & Live Re-Evaluation API              */
 /* -------------------------------------------------------------------------- */
 
+function extractStepMetricsForStream(
+  stepId: string,
+  output: Record<string, unknown> | undefined
+): Record<string, string | number | boolean | null> {
+  const out = output ?? {};
+  switch (stepId) {
+    case 'tr_plan': {
+      const plan = out.v4Plan as DynamicResearchPlanV4 | undefined;
+      return {
+        vertical: plan?.vertical ?? null,
+        archetype: typeof out.archetype === 'string' ? out.archetype : null,
+        categoriesPlanned: plan
+          ? plan.sourcePlan.primaryCategories.length + plan.sourcePlan.secondaryCategories.length
+          : 0,
+        researchQuestions: plan?.researchQuestions.length ?? 0,
+        isTechVertical: plan?.sourcePlan.isTechVertical ?? false,
+      };
+    }
+    case 'tr_harvest': {
+      const exec = out.v4Execution as ResearchExecutionResultV4 | undefined;
+      return {
+        iterationsRun: exec?.iterationsRun ?? 0,
+        independentSourceCount: exec?.independentSourceCount ?? 0,
+        collapsedDuplicates: exec?.deduplication.collapsedDuplicateCount ?? 0,
+        observationsCount: exec?.observations.length ?? 0,
+        evidenceItemsCount: Array.isArray(out.evidenceItems) ? out.evidenceItems.length : 0,
+      };
+    }
+    case 'tr_discover':
+      return {
+        companiesDiscovered: Array.isArray(out.profiles) ? out.profiles.length : 0,
+        rawSignalCount: typeof out.rawSignalCount === 'number' ? out.rawSignalCount : 0,
+        watchlistCount: Array.isArray(out.reconsiderationWatchlist)
+          ? out.reconsiderationWatchlist.length
+          : 0,
+        techAdaptersUsed: Boolean(out.techAdaptersUsed),
+      };
+    case 'tr_finance': {
+      const compiled = out.compiledModel as CompiledFinancialModelBundleV4 | undefined;
+      const vr = out.ventureReturns as VentureReturnModel | undefined;
+      return {
+        unknownVariablesCount: compiled?.unknownVariables.length ?? 0,
+        marketSizingComputable: compiled?.sectionReadiness.marketSizing.computable ?? false,
+        unitEconomicsComputable: compiled?.sectionReadiness.unitEconomics.computable ?? false,
+        somBaseRevenue: compiled?.deterministicOutputs.marketSizingSummary.baseLeaderSomNetRevenue ?? null,
+        expectedMoic: vr?.expectedMoic ?? null,
+      };
+    }
+    case 'tr_score': {
+      const scoring = out.v4Scoring as UniverseScoringReportV4 | undefined;
+      const rob = out.robustnessLab as ThesisDocument['robustnessLab'] | undefined;
+      return {
+        companiesScored: Array.isArray(out.companies) ? out.companies.length : 0,
+        stealthProtectedCount: scoring?.stealthProtectedCount ?? 0,
+        rankOverlapPairs: scoring?.rankOverlapGuards.length ?? 0,
+        monteCarloIterations: rob?.iterations ?? 0,
+      };
+    }
+    case 'tr_redteam': {
+      const assas = out.v4Assassination as ThesisAssassinationReportV4 | undefined;
+      const voi = out.v4InformationValue as InformationValuePlanV4 | undefined;
+      return {
+        investabilityVerdict: assas?.investabilityVerdict ?? null,
+        doNotInvest: assas?.doNotInvest ?? false,
+        challengesCount: assas?.challenges.length ?? 0,
+        redTeamQuestionsCount: Array.isArray(out.questions) ? out.questions.length : 0,
+        voiQuestionsCount: voi?.prioritizedQuestions.length ?? 0,
+      };
+    }
+    case 'tr_synth':
+      return {
+        thesisId: typeof out.thesisId === 'string' ? out.thesisId : null,
+        investabilityVerdict:
+          typeof out.investabilityVerdict === 'string' ? out.investabilityVerdict : null,
+        companiesCount: typeof out.companiesCount === 'number' ? out.companiesCount : 0,
+        evidenceCount: typeof out.evidenceCount === 'number' ? out.evidenceCount : 0,
+        expectedMoic: typeof out.expectedMoic === 'number' ? out.expectedMoic : null,
+        somBaseRevenue: typeof out.somBaseRevenue === 'number' ? out.somBaseRevenue : null,
+      };
+    default:
+      return {};
+  }
+}
+
 export async function generateAutonomousThesis(
   principal: RequestPrincipal,
-  input: GenerateThesisInput
+  input: GenerateThesisInput,
+  options?: GenerateThesisOptions
 ): Promise<{ thesis: ThesisDocument; runId: string; runState: string }> {
   ensureThesisHandlersRegistered();
   const industry = input.industry.trim();
   if (!industry) throw new Error('Industry name is required to generate an investment thesis.');
 
+  const onProgress = options?.onProgress ?? input.onProgress;
+  const { onProgress: _omitProgressFn, ...serializableInput } = input;
+  const geography = (input.geography || input.rubric?.fundParameters.geographyFocus || 'India').trim();
   const researchMode = normalizeResearchModeV4(input.researchMode);
   const modeBudget = RESEARCH_MODE_BUDGETS_V4[researchMode];
 
-  const { run } = await createControlPlaneRun(principal, {
+  const emitProgress = (event: ThesisProgressEvent): void => {
+    if (!onProgress) return;
+    try {
+      onProgress(event);
+    } catch {
+      // Progress subscriber errors must never abort thesis generation
+    }
+  };
+
+  const stepMetaById = new Map<string, (typeof THESIS_PIPELINE_STEPS)[number]>(
+    THESIS_PIPELINE_STEPS.map((s) => [s.stepId, s])
+  );
+
+  const created = await createControlPlaneRun(principal, {
     workflowType: 'autonomous_industry_thesis',
     loopType: 'A_research',
     trigger: 'manual',
-    objective: `Generate Ascension V4 (${researchMode}) investment thesis for ${industry} (${input.geography || 'India'})`,
+    objective: `Generate Ascension V4 (${researchMode}) investment thesis for ${industry} (${geography})`,
     approvalRequired: false,
-    inputRefs: { ...input, researchMode } as unknown as Record<string, unknown>,
+    inputRefs: { ...serializableInput, researchMode } as unknown as Record<string, unknown>,
+    queueOnly: Boolean(onProgress),
     budget: {
       maxIterations: 8,
       maxElapsedMs: Math.max(90_000, modeBudget.maxElapsedMs + 45_000),
@@ -1412,21 +1735,109 @@ export async function generateAutonomousThesis(
     ],
   });
 
+  let run = created.run;
+
+  if (onProgress) {
+    emitProgress({
+      type: 'start',
+      runId: run.id,
+      industry,
+      geography,
+      researchMode,
+      totalSteps: THESIS_PIPELINE_STEPS.length,
+      steps: THESIS_PIPELINE_STEPS.map((s) => ({
+        stepIndex: s.stepIndex,
+        stepId: s.stepId,
+        label: s.label,
+        detail: s.detail,
+      })),
+      timestamp: new Date().toISOString(),
+    });
+
+    const executed = await executeRunWithLease(run.id, `stream_${process.pid}`, {
+      onStepEvent: (ev: StepLifecycleEvent) => {
+        const meta = stepMetaById.get(ev.step.stepId);
+        const label = meta?.label ?? ev.step.name;
+        const detail = meta?.detail ?? ev.step.name;
+        if (ev.type === 'step_started') {
+          emitProgress({
+            type: 'step_started',
+            runId: ev.runId,
+            stepIndex: meta?.stepIndex ?? ev.stepIndex,
+            stepId: ev.step.stepId,
+            label,
+            detail,
+            timestamp: ev.step.startedAt || new Date().toISOString(),
+          });
+        } else if (ev.type === 'step_completed') {
+          const status =
+            ev.step.status === 'completed' ||
+            ev.step.status === 'failed' ||
+            ev.step.status === 'blocked' ||
+            ev.step.status === 'skipped'
+              ? ev.step.status
+              : 'completed';
+          emitProgress({
+            type: 'step_completed',
+            runId: ev.runId,
+            stepIndex: meta?.stepIndex ?? ev.stepIndex,
+            stepId: ev.step.stepId,
+            label,
+            summary: ev.step.summary,
+            status,
+            durationMs: ev.step.durationMs,
+            metrics: extractStepMetricsForStream(ev.step.stepId, ev.step.output),
+            timestamp: ev.step.completedAt || new Date().toISOString(),
+          });
+        }
+      },
+    });
+    if (executed) run = executed;
+  }
+
   if (run.state !== 'completed') {
     const failedStep = run.steps.find((s) => s.status === 'failed' || s.status === 'blocked');
-    throw new Error(
-      `Thesis generation run ${run.id} ended in state "${run.state}": ${failedStep?.error || failedStep?.summary || 'Unknown step error'}`
-    );
+    const errMsg = `Thesis generation run ${run.id} ended in state "${run.state}": ${failedStep?.error || failedStep?.summary || 'Unknown step error'}`;
+    emitProgress({
+      type: 'error',
+      error: errMsg,
+      runId: run.id,
+      timestamp: new Date().toISOString(),
+    });
+    throw new Error(errMsg);
   }
 
   const synthStep = run.steps.find((s) => s.stepId === 'tr_synth');
   const thesisId = String(synthStep?.output?.thesisId || '');
-  if (!thesisId) throw new Error('Thesis synthesis step completed without returning a thesisId.');
+  if (!thesisId) {
+    const errMsg = 'Thesis synthesis step completed without returning a thesisId.';
+    emitProgress({ type: 'error', error: errMsg, runId: run.id, timestamp: new Date().toISOString() });
+    throw new Error(errMsg);
+  }
 
   const thesis = await getOrgThesis(principal, thesisId);
-  if (!thesis) throw new Error(`Generated thesis ${thesisId} could not be reloaded from storage.`);
+  if (!thesis) {
+    const errMsg = `Generated thesis ${thesisId} could not be reloaded from storage.`;
+    emitProgress({ type: 'error', error: errMsg, runId: run.id, timestamp: new Date().toISOString() });
+    throw new Error(errMsg);
+  }
+
+  emitProgress({
+    type: 'complete',
+    thesis,
+    runId: run.id,
+    runState: run.state,
+    timestamp: new Date().toISOString(),
+  });
 
   return { thesis, runId: run.id, runState: run.state };
+}
+
+export async function saveOrgThesis(
+  principal: RequestPrincipal,
+  thesis: ThesisDocument
+): Promise<void> {
+  await upsertDomainRecord(principal, THESIS_RECORD_TYPE, thesis.id, thesis);
 }
 
 export async function listOrgTheses(principal: RequestPrincipal): Promise<ThesisDocument[]> {

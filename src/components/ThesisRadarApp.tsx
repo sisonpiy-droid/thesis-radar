@@ -3,10 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Radar,
   Scale,
-  Globe,
-  Kanban,
   Webhook,
   FlaskConical,
   Cpu,
@@ -14,8 +11,6 @@ import {
   Search,
   Menu,
   X,
-  Sparkles,
-  ShieldAlert,
   Loader2,
   ChevronDown,
   Check,
@@ -26,7 +21,6 @@ import {
   Library,
   ListChecks,
   Compass,
-  History,
   Plug,
   Activity,
   Dna,
@@ -101,7 +95,7 @@ import { SettingsView } from './SettingsView';
 import { AscensionSourcingStudio } from './AscensionSourcingStudio';
 import { HomeWorkspaceView, type ThesisSummaryCard } from './HomeWorkspaceView';
 import { NewThesisWizardView } from './NewThesisWizardView';
-import { ResearchLibraryView } from './ResearchLibraryView';
+import { ResearchLibraryView, type LibraryMode } from './ResearchLibraryView';
 import { ThesisReaderV3View } from './ThesisReaderV3View';
 import { RubricStudioView } from './RubricStudioView';
 import { BacktestLabView } from './BacktestLabView';
@@ -125,84 +119,64 @@ interface ThesisRadarAppProps {
   referenceCaseSummary: ThesisSummaryCard;
 }
 
-const ESPRESSO_COPPER_THEME: PlatformTheme = {
-  mode: 'dark',
-  accentBg: 'bg-[#D93A0F]',
-  accentText: 'text-[#E4EAE7]',
-  accentBorder: 'border-[#D93A0F]',
-  panelBg: 'bg-[#FBFAF6]/95',
-  cardBg: 'bg-[#DFE6E2]',
-  borderColor: 'border-[#B3C6BC]',
-  primaryText: 'text-[#14171A]',
-  mutedText: 'text-[#3F4542]',
+const ARCHIVAL_COBALT_THEME: PlatformTheme = {
+  mode: 'light',
+  accentBg: 'bg-[#1D4ED8]',
+  accentText: 'text-white',
+  accentBorder: 'border-[#1D4ED8]',
+  panelBg: 'bg-white/95',
+  cardBg: 'bg-[#F9FAFB]',
+  borderColor: 'border-[#E5E7EB]',
+  primaryText: 'text-[#0F172A]',
+  mutedText: 'text-[#475569]',
 };
 
-type NavGroupId = 'research' | 'opportunities' | 'intelligence' | 'administration';
+type PrimaryNavId = 'research' | 'library' | 'startups' | 'fund-dna';
 
-const NAV_GROUPS: Array<{
-  id: NavGroupId;
+const MORE_MENU_ITEMS: Array<{
+  id: ActiveView;
   label: string;
-  defaultView: ActiveView;
-  items: Array<{
-    id: ActiveView;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }>;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
 }> = [
-  {
-    id: 'research',
-    label: 'Research',
-    defaultView: 'home',
-    items: [
-      { id: 'sauce', label: 'Sauce Desk', icon: Compass },
-      { id: 'home', label: 'Home Workspace', icon: Home },
-      { id: 'new-thesis', label: 'New Thesis', icon: Sparkles },
-      { id: 'library', label: 'Thesis Library', icon: Library },
-      { id: 'research-workspace', label: 'Live Research', icon: Activity },
-      { id: 'tracker', label: 'Thesis Tracker', icon: ListChecks },
-    ],
-  },
-  {
-    id: 'opportunities',
-    label: 'Opportunities',
-    defaultView: 'company-profiles',
-    items: [
-      { id: 'company-profiles', label: 'Company Profiles', icon: Building2 },
-      { id: 'radar', label: 'Discovery Radar', icon: Radar },
-      { id: 'scout', label: 'Live Scout & CSV', icon: Globe },
-      { id: 'pipeline', label: 'Deal Pipeline', icon: Kanban },
-    ],
-  },
-  {
-    id: 'intelligence',
-    label: 'Intelligence',
-    defaultView: 'fund-dna',
-    items: [
-      { id: 'fund-dna', label: 'Fund DNA (23-Param)', icon: Dna },
-      { id: 'rubrics', label: 'Rubric Studio', icon: Scale },
-      { id: 'backtest', label: 'Backtest Lab', icon: History },
-      { id: 'evals', label: 'AI Trust & Evals', icon: FlaskConical },
-    ],
-  },
-  {
-    id: 'administration',
-    label: 'Administration',
-    defaultView: 'providers',
-    items: [
-      { id: 'providers', label: 'Providers Center', icon: ServerCog },
-      { id: 'sources', label: 'Source Probe', icon: Plug },
-      { id: 'integrations', label: 'Webhooks & CRM', icon: Webhook },
-      { id: 'settings', label: 'Settings & Team', icon: SlidersHorizontal },
-    ],
-  },
+  { id: 'sauce', label: 'Sauce Desk', description: 'Fund-framed industry thesis desk', icon: Compass },
+  { id: 'research-workspace', label: 'Live Research', description: 'Dynamic plans, runs & evidence graph', icon: Activity },
+  { id: 'tracker', label: 'Thesis Tracker', description: 'Falsification gates & catalyst monitor', icon: ListChecks },
+  { id: 'providers', label: 'Providers & Sources', description: 'AI, search & VC provider readiness', icon: ServerCog },
+  { id: 'sources', label: 'Source Probe', description: 'Live adapters vs private registries', icon: Plug },
+  { id: 'integrations', label: 'Webhooks & CRM', description: 'Slack, Affinity & Airtable alerts', icon: Webhook },
+  { id: 'evals', label: 'AI Trust & Evals', description: 'Ablations & hype-filter audit suite', icon: FlaskConical },
+  { id: 'architecture', label: 'Architecture', description: '7-node pipeline schematic', icon: Cpu },
+  { id: 'settings', label: 'Settings & Team', description: 'Mandate, team roster & BYOK AI', icon: SlidersHorizontal },
+  { id: 'guide', label: 'How to Use', description: 'Launch checklist & workflow guide', icon: BookOpen },
 ];
 
-function getNavGroupForView(view: ActiveView): NavGroupId {
-  if (view === 'reader') return 'research';
-  if (view === 'studio') return 'intelligence';
-  if (view === 'architecture' || view === 'guide') return 'administration';
-  const match = NAV_GROUPS.find((g) => g.items.some((item) => item.id === view));
-  return match?.id ?? 'research';
+function getPrimaryNavGroup(view: ActiveView): PrimaryNavId | 'more' {
+  if (view === 'home' || view === 'new-thesis') return 'research';
+  if (view === 'library' || view === 'reader' || view === 'research-workspace' || view === 'tracker') return 'library';
+  if (view === 'company-profiles' || view === 'radar' || view === 'scout' || view === 'pipeline') return 'startups';
+  if (view === 'fund-dna' || view === 'rubrics' || view === 'backtest' || view === 'studio') return 'fund-dna';
+  return 'more';
+}
+
+function RadarApertureEmblem() {
+  return (
+    <svg
+      width="28"
+      height="28"
+      viewBox="0 0 28 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="#1D4ED8" stroke="#1E40AF" />
+      <circle cx="14" cy="14" r="8.25" stroke="white" strokeOpacity="0.32" strokeWidth="1.25" />
+      <circle cx="14" cy="14" r="4.5" stroke="white" strokeOpacity="0.72" strokeWidth="1.25" />
+      <path d="M14 14L19.6 8.4" stroke="white" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="14" cy="14" r="1.8" fill="white" />
+    </svg>
+  );
 }
 
 function triggerFileDownload(filename: string, content: string, mimeType: string) {
@@ -229,8 +203,9 @@ export function ThesisRadarApp({
   initialDiscovery = null,
   referenceCaseSummary,
 }: ThesisRadarAppProps) {
-  // Default landing view is institutional V3 Home Workspace
+  // Default landing view is Flagship Research Command Home
   const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>('saved');
 
   // V3 Autonomous Thesis OS state (live org theses + isolated Toys Reference Case)
   const [orgTheses, setOrgTheses] = useState<ThesisSummaryCard[]>([]);
@@ -349,6 +324,7 @@ export function ThesisRadarApp({
   const [uxLayer, setUxLayer] = useState<UxLayer>('executive');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
@@ -362,6 +338,7 @@ export function ThesisRadarApp({
   const [newWsThesis, setNewWsThesis] = useState('');
 
   const wsDropdownRef = useRef<HTMLDivElement>(null);
+  const moreDropdownRef = useRef<HTMLDivElement>(null);
 
   const activeWorkspace = useMemo<FundWorkspace>(() => {
     return (
@@ -513,16 +490,22 @@ export function ThesisRadarApp({
     }
   }, []);
 
-  // Close workspace dropdown on outside click or Escape
+  // Close workspace & more dropdowns on outside click or Escape
   useEffect(() => {
-    if (!wsDropdownOpen) return;
+    if (!wsDropdownOpen && !moreMenuOpen) return;
     const onClickOutside = (e: MouseEvent) => {
       if (wsDropdownRef.current && !wsDropdownRef.current.contains(e.target as Node)) {
         setWsDropdownOpen(false);
       }
+      if (moreDropdownRef.current && !moreDropdownRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWsDropdownOpen(false);
+      if (e.key === 'Escape') {
+        setWsDropdownOpen(false);
+        setMoreMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onClickOutside);
     window.addEventListener('keydown', onEsc);
@@ -530,7 +513,46 @@ export function ThesisRadarApp({
       window.removeEventListener('mousedown', onClickOutside);
       window.removeEventListener('keydown', onEsc);
     };
-  }, [wsDropdownOpen]);
+  }, [wsDropdownOpen, moreMenuOpen]);
+
+  const handleOpenCompare = useCallback(() => {
+    setLibraryMode('compare');
+    setActiveView('library');
+    setMoreMenuOpen(false);
+  }, []);
+
+  const handleThesisCreatedFromStream = useCallback(
+    (doc: ThesisDocument) => {
+      setActiveThesis(doc);
+      const summary: ThesisSummaryCard = {
+        id: doc.id,
+        slug: doc.slug,
+        title: doc.title,
+        subtitle: doc.subtitle,
+        preparedDate: doc.preparedDate,
+        version: doc.version,
+        provenance: doc.provenance,
+        provenanceDisclaimer: doc.provenanceDisclaimer,
+        isReferenceCase: doc.isReferenceCase,
+        readOnlyReference: doc.readOnlyReference,
+        industry: doc.industry,
+        geography: doc.geography,
+        researchMode: doc.researchMode,
+        investabilityVerdict: doc.investabilityVerdict,
+        convictionLevel: doc.executiveSummary.convictionLevel,
+        companiesCount: doc.companies.length,
+        somBaseRevenue: doc.marketSizing.scenarios[1]?.somBrandNetRevenue ?? 0,
+        expectedMoic: doc.ventureReturns.expectedMoic,
+        currencySymbol: doc.rubric.fundParameters.currencySymbol,
+        unitLabel: doc.rubric.fundParameters.unitLabel,
+      };
+      setOrgTheses((prev) => [summary, ...prev.filter((x) => x.id !== doc.id)]);
+      void refreshOrgTheses();
+      setActiveView('reader');
+      showToast(`Thesis ready — opened "${doc.title}"`);
+    },
+    [refreshOrgTheses, showToast]
+  );
 
   // Global Cmd+K / Ctrl+K listener
   useEffect(() => {
@@ -1287,395 +1309,460 @@ export function ThesisRadarApp({
 
   const tier1Count = runResult?.summary.tier1Count ?? 0;
   const hypeCount = runResult?.summary.hypeTrapsCaught ?? 0;
+  const primaryGroup = getPrimaryNavGroup(activeView);
+
+  const subNavItems = useMemo<
+    Array<{ id: string; label: string; active: boolean; onClick: () => void }>
+  >(() => {
+    if (primaryGroup === 'library') {
+      return [
+        {
+          id: 'sub-saved',
+          label: 'Saved Theses',
+          active: activeView === 'library' && libraryMode === 'saved',
+          onClick: () => {
+            setLibraryMode('saved');
+            setActiveView('library');
+          },
+        },
+        {
+          id: 'sub-compare',
+          label: 'Compare',
+          active: activeView === 'library' && libraryMode === 'compare',
+          onClick: () => {
+            setLibraryMode('compare');
+            setActiveView('library');
+          },
+        },
+        {
+          id: 'sub-live',
+          label: 'Live Research',
+          active: activeView === 'research-workspace',
+          onClick: () => setActiveView('research-workspace'),
+        },
+        {
+          id: 'sub-tracker',
+          label: 'Tracker',
+          active: activeView === 'tracker',
+          onClick: () => setActiveView('tracker'),
+        },
+      ];
+    }
+    if (primaryGroup === 'startups') {
+      return [
+        {
+          id: 'sub-profiles',
+          label: 'Company Profiles',
+          active: activeView === 'company-profiles',
+          onClick: () => setActiveView('company-profiles'),
+        },
+        {
+          id: 'sub-radar',
+          label: 'Discovery Radar',
+          active: activeView === 'radar',
+          onClick: () => setActiveView('radar'),
+        },
+        {
+          id: 'sub-scout',
+          label: 'Live Scout',
+          active: activeView === 'scout',
+          onClick: () => setActiveView('scout'),
+        },
+        {
+          id: 'sub-pipeline',
+          label: 'Pipeline CRM',
+          active: activeView === 'pipeline',
+          onClick: () => setActiveView('pipeline'),
+        },
+      ];
+    }
+    if (primaryGroup === 'fund-dna') {
+      return [
+        {
+          id: 'sub-dna',
+          label: 'Fund DNA (23-Param)',
+          active: activeView === 'fund-dna',
+          onClick: () => setActiveView('fund-dna'),
+        },
+        {
+          id: 'sub-rubrics',
+          label: 'Rubric Studio',
+          active: activeView === 'rubrics',
+          onClick: () => setActiveView('rubrics'),
+        },
+        {
+          id: 'sub-backtest',
+          label: 'Backtest Lab',
+          active: activeView === 'backtest',
+          onClick: () => setActiveView('backtest'),
+        },
+      ];
+    }
+    return [];
+  }, [primaryGroup, activeView, libraryMode]);
 
   return (
-    <div className="min-h-screen flex flex-col overflow-x-hidden">
-      {/* Compact Floating Top Command Pill Dock (NO Left Sidebar) */}
-      <header className="md:sticky md:top-0 lg:static z-30 px-3 sm:px-5 lg:px-8 bg-[#E4EAE7] border-b border-[#14171A]">
-        <div className="max-w-[1440px] mx-auto">
-          {/* Row 1: Floating Command Pill Dock */}
-          <div className="py-3 flex items-center justify-between gap-4">
-            {/* Brand Identity (White-Label Synced) */}
+    <div className="min-h-screen flex flex-col bg-[#F9FAFB] text-[#0F172A] overflow-x-clip">
+      {/* Single Serene 56px Sticky Frosted-White Top Command Bar */}
+      <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB]">
+        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          {/* Left: Cobalt Radar Aperture Emblem + Wordmark */}
+          <button
+            type="button"
+            onClick={() => setActiveView('home')}
+            className="flex items-center gap-2.5 shrink-0 group text-left"
+          >
+            <RadarApertureEmblem />
+            <span className="font-display text-[15px] font-bold tracking-tight text-[#0F172A] group-hover:text-[#1D4ED8] transition">
+              ThesisRadar
+            </span>
+          </button>
+
+          {/* Center: 5 Calm Primary Navigation Items */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1"
+          >
             <button
               type="button"
+              aria-current={primaryGroup === 'research' ? 'page' : undefined}
               onClick={() => setActiveView('home')}
-              className="flex items-center gap-2.5 shrink-0 group text-left lg:hidden"
+              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                primaryGroup === 'research'
+                  ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
+                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+              }`}
             >
-              <div className="h-7 w-7 bg-[#14171A] flex items-center justify-center">
-                <span className="block h-2.5 w-2.5 bg-[#D93A0F]" />
-              </div>
-              <div className="leading-none">
-                <div className="font-display text-[15px] font-semibold tracking-tight text-[#14171A] group-hover:text-[#D93A0F] transition flex items-center gap-1.5">
-                  <span>ThesisRadar</span>
-                </div>
-                <div className="text-[10px] font-mono text-[#626A66] mt-0.5 hidden sm:block max-w-[150px] truncate">
-                  {firmBranding.firmDisplayName.toUpperCase()}
-                </div>
-              </div>
+              Research
             </button>
 
-            {/* Desktop 4-Group Institutional Navigation (Section 17) */}
-            <nav
-              aria-label="Primary navigation groups"
-              className="hidden md:flex lg:hidden items-stretch gap-6 self-stretch"
+            <button
+              type="button"
+              aria-current={primaryGroup === 'library' ? 'page' : undefined}
+              onClick={() => {
+                setLibraryMode('saved');
+                setActiveView('library');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                primaryGroup === 'library'
+                  ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
+                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+              }`}
             >
-              {NAV_GROUPS.map((group) => {
-                const activeGroupId = getNavGroupForView(activeView);
-                const isGroupActive = activeGroupId === group.id;
-                return (
-                  <button
-                    key={group.id}
-                    type="button"
-                    aria-current={isGroupActive ? 'page' : undefined}
-                    onClick={() => {
-                      if (!isGroupActive) {
-                        setActiveView(group.defaultView);
-                      }
-                    }}
-                    className={`text-[13px] font-medium transition whitespace-nowrap border-b-2 -mb-3 pb-3 pt-1 ${
-                      isGroupActive
-                        ? 'border-[#D93A0F] text-[#14171A]'
-                        : 'border-transparent text-[#626A66] hover:text-[#14171A]'
-                    }`}
-                  >
-                    {group.label}
-                  </button>
-                );
-              })}
-            </nav>
+              Library &amp; Compare
+            </button>
 
-            {/* Right Controls: Cmd+K + Mobile Drawer Trigger */}
-            <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              aria-current={primaryGroup === 'startups' ? 'page' : undefined}
+              onClick={() => setActiveView('company-profiles')}
+              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                primaryGroup === 'startups'
+                  ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
+                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+              }`}
+            >
+              Startups
+            </button>
+
+            <button
+              type="button"
+              aria-current={primaryGroup === 'fund-dna' ? 'page' : undefined}
+              onClick={() => setActiveView('fund-dna')}
+              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                primaryGroup === 'fund-dna'
+                  ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
+                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+              }`}
+            >
+              Fund DNA
+            </button>
+
+            {/* Structured More Popover */}
+            <div ref={moreDropdownRef} className="relative">
               <button
                 type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 border border-[#14171A]/30 hover:border-[#14171A] text-xs text-[#3F4542] hover:text-[#14171A] transition"
-                aria-label="Open command palette"
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreMenuOpen((o) => !o)}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                  primaryGroup === 'more' || moreMenuOpen
+                    ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
+                    : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                }`}
               >
-                <Search className="h-3.5 w-3.5 text-[#D93A0F]" />
-                <span className="hidden sm:inline">Quick Jump</span>
-                <kbd className="font-mono text-[10px] text-[#626A66]">
-                  ⌘K
-                </kbd>
+                <span>More</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${moreMenuOpen ? 'rotate-180' : ''}`}
+                />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="md:hidden p-2 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-[#14171A]"
-                aria-label="Open navigation menu"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Row 2: Contextual Group Sub-Nav + Workspace Switcher */}
-          <div className="border-t border-[#BECEC6] py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              {/* Contextual sub-tabs for active Section 17 group */}
-              <div className="hidden md:flex lg:hidden items-center gap-1">
-                {(NAV_GROUPS.find((g) => g.id === getNavGroupForView(activeView)) ?? NAV_GROUPS[0]).items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeView === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => setActiveView(item.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition whitespace-nowrap ${
-                        isActive
-                          ? 'border border-transparent bg-[#14171A] text-[#E4EAE7] font-semibold'
-                          : 'border border-transparent text-[#3F4542] hover:text-[#14171A] hover:bg-[#D7E1DC]'
-                      }`}
-                    >
-                      <Icon className={`h-3 w-3 ${isActive ? 'text-[#E4EAE7]' : 'text-[#626A66]'}`} />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <span className="text-[#A5B9AF] hidden lg:inline">|</span>
-
-              {/* Crisp Multi-Fund Workspace Switcher Dropdown */}
-              <div ref={wsDropdownRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setWsDropdownOpen((o) => !o)}
-                  aria-expanded={wsDropdownOpen}
-                  aria-haspopup="listbox"
-                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#D7E1DC] border border-[#A5B9AF] text-xs font-semibold text-[#14171A] transition"
+              {moreMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Additional platform tools"
+                  className="absolute left-1/2 -translate-x-1/2 mt-2 w-[480px] max-w-[92vw] rounded-2xl bg-white border border-[#E5E7EB] shadow-xl p-2 grid grid-cols-2 gap-1 z-50 view-enter"
                 >
-                  <span className="h-2 w-2 rounded-full bg-[#17694A] shrink-0" />
-                  <span className="truncate max-w-[200px] sm:max-w-[260px]">
-                    {activeWorkspace.name}
-                  </span>
-                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#ECF1EE] border border-[#BECEC6] font-mono text-[9.5px] text-[#8A5A12]">
-                    {activeWorkspace.badge}
-                  </span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 text-[#8A5A12] transition-transform ${
-                      wsDropdownOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
+                  {MORE_MENU_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeView === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActiveView(item.id);
+                          setMoreMenuOpen(false);
+                        }}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-xl text-left transition ${
+                          active
+                            ? 'bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/25'
+                            : 'border border-transparent hover:bg-[#F3F4F6]'
+                        }`}
+                      >
+                        <span
+                          className={`mt-0.5 h-7 w-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                            active
+                              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                              : 'bg-[#F9FAFB] text-[#475569] border-[#E5E7EB]'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold text-[#0F172A] truncate">
+                            {item.label}
+                          </span>
+                          <span className="block text-[11px] text-[#64748B] truncate mt-0.5">
+                            {item.description}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </nav>
 
-                {wsDropdownOpen && (
-                  <div
-                    role="listbox"
-                    aria-label="Switch fund workspace"
-                    className="absolute left-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-[#FBFAF6] border border-[#A5B9AF] border-[#14171A] overflow-hidden z-50"
-                  >
-                    <div className="px-3.5 py-2.5 border-b border-[#D7E1DC] flex items-center justify-between bg-[#ECF1EE]">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#626A66] inline-flex items-center gap-1.5">
-                        <Building2 className="h-3 w-3 text-[#D93A0F]" />
-                        Fund &amp; Thesis Workspaces ({workspaces.length})
-                      </span>
-                      <span className="text-[10px] font-mono text-[#8A5A12]">
-                        {firmBranding.accentBadge}
-                      </span>
-                    </div>
+          {/* Right: Compact Workspace Pill, Tactile Cmd+K, Cobalt + New Thesis CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Compact Multi-Fund Workspace Switcher Pill */}
+            <div ref={wsDropdownRef} className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setWsDropdownOpen((o) => !o)}
+                aria-expanded={wsDropdownOpen}
+                aria-haspopup="listbox"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F3F4F6] hover:bg-[#E5E7EB]/80 border border-[#E5E7EB] text-xs font-medium text-[#0F172A] transition"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#0F766E] shrink-0" />
+                <span className="truncate max-w-[130px] lg:max-w-[170px]">
+                  {activeWorkspace.name}
+                </span>
+                <ChevronDown
+                  className={`h-3 w-3 text-[#64748B] transition-transform ${
+                    wsDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-                    <div className="p-1.5 max-h-64 overflow-y-auto space-y-1">
-                      {workspaces.map((ws) => {
-                        const isActive = ws.id === activeWorkspace.id;
-                        return (
-                          <div
-                            key={ws.id}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition ${
-                              isActive
-                                ? 'bg-[#D7E1DC] border border-[#D93A0F]/45'
-                                : 'border border-transparent hover:bg-[#D7E1DC]'
-                            }`}
+              {wsDropdownOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Switch fund workspace"
+                  className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white border border-[#E5E7EB] shadow-xl overflow-hidden z-50 view-enter"
+                >
+                  <div className="px-3.5 py-2.5 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] inline-flex items-center gap-1.5">
+                      <Building2 className="h-3 w-3 text-[#1D4ED8]" />
+                      Fund Workspaces ({workspaces.length})
+                    </span>
+                    <span className="text-[10px] font-mono text-[#1D4ED8]">
+                      {firmBranding.accentBadge}
+                    </span>
+                  </div>
+
+                  <div className="p-1.5 max-h-64 overflow-y-auto space-y-1">
+                    {workspaces.map((ws) => {
+                      const isActive = ws.id === activeWorkspace.id;
+                      return (
+                        <div
+                          key={ws.id}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition ${
+                            isActive
+                              ? 'bg-[#1D4ED8]/[0.06] border border-[#1D4ED8]/30'
+                              : 'border border-transparent hover:bg-[#F3F4F6]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void handleSwitchWorkspace(ws.id)}
+                            className="flex-1 min-w-0 text-left flex items-start gap-2"
                           >
+                            <span className="mt-0.5 shrink-0">
+                              {isActive ? (
+                                <Check className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                              ) : (
+                                <span className="block h-3.5 w-3.5 rounded-full border border-[#CBD5E1]" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#0F172A] truncate">
+                                {ws.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-[#64748B] truncate">
+                                {ws.badge} · {ws.candidates.length} startups ·{' '}
+                                {ws.mandate.targetCheckRange}
+                              </div>
+                            </div>
+                          </button>
+                          {workspaces.length > 1 && !isActive && (
                             <button
                               type="button"
-                              onClick={() => void handleSwitchWorkspace(ws.id)}
-                              className="flex-1 min-w-0 text-left flex items-start gap-2"
+                              onClick={() => void handleDeleteWorkspace(ws.id)}
+                              title={`Delete ${ws.name}`}
+                              className="p-1 rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#B91C1C]/10 shrink-0 transition"
                             >
-                              <span className="mt-0.5 shrink-0">
-                                {isActive ? (
-                                  <Check className="h-3.5 w-3.5 text-[#17694A]" />
-                                ) : (
-                                  <span className="block h-3.5 w-3.5 rounded-full border border-[#A5B9AF]" />
-                                )}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[#14171A] truncate">
-                                  {ws.name}
-                                </div>
-                                <div className="text-[10px] font-mono text-[#626A66] truncate">
-                                  {ws.badge} · {ws.candidates.length} startups ·{' '}
-                                  {ws.mandate.targetCheckRange}
-                                </div>
-                              </div>
+                              <Trash2 className="h-3 w-3" />
                             </button>
-                            {workspaces.length > 1 && !isActive && (
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteWorkspace(ws.id)}
-                                title={`Delete ${ws.name}`}
-                                className="p-1 rounded-lg text-[#626A66] hover:text-[#B3122A] hover:bg-[#FBFAF6] shrink-0"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="p-2 border-t border-[#D7E1DC] bg-[#ECF1EE]">
-                      <button
-                        type="button"
-                        onClick={openNewWorkspaceCreator}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#D93A0F]/15 hover:bg-[#D93A0F] border border-[#D93A0F]/40 text-[#D93A0F] hover:text-[#E4EAE7] font-semibold text-xs transition"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        + New Thesis Workspace
-                      </button>
-                    </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
 
-              <span className="text-[#A5B9AF] hidden md:inline">|</span>
-              <span className="text-[#3F4542] truncate max-w-[220px] lg:max-w-[320px] hidden md:inline">
-                {mandate.mandateTitle}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              {isScanning && (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#17694A]">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  SCANNING
-                </span>
+                  <div className="p-2 border-t border-[#E5E7EB] bg-[#F9FAFB]">
+                    <button
+                      type="button"
+                      onClick={openNewWorkspaceCreator}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#1D4ED8]/[0.08] hover:bg-[#1D4ED8] border border-[#1D4ED8]/25 text-[#1D4ED8] hover:text-white font-semibold text-xs transition"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Thesis Workspace
+                    </button>
+                  </div>
+                </div>
               )}
-              <button
-                type="button"
-                onClick={() => setActiveView('radar')}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#D93A0F] hover:underline"
-              >
-                <Sparkles className="h-3 w-3" />
-                Tier-1 Gems: <strong>{tier1Count}</strong>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('radar')}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#B3122A] hover:underline"
-              >
-                <ShieldAlert className="h-3 w-3" />
-                Hype Filtered: <strong>{hypeCount}</strong>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('settings')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-[11px] font-medium text-[#14171A] transition"
-              >
-                <SlidersHorizontal className="h-3 w-3 text-[#8A5A12]" />
-                Settings &amp; Team
-              </button>
             </div>
+
+            {/* Tactile Cmd+K Pill */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#475569] hover:text-[#0F172A] transition"
+              aria-label="Open command palette"
+            >
+              <Search className="h-3.5 w-3.5 text-[#64748B]" />
+              <kbd className="font-mono text-[11px] text-[#475569]">⌘K</kbd>
+            </button>
+
+            {/* Primary Cobalt CTA */}
+            <button
+              type="button"
+              onClick={() => setActiveView('new-thesis')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold shadow-sm transition whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span className="hidden sm:inline">New Thesis</span>
+              <span className="sm:hidden">New</span>
+            </button>
+
+            {/* Mobile Menu Trigger */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-1.5 rounded-lg bg-[#F3F4F6] border border-[#E5E7EB] text-[#0F172A]"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Workspace */}
-      <div className="flex-1 w-full lg:flex lg:items-start">
-        <aside
-          aria-label="Workspace navigation"
-          className="hidden lg:flex flex-col sticky top-0 self-start h-screen w-[244px] shrink-0 overflow-y-auto bg-[#14171A] text-[#E6E9F2]"
-        >
-          <button
-            type="button"
-            onClick={() => setActiveView('guide')}
-            className="flex items-center gap-3 px-5 py-5 text-left"
-          >
-            <span className="h-7 w-7 bg-[#F2F4F8] flex items-center justify-center"><span className="block h-2.5 w-2.5 bg-[#D93A0F]" /></span>
-            <span className="min-w-0">
-              <span className="block text-[15px] font-semibold tracking-tight text-white">ThesisRadar</span>
-              <span className="block truncate text-[12px] text-[#9AA7A0]">{firmBranding.firmDisplayName}</span>
-            </span>
-          </button>
-          <nav className="flex-1 px-3 pb-4">
-            {NAV_GROUPS.map((group) => {
-              const groupOn = getNavGroupForView(activeView) === group.id;
-              return (
-                <div key={group.id} className="mt-5 first:mt-1">
-                  <p className={`px-2 pb-1.5 text-[13px] font-semibold ${groupOn ? 'text-white' : 'text-[#9AA7A0]'}`}>{group.label}</p>
-                  <ul>
-                    {group.items.map((item) => {
-                      const on = activeView === item.id && true;
-                      const Icon = item.icon;
-                      return (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            aria-current={on ? 'page' : undefined}
-                            onClick={() => setActiveView(item.id)}
-                            className={`group flex w-full items-center gap-2.5 px-2 py-1.5 text-left text-[13px] transition-colors ${on ? 'bg-white/12 text-white' : 'text-[#C3CAE0] hover:bg-white/6 hover:text-white'}`}
-                          >
-                            <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-white' : 'text-[#9AA7A0]'}`} />
-                            <span className="truncate">{item.label}</span>
-                            
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })}
-          </nav>
-          <div className="px-3 pb-5">
-            <button
-              type="button"
-              aria-current={activeView === 'guide' ? 'page' : undefined}
-              onClick={() => setActiveView('guide')}
-              className={`w-full px-2 py-2 text-left text-[13px] border-t border-white/15 transition-colors ${activeView === 'guide' ? 'text-white' : 'text-[#C3CAE0] hover:text-white'}`}
-            >
-              How to use
-            </button>
-          </div>
-        </aside>
-      <main className="flex-1 min-w-0 w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-10 pt-5 pb-24">
-        {activeView === 'guide' && (
-          <HowToUseView
-            workspace={activeWorkspace}
-            workspacesCount={workspaces.length}
-            firmBranding={firmBranding}
-            teamCount={teamRoster.length}
-            digestSchedule={digestSchedule}
-            checklist={checklist}
-            llmConfig={llmConfig}
-            candidateCount={candidates.length}
-            tier1Count={tier1Count}
-            isScanning={isScanning}
-            isScouting={isScouting}
-            onUniversalSmartSubmit={handleUniversalSmartSubmit}
-            onRunFullScan={() => handleRunFullScanFromUser(false)}
-            onOpenNewWorkspaceModal={openNewWorkspaceCreator}
-            onNavigate={setActiveView}
-            onOpenPalette={() => setPaletteOpen(true)}
-          />
-        )}
-
-        {activeView === 'home' && (
-          <HomeWorkspaceView
-            orgTheses={orgTheses}
-            referenceCase={referenceCaseSummary}
-            isCloningRef={isCloningRef}
-            onStartNewThesis={() => setActiveView('new-thesis')}
-            onOpenThesis={(id) => void handleOpenThesis(id)}
-            onCloneReference={() => void handleCloneReference()}
-            onNavigateView={(v) => setActiveView(v as ActiveView)}
-          />
-        )}
-
-        {activeView === 'new-thesis' && (
-          <NewThesisWizardView
-            onThesisGenerated={(doc) => {
-              setActiveThesis(doc);
-              void refreshOrgTheses();
-              setActiveView('reader');
-            }}
-            onCancel={() => setActiveView('home')}
-          />
-        )}
-
-        {activeView === 'library' && (
-          <ResearchLibraryView
-            orgTheses={orgTheses}
-            referenceCase={referenceCaseSummary}
-            isCloningRef={isCloningRef}
-            onOpenThesis={(id) => void handleOpenThesis(id)}
-            onCloneReference={() => void handleCloneReference()}
-            onDeleteThesis={(id) => void handleDeleteThesis(id)}
-            onCreateNew={() => setActiveView('new-thesis')}
-          />
-        )}
-
-        {activeView === 'reader' && (
-          loadingThesis ? (
-            <div className="espresso-card rounded-2xl p-10 text-center text-xs text-[#3F4542]">
-              <Loader2 className="h-5 w-5 animate-spin text-[#D93A0F] mx-auto mb-2" />
-              Loading full 25-section thesis document...
+      {/* Slim Secondary Hairline Sub-Navigation Strip (Shown ONLY inside grouped views) */}
+      {subNavItems.length > 0 && (
+        <div className="bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB]">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-10 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {subNavItems.map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  aria-current={sub.active ? 'page' : undefined}
+                  onClick={sub.onClick}
+                  className={`px-3 py-1 rounded-md text-xs font-medium transition whitespace-nowrap ${
+                    sub.active
+                      ? 'bg-[#F3F4F6] text-[#1D4ED8] font-semibold'
+                      : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F9FAFB]'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
             </div>
-          ) : activeThesis ? (
-            <ThesisReaderV3View
-              thesis={activeThesis}
-              onBack={() => setActiveView('library')}
-              onThesisUpdated={(updated) => {
-                setActiveThesis(updated);
-                void refreshOrgTheses();
-              }}
-              onCloneReference={() => void handleCloneReference()}
-              isCloningRef={isCloningRef}
+            {isScanning && (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#0F766E] shrink-0">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Scanning
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Canvas (Zero Left Sidebar) */}
+      <main className="flex-1 min-w-0 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24">
+        <div key={activeView} className="view-enter">
+          {activeView === 'guide' && (
+            <HowToUseView
+              workspace={activeWorkspace}
+              workspacesCount={workspaces.length}
+              firmBranding={firmBranding}
+              teamCount={teamRoster.length}
+              digestSchedule={digestSchedule}
+              checklist={checklist}
+              llmConfig={llmConfig}
+              candidateCount={candidates.length}
+              tier1Count={tier1Count}
+              isScanning={isScanning}
+              isScouting={isScouting}
+              onUniversalSmartSubmit={handleUniversalSmartSubmit}
+              onRunFullScan={() => handleRunFullScanFromUser(false)}
+              onOpenNewWorkspaceModal={openNewWorkspaceCreator}
+              onNavigate={setActiveView}
+              onOpenPalette={() => setPaletteOpen(true)}
             />
-          ) : (
+          )}
+
+          {activeView === 'home' && (
+            <HomeWorkspaceView
+              orgTheses={orgTheses}
+              referenceCase={referenceCaseSummary}
+              isCloningRef={isCloningRef}
+              onStartNewThesis={() => setActiveView('new-thesis')}
+              onOpenThesis={(id) => void handleOpenThesis(id)}
+              onCloneReference={() => void handleCloneReference()}
+              onNavigateView={(v) => setActiveView(v as ActiveView)}
+              onThesisCreatedFromStream={handleThesisCreatedFromStream}
+              onOpenCompare={handleOpenCompare}
+            />
+          )}
+
+          {activeView === 'new-thesis' && (
+            <NewThesisWizardView
+              onThesisGenerated={(doc) => {
+                setActiveThesis(doc);
+                void refreshOrgTheses();
+                setActiveView('reader');
+              }}
+              onCancel={() => setActiveView('home')}
+            />
+          )}
+
+          {activeView === 'library' && (
             <ResearchLibraryView
               orgTheses={orgTheses}
               referenceCase={referenceCaseSummary}
@@ -1684,176 +1771,212 @@ export function ThesisRadarApp({
               onCloneReference={() => void handleCloneReference()}
               onDeleteThesis={(id) => void handleDeleteThesis(id)}
               onCreateNew={() => setActiveView('new-thesis')}
+              initialMode={libraryMode}
+              onModeChange={setLibraryMode}
             />
-          )
-        )}
+          )}
 
-        {activeView === 'research-workspace' && <LiveResearchWorkspaceView />}
+          {activeView === 'reader' && (
+            loadingThesis ? (
+              <div className="espresso-card rounded-2xl p-10 text-center text-xs text-[#475569]">
+                <Loader2 className="h-5 w-5 animate-spin text-[#1D4ED8] mx-auto mb-2" />
+                Loading full 25-section thesis document...
+              </div>
+            ) : activeThesis ? (
+              <ThesisReaderV3View
+                thesis={activeThesis}
+                onBack={() => {
+                  setLibraryMode('saved');
+                  setActiveView('library');
+                }}
+                onThesisUpdated={(updated) => {
+                  setActiveThesis(updated);
+                  void refreshOrgTheses();
+                }}
+                onCloneReference={() => void handleCloneReference()}
+                isCloningRef={isCloningRef}
+              />
+            ) : (
+              <ResearchLibraryView
+                orgTheses={orgTheses}
+                referenceCase={referenceCaseSummary}
+                isCloningRef={isCloningRef}
+                onOpenThesis={(id) => void handleOpenThesis(id)}
+                onCloneReference={() => void handleCloneReference()}
+                onDeleteThesis={(id) => void handleDeleteThesis(id)}
+                onCreateNew={() => setActiveView('new-thesis')}
+                initialMode={libraryMode}
+                onModeChange={setLibraryMode}
+              />
+            )
+          )}
 
-        {activeView === 'sauce' && (
-          <SauceDeskView
-            theses={orgTheses}
-            onOpenThesis={(id) => void handleOpenThesis(id)}
-            onThesesChanged={() => void refreshOrgTheses()}
-          />
-        )}
+          {activeView === 'research-workspace' && <LiveResearchWorkspaceView />}
 
-        {activeView === 'tracker' && (
-          <ThesisTrackerView
-            theses={orgTheses}
-            onOpenThesis={(id) => void handleOpenThesis(id)}
-          />
-        )}
+          {activeView === 'sauce' && (
+            <SauceDeskView
+              theses={orgTheses}
+              onOpenThesis={(id) => void handleOpenThesis(id)}
+              onThesesChanged={() => void refreshOrgTheses()}
+            />
+          )}
 
-        {activeView === 'company-profiles' && <CompanyProfilesV4View />}
+          {activeView === 'tracker' && (
+            <ThesisTrackerView
+              theses={orgTheses}
+              onOpenThesis={(id) => void handleOpenThesis(id)}
+            />
+          )}
 
-        {activeView === 'fund-dna' && <FundDnaStudioView />}
+          {activeView === 'company-profiles' && <CompanyProfilesV4View />}
 
-        {activeView === 'providers' && <ProviderCenterV4View />}
+          {activeView === 'fund-dna' && <FundDnaStudioView />}
 
-        {activeView === 'rubrics' && <RubricStudioView />}
+          {activeView === 'providers' && <ProviderCenterV4View />}
 
-        {activeView === 'backtest' && <BacktestLabView />}
+          {activeView === 'rubrics' && <RubricStudioView />}
 
-        {activeView === 'sources' && <SourceConnectionCenterView />}
+          {activeView === 'backtest' && <BacktestLabView />}
 
-        {activeView === 'radar' && (
-          <DiscoveryRadarView
-            runResult={runResult}
-            mandate={mandate}
-            workspaceName={activeWorkspace.name}
-            pipelineStatuses={pipelineStatuses}
-            dealOwners={dealOwners}
-            dealNotes={dealNotes}
-            teamRoster={teamRoster}
-            selectedDossierId={selectedDossierId}
-            isScanning={isScanning}
-            onRunScan={handleRunFullScanFromUser}
-            onSelectDossier={(d) => setSelectedDossierId(d.id)}
-            onDownloadDigest={handleDownloadDigest}
-            onExportCsv={handleExportCsv}
-            onCopySlackAlert={handleCopySlackAlert}
-          />
-        )}
+          {activeView === 'sources' && <SourceConnectionCenterView />}
 
-        {activeView === 'studio' && (
-          <AscensionSourcingStudio
-            mandate={mandate}
-            dossiers={runResult?.rankedDossiers ?? []}
-            candidates={candidates}
-            uxLayer={uxLayer}
-            onAddCandidatesToWorkspace={(rows) => void handleImportCsvCandidates(rows)}
-            onSelectDossier={(d) => setSelectedDossierId(d.id)}
-            onShowToast={showToast}
-          />
-        )}
+          {activeView === 'radar' && (
+            <DiscoveryRadarView
+              runResult={runResult}
+              mandate={mandate}
+              workspaceName={activeWorkspace.name}
+              pipelineStatuses={pipelineStatuses}
+              dealOwners={dealOwners}
+              dealNotes={dealNotes}
+              teamRoster={teamRoster}
+              selectedDossierId={selectedDossierId}
+              isScanning={isScanning}
+              onRunScan={handleRunFullScanFromUser}
+              onSelectDossier={(d) => setSelectedDossierId(d.id)}
+              onDownloadDigest={handleDownloadDigest}
+              onExportCsv={handleExportCsv}
+              onCopySlackAlert={handleCopySlackAlert}
+            />
+          )}
 
-        {activeView === 'scout' && (
-          <LiveScoutView
-            candidates={candidates}
-            isScouting={isScouting}
-            isScanning={isScanning}
-            lastScoutResult={lastScoutResult}
-            onScoutTarget={(payload) => handleScoutTarget(payload, false)}
-            onImportCsvCandidates={handleImportCsvCandidates}
-            onRemoveCandidate={handleRemoveCandidate}
-            onResetCandidates={handleResetCandidates}
-            onOpenDossier={(d) => {
-              setSelectedDossierId(d.id);
-            }}
-            onGoToRadar={() => setActiveView('radar')}
-          />
-        )}
+          {activeView === 'studio' && (
+            <AscensionSourcingStudio
+              mandate={mandate}
+              dossiers={runResult?.rankedDossiers ?? []}
+              candidates={candidates}
+              uxLayer={uxLayer}
+              onAddCandidatesToWorkspace={(rows) => void handleImportCsvCandidates(rows)}
+              onSelectDossier={(d) => setSelectedDossierId(d.id)}
+              onShowToast={showToast}
+            />
+          )}
 
-        {activeView === 'pipeline' && (
-          <PipelineCrmView
-            dossiers={runResult?.rankedDossiers ?? []}
-            pipelineStatuses={pipelineStatuses}
-            dealOwners={dealOwners}
-            dealNotes={dealNotes}
-            teamRoster={teamRoster}
-            onUpdateStatus={handleUpdatePipelineStatus}
-            onAssignOwner={handleAssignOwner}
-            onAddNote={handleAddNote}
-            onDeleteNote={handleDeleteNote}
-            onExportIcHandoff={handleExportIcHandoff}
-            onSelectDossier={(d) => setSelectedDossierId(d.id)}
-            onExportCsv={handleExportCsv}
-          />
-        )}
+          {activeView === 'scout' && (
+            <LiveScoutView
+              candidates={candidates}
+              isScouting={isScouting}
+              isScanning={isScanning}
+              lastScoutResult={lastScoutResult}
+              onScoutTarget={(payload) => handleScoutTarget(payload, false)}
+              onImportCsvCandidates={handleImportCsvCandidates}
+              onRemoveCandidate={handleRemoveCandidate}
+              onResetCandidates={handleResetCandidates}
+              onOpenDossier={(d) => {
+                setSelectedDossierId(d.id);
+              }}
+              onGoToRadar={() => setActiveView('radar')}
+            />
+          )}
 
-        {activeView === 'integrations' && (
-          <IntegrationsView
-            webhookConfig={webhookConfig}
-            webhookLogs={webhookLogs}
-            runResult={runResult}
-            onChangeConfig={handleUpdateWebhookConfig}
-            onDispatch={handleDispatchWebhook}
-            onClearLogs={() => {
-              updateActiveWorkspace((ws) => ({ ...ws, webhookLogs: [] }));
-            }}
-            isDispatching={isDispatchingWebhook}
-          />
-        )}
+          {activeView === 'pipeline' && (
+            <PipelineCrmView
+              dossiers={runResult?.rankedDossiers ?? []}
+              pipelineStatuses={pipelineStatuses}
+              dealOwners={dealOwners}
+              dealNotes={dealNotes}
+              teamRoster={teamRoster}
+              onUpdateStatus={handleUpdatePipelineStatus}
+              onAssignOwner={handleAssignOwner}
+              onAddNote={handleAddNote}
+              onDeleteNote={handleDeleteNote}
+              onExportIcHandoff={handleExportIcHandoff}
+              onSelectDossier={(d) => setSelectedDossierId(d.id)}
+              onExportCsv={handleExportCsv}
+            />
+          )}
 
-        {activeView === 'evals' && <ResearchEvalsView evalReport={evalReport} />}
+          {activeView === 'integrations' && (
+            <IntegrationsView
+              webhookConfig={webhookConfig}
+              webhookLogs={webhookLogs}
+              runResult={runResult}
+              onChangeConfig={handleUpdateWebhookConfig}
+              onDispatch={handleDispatchWebhook}
+              onClearLogs={() => {
+                updateActiveWorkspace((ws) => ({ ...ws, webhookLogs: [] }));
+              }}
+              isDispatching={isDispatchingWebhook}
+            />
+          )}
 
-        {activeView === 'architecture' && <ArchitectureView />}
+          {activeView === 'evals' && <ResearchEvalsView evalReport={evalReport} />}
 
-        {activeView === 'settings' && (
-          <SettingsView
-            workspaces={workspaces}
-            activeWorkspace={activeWorkspace}
-            mandate={mandate}
-            teamRoster={teamRoster}
-            digestSchedule={digestSchedule}
-            firmBranding={firmBranding}
-            llmConfig={llmConfig}
-            tier1Count={tier1Count}
-            hypeCount={hypeCount}
-            onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
-            onOpenNewWorkspaceModal={openNewWorkspaceCreator}
-            onDeleteWorkspace={(id) => void handleDeleteWorkspace(id)}
-            onUpdateWorkspaceMeta={handleUpdateWorkspaceMeta}
-            onUpdateMandate={handleUpdateMandate}
-            onApplyTemplateAndScan={handleApplyMandateAndScan}
-            onUpdateTeamRoster={handleUpdateTeamRoster}
-            onUpdateDigestSchedule={handleUpdateDigestSchedule}
-            onUpdateFirmBranding={handleUpdateFirmBranding}
-            onUpdateLlmConfig={handleUpdateLlmConfig}
-            onTestModel={handleTestModel}
-            onExportWorkspace={handleExportWorkspace}
-            onImportWorkspace={handleImportWorkspace}
-            onResetDefaults={handleResetDefaults}
-            onResetOnboarding={handleResetOnboarding}
-          />
-        )}
+          {activeView === 'architecture' && <ArchitectureView />}
+
+          {activeView === 'settings' && (
+            <SettingsView
+              workspaces={workspaces}
+              activeWorkspace={activeWorkspace}
+              mandate={mandate}
+              teamRoster={teamRoster}
+              digestSchedule={digestSchedule}
+              firmBranding={firmBranding}
+              llmConfig={llmConfig}
+              tier1Count={tier1Count}
+              hypeCount={hypeCount}
+              onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
+              onOpenNewWorkspaceModal={openNewWorkspaceCreator}
+              onDeleteWorkspace={(id) => void handleDeleteWorkspace(id)}
+              onUpdateWorkspaceMeta={handleUpdateWorkspaceMeta}
+              onUpdateMandate={handleUpdateMandate}
+              onApplyTemplateAndScan={handleApplyMandateAndScan}
+              onUpdateTeamRoster={handleUpdateTeamRoster}
+              onUpdateDigestSchedule={handleUpdateDigestSchedule}
+              onUpdateFirmBranding={handleUpdateFirmBranding}
+              onUpdateLlmConfig={handleUpdateLlmConfig}
+              onTestModel={handleTestModel}
+              onExportWorkspace={handleExportWorkspace}
+              onImportWorkspace={handleImportWorkspace}
+              onResetDefaults={handleResetDefaults}
+              onResetOnboarding={handleResetOnboarding}
+            />
+          )}
+        </div>
       </main>
-      </div>
 
       {/* "+ New Thesis Workspace" Modal */}
       {newWsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F172A]/40 backdrop-blur-sm"
           onClick={() => setNewWsModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Create New Thesis Workspace"
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[#FBFAF6] border border-[#A5B9AF] shadow-[0_24px_70px_rgba(0,0,0,0.85)] overflow-hidden"
+            className="w-full max-w-lg rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden view-enter"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-[#BECEC6] flex items-center justify-between bg-[#ECF1EE]">
+            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
               <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-[#D93A0F]/15 border border-[#D93A0F]/40 flex items-center justify-center text-[#D93A0F]">
+                <div className="h-8 w-8 rounded-xl bg-[#1D4ED8]/10 border border-[#1D4ED8]/25 flex items-center justify-center text-[#1D4ED8]">
                   <Building2 className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-bold text-[#14171A]">
+                  <h3 className="font-display text-base font-bold text-[#0F172A]">
                     Create New Thesis Workspace
                   </h3>
-                  <p className="text-[11px] text-[#626A66]">
+                  <p className="text-[11px] text-[#64748B]">
                     Isolated startup universe, pipeline CRM, deal owners &amp; notes
                   </p>
                 </div>
@@ -1861,7 +1984,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setNewWsModalOpen(false)}
-                className="p-1.5 rounded-lg bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]"
+                className="p-1.5 rounded-lg bg-[#F3F4F6] text-[#475569] hover:text-[#0F172A]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -1870,7 +1993,7 @@ export function ThesisRadarApp({
 
             <form onSubmit={(e) => void handleCreateWorkspace(e)} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                   Starting Thesis Template
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1890,12 +2013,12 @@ export function ThesisRadarApp({
                         }}
                         className={`p-2.5 rounded-xl border text-left transition ${
                           selected
-                            ? 'bg-[#D7E1DC] border-[#D93A0F] text-[#14171A]'
-                            : 'bg-[#F6F4EE] border-[#BECEC6] text-[#3F4542] hover:border-[#A5B9AF]'
+                            ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8] text-[#0F172A]'
+                            : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#475569] hover:border-[#CBD5E1]'
                         }`}
                       >
                         <div className="text-[11px] font-semibold leading-tight">{tpl.label}</div>
-                        <div className="text-[9.5px] font-mono text-[#8A5A12] mt-1">{tpl.badge}</div>
+                        <div className="text-[10px] font-mono text-[#1D4ED8] mt-1">{tpl.badge}</div>
                       </button>
                     );
                   })}
@@ -1904,7 +2027,7 @@ export function ThesisRadarApp({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                     Workspace Name *
                   </label>
                   <input
@@ -1913,11 +2036,11 @@ export function ThesisRadarApp({
                     value={newWsName}
                     onChange={(e) => setNewWsName(e.target.value)}
                     placeholder="e.g. Early-Stage Consumer Workspace"
-                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] placeholder:text-[#626A66] focus:outline-none focus:border-[#D93A0F]"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                     Fund Entity Name
                   </label>
                   <input
@@ -1925,20 +2048,20 @@ export function ThesisRadarApp({
                     value={newWsFundName}
                     onChange={(e) => setNewWsFundName(e.target.value)}
                     placeholder="e.g. Institutional Fund I"
-                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                     Stage Focus
                   </label>
                   <select
                     value={newWsStage}
                     onChange={(e) => setNewWsStage(e.target.value as SourcingStage)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                   >
                     <option value="Pre-Seed">Pre-Seed</option>
                     <option value="Seed">Seed</option>
@@ -1947,52 +2070,52 @@ export function ThesisRadarApp({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                     Geography
                   </label>
                   <input
                     type="text"
                     value={newWsGeo}
                     onChange={(e) => setNewWsGeo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                  <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                     Target Check
                   </label>
                   <input
                     type="text"
                     value={newWsCheck}
                     onChange={(e) => setNewWsCheck(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs font-mono text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#64748B] mb-1">
                   Core Thesis Statement
                 </label>
                 <textarea
                   rows={2}
                   value={newWsThesis}
                   onChange={(e) => setNewWsThesis(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#DFE6E2] border border-[#BECEC6] text-xs text-[#14171A] leading-relaxed focus:outline-none focus:border-[#D93A0F]"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#E5E7EB] text-xs text-[#0F172A] leading-relaxed focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#BECEC6]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
                 <button
                   type="button"
                   onClick={() => setNewWsModalOpen(false)}
-                  className="px-3.5 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] text-xs text-[#3F4542]"
+                  className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-xs font-medium text-[#475569]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Launch Fund Workspace
@@ -2003,28 +2126,26 @@ export function ThesisRadarApp({
         </div>
       )}
 
-      {/* Mobile Slide-Over Navigation Drawer */}
+      {/* Mobile Slide-Over Navigation Drawer (Archival White) */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-50 md:hidden flex bg-[#0F172A]/40 backdrop-blur-sm"
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-72 max-w-[82vw] h-full bg-[#0F1512] border-r border-[#C6D4CD] p-4 flex flex-col justify-between shadow-2xl"
+            className="w-72 max-w-[82vw] h-full bg-white border-r border-[#E5E7EB] p-4 flex flex-col justify-between shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div>
-              <div className="flex items-center justify-between pb-4 border-b border-[#BECEC6]">
-                <div className="flex items-center gap-2">
-                  <div className="h-8 w-8 rounded-xl bg-[#D93A0F] flex items-center justify-center">
-                    <Radar className="h-[18px] w-[18px] text-[#E4EAE7]" />
-                  </div>
-                  <span className="font-display font-bold text-[#14171A]">ThesisRadar</span>
+              <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
+                <div className="flex items-center gap-2.5">
+                  <RadarApertureEmblem />
+                  <span className="font-display font-bold text-[#0F172A]">ThesisRadar</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 rounded-lg bg-[#DFE6E2] text-[#3F4542]"
+                  className="p-1.5 rounded-lg bg-[#F3F4F6] text-[#475569]"
                   aria-label="Close mobile menu"
                 >
                   <X className="h-4 w-4" />
@@ -2032,40 +2153,78 @@ export function ThesisRadarApp({
               </div>
 
               <div className="mt-4 space-y-4 overflow-y-auto max-h-[75vh] pr-1">
-                {NAV_GROUPS.map((group) => (
-                  <div key={group.id} className="space-y-1">
-                    <div className="px-3 text-[10px] font-mono uppercase tracking-wider text-[#626A66]">
-                      {group.label}
-                    </div>
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeView === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveView(item.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                            active
-                              ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
-                              : 'text-[#3F4542] hover:bg-[#DFE6E2] hover:text-[#14171A]'
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
+                <div className="space-y-1">
+                  <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
+                    Primary
                   </div>
-                ))}
+                  {(
+                    [
+                      { id: 'home', label: 'Research Home', icon: Home, mode: 'saved' as const },
+                      { id: 'library', label: 'Saved Theses', icon: Library, mode: 'saved' as const },
+                      { id: 'library', label: 'Compare Side-by-Side', icon: Scale, mode: 'compare' as const },
+                      { id: 'company-profiles', label: 'Startups', icon: Building2, mode: 'saved' as const },
+                      { id: 'fund-dna', label: 'Fund DNA', icon: Dna, mode: 'saved' as const },
+                    ] as const
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const active =
+                      item.id === 'library'
+                        ? activeView === 'library' && libraryMode === item.mode
+                        : activeView === item.id;
+                    return (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() => {
+                          if (item.id === 'library') setLibraryMode(item.mode);
+                          setActiveView(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                          active
+                            ? 'bg-[#1D4ED8] text-white font-semibold'
+                            : 'text-[#475569] hover:bg-[#F3F4F6] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-[#E5E7EB]">
+                  <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
+                    More Tools
+                  </div>
+                  {MORE_MENU_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeView === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveView(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                          active
+                            ? 'bg-[#1D4ED8] text-white font-semibold'
+                            : 'text-[#475569] hover:bg-[#F3F4F6] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#BECEC6] text-xs text-[#626A66] space-y-1">
-              <div className="font-semibold text-[#14171A]">{activeWorkspace.name}</div>
+            <div className="pt-4 border-t border-[#E5E7EB] text-xs text-[#64748B] space-y-1">
+              <div className="font-semibold text-[#0F172A]">{activeWorkspace.name}</div>
               <div>
                 {mandate.stageFocus} · {mandate.geographyFocus}
               </div>
@@ -2104,6 +2263,7 @@ export function ThesisRadarApp({
         onSwitchWorkspace={(id) => void handleSwitchWorkspace(id)}
         onOpenNewWorkspaceModal={openNewWorkspaceCreator}
         onNavigate={setActiveView}
+        onOpenCompare={handleOpenCompare}
         onSelectDossier={(d) => setSelectedDossierId(d.id)}
         onRunScan={() => void handleRunFullScanFromUser(false)}
         onApplyMandate={(m) => void handleApplyMandateAndScan(m)}
@@ -2111,10 +2271,11 @@ export function ThesisRadarApp({
         onExportCsv={handleExportCsv}
       />
 
-      {/* Project Ascension — Persistent Autonomous Platform Dock */}
+      {/* Project Ascension — Quiet Collapsed Assistant Dock */}
       <AscensionPlatformDock
         appName="ThesisRadar"
-        theme={ESPRESSO_COPPER_THEME}
+        theme={ARCHIVAL_COBALT_THEME}
+        defaultCollapsed={true}
         activeEntityId={selectedDossier?.id}
         activeEntityName={selectedDossier?.candidate.companyName ?? activeWorkspace.name}
         activeView={activeView}
@@ -2127,15 +2288,15 @@ export function ThesisRadarApp({
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-20 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md ${
+          className={`fixed bottom-16 right-4 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg text-xs font-medium bg-white/95 backdrop-blur-md ${
             toast.tone === 'ok'
-              ? 'bg-[#FBFAF6]/95 border-[#17694A]/50 text-[#14171A]'
-              : 'bg-[#F6E4E4]/95 border-[#B3122A]/60 text-[#14171A]'
+              ? 'border-[#0F766E]/35 text-[#0F172A]'
+              : 'border-[#B91C1C]/40 text-[#0F172A]'
           }`}
         >
           <span
             className={`inline-block h-2 w-2 rounded-full mr-2 ${
-              toast.tone === 'ok' ? 'bg-[#17694A]' : 'bg-[#B3122A]'
+              toast.tone === 'ok' ? 'bg-[#0F766E]' : 'bg-[#B91C1C]'
             }`}
           />
           {toast.text}

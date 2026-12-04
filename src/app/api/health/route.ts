@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isAuthSecretConfigured } from '@/lib/platform/auth';
 import { listRegisteredStepHandlers } from '@/lib/platform/controlPlane';
-import { SCHEMA_VERSION } from '@/lib/platform/db';
+import { getActiveSchemaVersion } from '@/lib/platform/db';
 import { isOpenRouterConfigured, VERIFIED_GOOGLE_MODELS } from '@/lib/platform/openrouter';
 import { getDbStatusSummary, getStorageMode } from '@/lib/platform/store';
 import { ENGINE_VERSION } from '@/lib/radar/engine';
@@ -17,7 +17,7 @@ export async function GET() {
       status: 'ok',
       service: 'thesis-radar',
       version: `3.0.0-${ENGINE_VERSION}`,
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: getActiveSchemaVersion(),
       databaseStatus: getDbStatusSummary(),
       storageMode: getStorageMode(),
       authSecretConfigured: isAuthSecretConfigured(),
@@ -36,6 +36,9 @@ export async function GET() {
         'meridian-ascension-handoff-1.0-thesis-transfer',
         'live-github-hn-wikipedia-web-harvester',
         'google-only-openrouter-gateway',
+        'streaming-7-agent-research',
+        'section-level-followup-qa-and-regeneration',
+        'side-by-side-thesis-comparison-matrix',
       ],
     },
     { status: 200 }
