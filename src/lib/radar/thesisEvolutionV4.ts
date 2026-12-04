@@ -86,37 +86,32 @@ export async function seedThesisEvidenceGraph(
   const hypothesisNodeIds: string[] = [];
   let edgesCreated = 0;
 
-  // Seed compiled model input nodes
+  // Seed compiled model input nodes in parallel
   const inputsToSeed = (thesis.v4CompiledModel?.inputs ?? []).slice(0, 10);
-  for (const inp of inputsToSeed) {
-    const inpNode = await upsertEvidenceGraphNode(principal, {
-      id: `egn_in_${thesis.id}_${inp.variableName}`,
-      entityScopeId: thesis.id,
-      nodeType: 'financial_input',
-      label: `${inp.label} (${inp.variableName})`,
-      content:
-        inp.numericValue !== null
-          ? `${inp.variableName} = ${inp.numericValue} ${inp.unit} (${inp.assumptionStatus}, source: ${inp.source})`
-          : `${inp.variableName} = UNKNOWN (${inp.source})`,
-      epistemicClass: inp.epistemicClass,
-      reliabilityScore: inp.confidence,
-      metadata: {
-        variableName: inp.variableName,
-        numericValue: inp.numericValue,
-        assumptionStatus: inp.assumptionStatus,
-      },
-    });
-    modelInputNodeIds.push(inpNode.id);
-    await linkEvidenceGraphNodes(principal, {
-      fromNodeId: recNode.id,
-      toNodeId: inpNode.id,
-      edgeType: 'depends_on',
-      rationale: `Thesis financial model & conviction depend on ${inp.variableName}.`,
-    });
-    edgesCreated += 1;
-  }
+  const seededInputNodes = await Promise.all(
+    inputsToSeed.map((inp) =>
+      upsertEvidenceGraphNode(principal, {
+        id: `egn_in_${thesis.id}_${inp.variableName}`,
+        entityScopeId: thesis.id,
+        nodeType: 'financial_input',
+        label: `${inp.label} (${inp.variableName})`,
+        content:
+          inp.numericValue !== null
+            ? `${inp.variableName} = ${inp.numericValue} ${inp.unit} (${inp.assumptionStatus}, source: ${inp.source})`
+            : `${inp.variableName} = UNKNOWN (${inp.source})`,
+        epistemicClass: inp.epistemicClass,
+        reliabilityScore: inp.confidence,
+        metadata: {
+          variableName: inp.variableName,
+          numericValue: inp.numericValue,
+          assumptionStatus: inp.assumptionStatus,
+        },
+      })
+    )
+  );
+  modelInputNodeIds.push(...seededInputNodes.map((n) => n.id));
 
-  // Seed core hypotheses
+  // Seed core hypotheses in parallel
   const hyps = thesis.v4ResearchPlan?.initialHypotheses ?? [
     {
       id: 'hyp_core',
@@ -125,38 +120,60 @@ export async function seedThesisEvidenceGraph(
       requiredEvidence: 'Primary diligence',
     },
   ];
+  const seededHypNodes = await Promise.all(
+    hyps.map((h) =>
+      upsertEvidenceGraphNode(principal, {
+        id: `egn_hyp_${thesis.id}_${h.id}`,
+        entityScopeId: thesis.id,
+        nodeType: 'hypothesis',
+        label: `Hypothesis ${h.id}: ${h.statement.slice(0, 90)}`,
+        content: `${h.statement} | Falsification: ${h.falsificationCondition}`,
+        epistemicClass: 'analytical_inference',
+        reliabilityScore: 60,
+        metadata: { hypothesisId: h.id, falsificationCondition: h.falsificationCondition },
+      })
+    )
+  );
+  hypothesisNodeIds.push(...seededHypNodes.map((n) => n.id));
 
-  for (const h of hyps) {
-    const hypNode = await upsertEvidenceGraphNode(principal, {
-      id: `egn_hyp_${thesis.id}_${h.id}`,
-      entityScopeId: thesis.id,
-      nodeType: 'hypothesis',
-      label: `Hypothesis ${h.id}: ${h.statement.slice(0, 90)}`,
-      content: `${h.statement} | Falsification: ${h.falsificationCondition}`,
-      epistemicClass: 'analytical_inference',
-      reliabilityScore: 60,
-      metadata: { hypothesisId: h.id, falsificationCondition: h.falsificationCondition },
-    });
-    hypothesisNodeIds.push(hypNode.id);
-    await linkEvidenceGraphNodes(principal, {
-      fromNodeId: hypNode.id,
-      toNodeId: recNode.id,
-      edgeType: 'supports',
-      rationale: 'Core investment thesis pillar supporting recommendation.',
-    });
-    edgesCreated += 1;
-
-    // Link model inputs -> hypothesis dependency
-    for (const inputId of modelInputNodeIds.slice(0, 4)) {
-      await linkEvidenceGraphNodes(principal, {
-        fromNodeId: hypNode.id,
-        toNodeId: inputId,
+  // Create dependency & support edges in bounded parallel batches
+  const edgeTasks: Array<() => Promise<unknown>> = [];
+  for (let i = 0; i < seededInputNodes.length; i++) {
+    const inpNode = seededInputNodes[i];
+    const inp = inputsToSeed[i];
+    edgeTasks.push(() =>
+      linkEvidenceGraphNodes(principal, {
+        fromNodeId: recNode.id,
+        toNodeId: inpNode.id,
         edgeType: 'depends_on',
-        rationale: 'Hypothesis quantitative validation depends on compiled model input.',
-      });
-      edgesCreated += 1;
+        rationale: `Thesis financial model & conviction depend on ${inp.variableName}.`,
+      })
+    );
+  }
+  for (const hypNode of seededHypNodes) {
+    edgeTasks.push(() =>
+      linkEvidenceGraphNodes(principal, {
+        fromNodeId: hypNode.id,
+        toNodeId: recNode.id,
+        edgeType: 'supports',
+        rationale: 'Core investment thesis pillar supporting recommendation.',
+      })
+    );
+    for (const inputId of modelInputNodeIds.slice(0, 4)) {
+      edgeTasks.push(() =>
+        linkEvidenceGraphNodes(principal, {
+          fromNodeId: hypNode.id,
+          toNodeId: inputId,
+          edgeType: 'depends_on',
+          rationale: 'Hypothesis quantitative validation depends on compiled model input.',
+        })
+      );
     }
   }
+  for (let i = 0; i < edgeTasks.length; i += 8) {
+    await Promise.all(edgeTasks.slice(i, i + 8).map((fn) => fn()));
+  }
+  edgesCreated = edgeTasks.length;
 
   return {
     thesisId: thesis.id,

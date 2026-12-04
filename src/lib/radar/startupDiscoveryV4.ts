@@ -705,25 +705,32 @@ export async function discoverStartupsV4(
     }
   }
 
+  const entries = Array.from(mergedByKey.entries());
   const persistedProfiles: CompanyIntelligenceProfileV4[] = [];
-  for (const [canonicalKey, draft] of mergedByKey.entries()) {
-    const saved = await upsertCompanyProfile(principal, {
-      canonicalKey,
-      companyName: draft.companyName,
-      aliases: draft.aliases,
-      websiteUrl: draft.websiteUrl,
-      githubRepo: draft.githubRepo,
-      sector: industry,
-      subCategory: draft.subCategory,
-      geography: draft.geography,
-      stage: draft.stage,
-      businessSummary: draft.businessSummary,
-      founderSummary: draft.founderSummary,
-      evidenceSources: draft.evidenceSources,
-      observedMetrics: draft.observedMetrics,
-      knownUnknowns: draft.knownUnknowns,
-    });
-    persistedProfiles.push(saved);
+  const BATCH_SIZE = 8;
+  for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+    const batch = entries.slice(i, i + BATCH_SIZE);
+    const savedBatch = await Promise.all(
+      batch.map(([canonicalKey, draft]) =>
+        upsertCompanyProfile(principal, {
+          canonicalKey,
+          companyName: draft.companyName,
+          aliases: draft.aliases,
+          websiteUrl: draft.websiteUrl,
+          githubRepo: draft.githubRepo,
+          sector: industry,
+          subCategory: draft.subCategory,
+          geography: draft.geography,
+          stage: draft.stage,
+          businessSummary: draft.businessSummary,
+          founderSummary: draft.founderSummary,
+          evidenceSources: draft.evidenceSources,
+          observedMetrics: draft.observedMetrics,
+          knownUnknowns: draft.knownUnknowns,
+        })
+      )
+    );
+    persistedProfiles.push(...savedBatch);
   }
 
   // 5. Evaluate all persisted profiles using Evidence Scoring 2.0 (zero keyword/star shortcuts!)
@@ -741,28 +748,30 @@ export async function discoverStartupsV4(
     fundDna: params.fundDna,
   });
 
-  // Update each persisted profile with its latest V4 score
+  // Update each persisted profile with its latest V4 score in bounded parallel batches
   const scoreMap = new Map(scoringReport.rankedCompanies.map((s) => [s.companyId, s]));
   const finalProfiles: CompanyIntelligenceProfileV4[] = [];
-  for (const p of persistedProfiles) {
-    const sc = scoreMap.get(p.id);
-    if (sc) {
-      const updated = await upsertCompanyProfile(principal, {
-        canonicalKey: p.canonicalKey,
-        companyName: p.companyName,
-        sector: p.sector,
-        latestScoreV4: sc,
-        watchlistStatus: sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : p.watchlistStatus,
-        historyEvent: {
-          eventType: 'scored',
-          summary: `Scored with Evidence Scoring 2.0 (Quality: ${sc.dimensions.opportunityQuality ?? 'N/A'}, Confidence: ${sc.dimensions.evidenceConfidence}, Band: ${sc.scoreBandLow}–${sc.scoreBandHigh}).`,
+  for (let i = 0; i < persistedProfiles.length; i += BATCH_SIZE) {
+    const batch = persistedProfiles.slice(i, i + BATCH_SIZE);
+    const updatedBatch = await Promise.all(
+      batch.map((p) => {
+        const sc = scoreMap.get(p.id);
+        if (!sc) return Promise.resolve(p);
+        return upsertCompanyProfile(principal, {
+          canonicalKey: p.canonicalKey,
+          companyName: p.companyName,
+          sector: p.sector,
+          latestScoreV4: sc,
           watchlistStatus: sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : p.watchlistStatus,
-        },
-      });
-      finalProfiles.push(updated);
-    } else {
-      finalProfiles.push(p);
-    }
+          historyEvent: {
+            eventType: 'scored',
+            summary: `Scored with Evidence Scoring 2.0 (Quality: ${sc.dimensions.opportunityQuality ?? 'N/A'}, Confidence: ${sc.dimensions.evidenceConfidence}, Band: ${sc.scoreBandLow}–${sc.scoreBandHigh}).`,
+            watchlistStatus: sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : p.watchlistStatus,
+          },
+        });
+      })
+    );
+    finalProfiles.push(...updatedBatch);
   }
 
   const comparisonMatrix = compareCompanyProfiles(finalProfiles, scoringReport);

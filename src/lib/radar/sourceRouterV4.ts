@@ -1472,38 +1472,44 @@ export async function persistRetrievedSources(
   if (sources.length === 0) return 0;
   const db = await getRelationalDb();
   let written = 0;
-  for (const s of sources) {
-    await db.query(
-      `INSERT INTO sources (
-        id, org_id, category, title, url, publisher, syndication_group_id,
-        published_date, retrieved_at, reliability_score, access_status, content_hash, metadata_json
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-      ON CONFLICT (id) DO UPDATE SET
-        syndication_group_id = excluded.syndication_group_id,
-        reliability_score = excluded.reliability_score,
-        metadata_json = excluded.metadata_json`,
-      [
-        s.id,
-        principal.orgId,
-        s.category,
-        s.title,
-        s.url || null,
-        s.publisher,
-        s.syndicationGroupId || null,
-        s.publishedDate,
-        s.retrievedAt,
-        s.reliabilityScore,
-        s.isSyndicatedCopy ? 'syndicated_duplicate' : 'retrieved',
-        s.contentHash,
-        JSON.stringify({
-          adapterKey: s.adapterKey,
-          epistemicClass: s.epistemicClass,
-          verificationStatus: s.verificationStatus,
-          ...(s.metadata ?? {}),
-        }),
-      ]
+  const BATCH_SIZE = 8;
+  for (let i = 0; i < sources.length; i += BATCH_SIZE) {
+    const batch = sources.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map((s) =>
+        db.query(
+          `INSERT INTO sources (
+            id, org_id, category, title, url, publisher, syndication_group_id,
+            published_date, retrieved_at, reliability_score, access_status, content_hash, metadata_json
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          ON CONFLICT (id) DO UPDATE SET
+            syndication_group_id = excluded.syndication_group_id,
+            reliability_score = excluded.reliability_score,
+            metadata_json = excluded.metadata_json`,
+          [
+            s.id,
+            principal.orgId,
+            s.category,
+            s.title,
+            s.url || null,
+            s.publisher,
+            s.syndicationGroupId || null,
+            s.publishedDate,
+            s.retrievedAt,
+            s.reliabilityScore,
+            s.isSyndicatedCopy ? 'syndicated_duplicate' : 'retrieved',
+            s.contentHash,
+            JSON.stringify({
+              adapterKey: s.adapterKey,
+              epistemicClass: s.epistemicClass,
+              verificationStatus: s.verificationStatus,
+              ...(s.metadata ?? {}),
+            }),
+          ]
+        )
+      )
     );
-    written += 1;
+    written += batch.length;
   }
   return written;
 }

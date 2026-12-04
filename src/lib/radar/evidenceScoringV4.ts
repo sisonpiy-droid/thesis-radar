@@ -726,35 +726,41 @@ export async function persistStartupRankingsV4(
   const now = new Date().toISOString();
   let count = 0;
 
-  for (const row of report.rankedCompanies) {
-    const id = `srk_${crypto.randomBytes(6).toString('hex')}`;
-    await db.query(
-      `INSERT INTO startup_rankings (
-        id, org_id, research_project_id, rubric_id, rubric_version, company_id,
-        opportunity_quality, evidence_confidence, fund_fit, research_completeness,
-        investment_actionability, score_band_low, score_band_high,
-        criterion_evaluations_json, overrides_json, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-      [
-        id,
-        principal.orgId,
-        researchProjectId,
-        report.rubricId,
-        report.rubricVersion,
-        row.companyId,
-        row.dimensions.opportunityQuality,
-        row.dimensions.evidenceConfidence,
-        row.dimensions.fundFit,
-        row.dimensions.researchCompleteness,
-        row.dimensions.investmentActionability,
-        row.scoreBandLow,
-        row.scoreBandHigh,
-        JSON.stringify(row.criterionEvaluations),
-        JSON.stringify(row.overrides),
-        now,
-      ]
+  const BATCH_SIZE = 8;
+  for (let i = 0; i < report.rankedCompanies.length; i += BATCH_SIZE) {
+    const batch = report.rankedCompanies.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map((row) => {
+        const id = `srk_${crypto.randomBytes(6).toString('hex')}`;
+        return db.query(
+          `INSERT INTO startup_rankings (
+            id, org_id, research_project_id, rubric_id, rubric_version, company_id,
+            opportunity_quality, evidence_confidence, fund_fit, research_completeness,
+            investment_actionability, score_band_low, score_band_high,
+            criterion_evaluations_json, overrides_json, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [
+            id,
+            principal.orgId,
+            researchProjectId,
+            report.rubricId,
+            report.rubricVersion,
+            row.companyId,
+            row.dimensions.opportunityQuality,
+            row.dimensions.evidenceConfidence,
+            row.dimensions.fundFit,
+            row.dimensions.researchCompleteness,
+            row.dimensions.investmentActionability,
+            row.scoreBandLow,
+            row.scoreBandHigh,
+            JSON.stringify(row.criterionEvaluations),
+            JSON.stringify(row.overrides),
+            now,
+          ]
+        );
+      })
     );
-    count += 1;
+    count += batch.length;
   }
   return count;
 }
