@@ -648,6 +648,67 @@ export function ThesisReaderV3View({
     );
   }
 
+  function normalizeSourceBadges(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const label = String(obj.label || obj.provider || obj.source || 'source');
+          const count = obj.itemsCount ?? obj.itemsRetrieved;
+          const status = obj.status ? String(obj.status) : '';
+          if (typeof count === 'number') return `${label} (${count}${status === 'degraded' ? ' · degraded' : ''})`;
+          return status ? `${label} (${status})` : label;
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+
+  function normalizeExitComparables(raw: unknown): ExitCompsTriangulationResponse['comparables'] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((c) => {
+        const multVal =
+          typeof c.multipleValue === 'number'
+            ? c.multipleValue
+            : typeof c.multipleMidpoint === 'number'
+              ? c.multipleMidpoint
+              : undefined;
+        return {
+          company: String(c.company || c.companyOrDeal || 'Cited Comparable'),
+          transactionOrPeerType: String(c.transactionOrPeerType || c.dealType || 'public_peer'),
+          multipleRange: String(c.multipleRange || c.figureDisplay || (multVal !== undefined ? `${multVal}x` : 'Cited multiple')),
+          multipleMidpoint: multVal,
+          revenueOrEvNote: String(c.revenueOrEvNote || [c.multipleType, c.period, c.sourcePublisher].filter(Boolean).join(' · ') || ''),
+          relevanceToThesis: String(c.relevanceToThesis || c.adjustment || ''),
+          sourceUrl: String(c.sourceUrl || ''),
+          sourceTitle: String(c.sourceTitle || c.sourcePublisher || 'Source'),
+          epistemicTag: String(c.epistemicTag || c.tag || 'S'),
+        };
+      });
+  }
+
+  function normalizeAppliedVariableLabels(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const label = String(obj.label || obj.variable || 'variable');
+          const before = obj.before !== undefined && obj.before !== null ? String(obj.before) : '—';
+          const after = obj.after !== undefined && obj.after !== null ? String(obj.after) : '—';
+          const unit = obj.unit ? ` ${String(obj.unit)}` : '';
+          return `${label}: ${before} → ${after}${unit}`;
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+
   // Feature #9: Live Exit Comps Triangulation (POST /api/theses/${thesis.id}/exit-comps)
   async function handleTriangulateExitComps() {
     setExitCompsLoading(true);
@@ -667,8 +728,8 @@ export function ThesisReaderV3View({
       const normalized: ExitCompsTriangulationResponse = {
         ok: true,
         thesisId: String(data.thesisId || thesis.id),
-        sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : [],
-        comparables: Array.isArray(data.comparables) ? data.comparables : [],
+        sourcesQueried: normalizeSourceBadges(data.sourcesQueried),
+        comparables: normalizeExitComparables(data.comparables),
         suggestedBaseMultiple:
           typeof data.suggestedBaseMultiple === 'number' && Number.isFinite(data.suggestedBaseMultiple)
             ? data.suggestedBaseMultiple
@@ -712,8 +773,8 @@ export function ThesisReaderV3View({
         const typed: ExitCompsTriangulationResponse = {
           ok: true,
           thesisId: String(data.thesisId || thesis.id),
-          sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : exitCompsData.sourcesQueried,
-          comparables: Array.isArray(data.comparables) ? data.comparables : exitCompsData.comparables,
+          sourcesQueried: data.sourcesQueried ? normalizeSourceBadges(data.sourcesQueried) : exitCompsData.sourcesQueried,
+          comparables: data.comparables ? normalizeExitComparables(data.comparables) : exitCompsData.comparables,
           suggestedBaseMultiple:
             typeof data.suggestedBaseMultiple === 'number' && Number.isFinite(data.suggestedBaseMultiple)
               ? data.suggestedBaseMultiple
@@ -834,7 +895,7 @@ export function ThesisReaderV3View({
             typeof rawDiff.afterSkepticism === 'number'
               ? rawDiff.afterSkepticism
               : (updatedThesis.v5DevilsAdvocate?.overallSkepticismScore ?? 0),
-          appliedVariables: Array.isArray(rawDiff.appliedVariables) ? rawDiff.appliedVariables : [],
+          appliedVariables: normalizeAppliedVariableLabels(rawDiff.appliedVariables),
           summary: String(rawDiff.summary || 'Primary diligence facts extracted and evaluated against thesis model.'),
         },
         updatedThesis,
@@ -876,7 +937,7 @@ export function ThesisReaderV3View({
         ok: true,
         thesisId: String(data.thesisId || thesis.id),
         scannedAt: typeof data.scannedAt === 'string' && data.scannedAt ? data.scannedAt : new Date().toISOString(),
-        sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : [],
+        sourcesQueried: normalizeSourceBadges(data.sourcesQueried),
         eventsCreated: Array.isArray(data.eventsCreated) ? data.eventsCreated : [],
         proposalsCreated: Array.isArray(data.proposalsCreated) ? data.proposalsCreated : [],
         triggeredFalsifications: Array.isArray(data.triggeredFalsifications) ? data.triggeredFalsifications : [],
