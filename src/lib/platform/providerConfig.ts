@@ -61,12 +61,32 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     rateLimitPolicy: { requestsPerMinute: 600, maxRetries: 3, backoffMs: 500 },
     verificationEndpointDescription: 'SELECT version() & ascension_schema_migrations check via pg.Pool',
   },
-  // Single Authorized AI Gateway (Strict Google-Only OpenRouter Policy — DEC-001)
+  // Primary AI Provider: Google AI Studio Direct (GEMINI_API_KEY)
+  {
+    key: 'gemini_direct',
+    name: 'Google AI Studio (Gemini Direct)',
+    category: 'ai_provider',
+    essential: true,
+    envVars: ['GEMINI_API_KEY'],
+    requiredPermissions: 'Google AI Studio Gemini models (gemini-3.5-flash-lite, gemini-3.5-flash, gemini-3.1-pro-preview)',
+    authMethod: 'API Key (GEMINI_API_KEY + optional GEMINI_API_KEY_FALLBACK)',
+    officialApiAvailable: true,
+    fallbackMode: 'Falls back to OpenRouter Google-only or deterministic local engine',
+    dependentFeatures: [
+      'Autonomous thesis synthesis (gemini-3.5-flash)',
+      'Fast structured extraction & JSON repair (gemini-3.5-flash-lite)',
+      'Deep IC reasoning & adversarial red-team critique (gemini-3.1-pro-preview)',
+      'Contextual IC Copilot assistant',
+    ],
+    rateLimitPolicy: { requestsPerMinute: 60, maxRetries: 3, backoffMs: 1000 },
+    verificationEndpointDescription: 'POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+  },
+  // Secondary AI Gateway: OpenRouter Google-Only
   {
     key: 'openrouter',
     name: 'OpenRouter (Google-Only Vertex/AI Studio Pinned)',
     category: 'ai_provider',
-    essential: true,
+    essential: false,
     envVars: ['OPENROUTER_API_KEY'],
     requiredPermissions:
       'Chat completions strictly for google/* models pinned to ["google-vertex", "google-ai-studio"] with allow_fallbacks: false',

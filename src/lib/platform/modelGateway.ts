@@ -13,6 +13,11 @@
 import crypto from 'node:crypto';
 import { getDb } from './db';
 import {
+  callGeminiDirect,
+  isGeminiDirectConfigured,
+  normalizeGeminiDirectModel,
+} from './geminiDirect';
+import {
   VERIFIED_GOOGLE_MODELS,
   callGoogleViaOpenRouter,
   getOpenRouterApiKey,
@@ -258,18 +263,21 @@ export async function invokeModelGateway<T>(
   req: GatewayRequest<T>
 ): Promise<GatewayResult<T>> {
   const start = Date.now();
-  const openRouterKey = getOpenRouterApiKey(req.apiKey);
+  const openRouterKey = getOpenRouterApiKey(req.provider === 'gemini' ? undefined : req.apiKey);
+  const geminiAvailable =
+    isGeminiDirectConfigured() || (req.provider === 'gemini' && Boolean(req.apiKey?.trim()));
 
-  // Strict DEC-001 routing: NEVER route to direct Google AI Studio; legacy 'gemini' routes via OpenRouter
+  // Prefer Google AI Studio (GEMINI_API_KEY) when configured, falling back to Google-only OpenRouter or local
   const requestedProvider: GatewayProvider =
     req.taskKind === 'deterministic_math'
       ? 'local'
-      : req.provider === 'gemini'
-        ? 'openrouter'
-        : req.provider ?? (openRouterKey ? 'openrouter' : 'local');
+      : req.provider ?? (geminiAvailable ? 'gemini' : openRouterKey ? 'openrouter' : 'local');
 
   const tier = req.taskKind === 'fast_extract' ? 'fast' : 'reasoning';
-  const modelUsed = selectModelForTask(requestedProvider, req.taskKind, req.modelOverride);
+  const modelUsed =
+    requestedProvider === 'gemini'
+      ? normalizeGeminiDirectModel(req.modelOverride, tier)
+      : selectModelForTask(requestedProvider, req.taskKind, req.modelOverride);
   const routeKey = `${req.taskKind}:${requestedProvider}`;
 
   const cacheKey = crypto
@@ -304,7 +312,8 @@ export async function invokeModelGateway<T>(
   if (
     req.taskKind === 'deterministic_math' ||
     requestedProvider === 'local' ||
-    !openRouterKey
+    (requestedProvider === 'openrouter' && !openRouterKey) ||
+    (requestedProvider === 'gemini' && !geminiAvailable)
   ) {
     const data = req.deterministicCompute();
     if (!req.validateOutput(data)) {
@@ -326,21 +335,34 @@ export async function invokeModelGateway<T>(
     };
   }
 
-  // Live Google-Only OpenRouter execution (pinned to google-vertex / google-ai-studio)
+  // Live Google AI Studio (GEMINI_API_KEY) or Google-Only OpenRouter execution
   const compactSystemPrompt = buildCompactSystemPrompt(req.systemPrompt);
   const compactUserPrompt = compressPromptText(req.userPrompt || '', 10_000);
 
-  const call = await callGoogleViaOpenRouter({
-    apiKey: openRouterKey,
-    model: modelUsed,
-    tier,
-    systemPrompt: compactSystemPrompt,
-    userPrompt: compactUserPrompt,
-    temperature: 0.1,
-    maxTokens: req.taskKind === 'fast_extract' ? 700 : 1200,
-    jsonMode: true,
-    timeoutMs: 14_000,
-  });
+  const call =
+    requestedProvider === 'gemini'
+      ? await callGeminiDirect({
+          apiKey: req.apiKey,
+          model: modelUsed,
+          tier,
+          systemPrompt: compactSystemPrompt,
+          userPrompt: compactUserPrompt,
+          temperature: 0.1,
+          maxTokens: req.taskKind === 'fast_extract' ? 700 : 1200,
+          jsonMode: true,
+          timeoutMs: 16_000,
+        }).then((r) => ({ ...r, providerServed: 'google-ai-studio' }))
+      : await callGoogleViaOpenRouter({
+          apiKey: openRouterKey,
+          model: modelUsed,
+          tier,
+          systemPrompt: compactSystemPrompt,
+          userPrompt: compactUserPrompt,
+          temperature: 0.1,
+          maxTokens: req.taskKind === 'fast_extract' ? 700 : 1200,
+          jsonMode: true,
+          timeoutMs: 14_000,
+        });
 
   let failureReason = call.error || 'OpenRouter response unavailable';
 

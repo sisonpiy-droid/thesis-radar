@@ -190,18 +190,11 @@ let sharedPrincipal;
 let sharedCookie = '';
 let generatedPetThesisId = '';
 
-test('F1. OpenRouter Google-only policy + direct Gemini block (POLICY_BLOCKED) + cost estimation', async () => {
+test('F1. Google AI Studio primary + OpenRouter Google-only fallback policy + cost estimation', async () => {
   resetGatewayUsageSnapshot();
 
   assert.equal(isGeminiDirectConfigured(), false);
-  assert.deepEqual(getGeminiDirectApiKeys('AIzaSyShouldNeverBeUsed000000000000000'), []);
-
-  const direct = await callGeminiDirect({
-    apiKey: 'AIzaSyShouldNeverBeUsed000000000000000',
-    userPrompt: 'Attempt direct call',
-  });
-  assert.equal(direct.ok, false);
-  assert.match(direct.error ?? '', /POLICY_BLOCKED/);
+  assert.equal(getGeminiDirectApiKeys('AIzaTestKey1234567890').length, 1);
 
   assert.throws(() => normalizeGoogleModelId('openai/gpt-4o'), /POLICY_BLOCKED/);
   assert.throws(() => normalizeGoogleModelId('anthropic/claude-3.7-sonnet'), /POLICY_BLOCKED/);
