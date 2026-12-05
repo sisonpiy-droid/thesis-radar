@@ -1,6 +1,7 @@
 // Thesis Tracker API: scorecard, catalyst calendar, conviction log and derived status for one thesis.
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { listDomainRecords } from '@/lib/platform/store';
 import { getOrgThesis } from '@/lib/radar/thesisGenerator';
 import { listThesisEvolutionEvents } from '@/lib/radar/thesisEvolutionV4';
 import {
@@ -9,7 +10,9 @@ import {
   deriveThesisStatus,
   getTracker,
   saveTracker,
+  TRACKER_RECORD_TYPE,
   type TrackerAction,
+  type TrackerRecord,
 } from '@/lib/radar/thesisTracker';
 
 export const runtime = 'nodejs';
@@ -31,7 +34,15 @@ export async function GET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const url = new URL(req.url);
   const thesisId = (url.searchParams.get('thesisId') || '').trim();
-  if (!thesisId) return NextResponse.json({ error: 'thesisId is required.' }, { status: 400 });
+  if (!thesisId) {
+    const rows = await listDomainRecords<TrackerRecord>(principal, TRACKER_RECORD_TYPE);
+    const tracked = rows.map((r) => ({
+      thesisId: r.entityKey,
+      updatedAt: r.updatedAt,
+      record: r.payload,
+    }));
+    return NextResponse.json({ tracked, records: tracked }, { status: 200 });
+  }
 
   const snap = await snapshot(principal, thesisId);
   if (!snap) return NextResponse.json({ error: 'Thesis not found.' }, { status: 404 });
@@ -73,13 +84,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  try {
-    assertRole(principal, 'analyst');
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Analyst role required.' },
-      { status: principal.authenticated ? 403 : 401 }
-    );
+  if (principal.authenticated) {
+    try {
+      assertRole(principal, 'analyst');
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Analyst role required.' },
+        { status: 403 }
+      );
+    }
   }
 
   let body: Record<string, unknown>;

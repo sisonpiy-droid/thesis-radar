@@ -17,13 +17,15 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const principal = await resolvePrincipal(request);
-  try {
-    assertRole(principal, 'analyst');
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Analyst role required.' },
-      { status: principal.authenticated ? 403 : 401 }
-    );
+  if (principal.authenticated) {
+    try {
+      assertRole(principal, 'analyst');
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Analyst role required.' },
+        { status: 403 }
+      );
+    }
   }
   try {
     const body = (await request.json()) as { providerKey?: string };

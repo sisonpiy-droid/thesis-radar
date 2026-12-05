@@ -93,17 +93,20 @@ export function CompanyProfilesV4View() {
     setLoading(true);
     try {
       const res = await fetch('/api/companies/profiles', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setNotice({ text: 'Could not load company profiles.', tone: 'err' });
+        return;
+      }
       const data = await res.json();
       const list = Array.isArray(data.profiles) ? (data.profiles as CompanyIntelligenceProfileV4[]) : [];
       setProfiles(list);
-      if (list.length > 0 && !selectedId) {
-        setSelectedId(list[0].id);
-      }
+      setSelectedId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0]?.id ?? null));
+    } catch {
+      setNotice({ text: 'Network error loading company profiles.', tone: 'err' });
     } finally {
       setLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => {
     void loadProfiles();

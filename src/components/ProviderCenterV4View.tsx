@@ -61,18 +61,25 @@ export function ProviderCenterV4View() {
   const [testingKey, setTestingKey] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, ProviderTestOutcome>>({});
   const [showContracts, setShowContracts] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadMatrix = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch('/api/providers', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setLoadError('Could not load provider readiness matrix.');
+        return;
+      }
       const data = await res.json();
       setProviders(Array.isArray(data.providers) ? (data.providers as ProviderReadinessRow[]) : []);
       if (data.summary) setSummary(data.summary as ProviderSummary);
       if (Array.isArray(data.agentContracts)) {
         setContracts(data.agentContracts as AgentContractSpec[]);
       }
+    } catch {
+      setLoadError('Network error loading provider readiness matrix.');
     } finally {
       setLoading(false);
     }
@@ -99,7 +106,7 @@ export function ProviderCenterV4View() {
             ok: false,
             status: 'error',
             latencyMs: 0,
-            message: data.error || 'Sign in as Analyst/Partner to test provider connections.',
+            message: data.error || 'Provider connection check failed.',
           },
         }));
         return;
@@ -164,6 +171,12 @@ export function ProviderCenterV4View() {
             </button>
           </div>
         </div>
+
+        {loadError && (
+          <div className="p-3 rounded-xl border border-[#B3261E]/35 bg-[#B3261E]/10 text-xs text-[#B3261E]">
+            {loadError}
+          </div>
+        )}
 
         {summary && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">

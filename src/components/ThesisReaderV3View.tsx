@@ -211,6 +211,7 @@ export function ThesisReaderV3View({
     setLiveCriteria(thesis.rubric.criteria.map((c) => ({ ...c })));
     setAssassination(thesis.v4Assassination ?? null);
     setVoiPlan(thesis.v4InformationValue ?? null);
+    setSelectedHandoffCompanyId(thesis.companies[0]?.id || '');
   }, [thesis]);
 
   const loadGraphAndEvolution = useCallback(async () => {
@@ -235,6 +236,8 @@ export function ThesisReaderV3View({
           setRevisionProposals(gd.proposals as RevisionProposal[]);
         }
       }
+    } catch {
+      setMutationNotice('Network error loading evidence graph & evolution timeline.');
     } finally {
       setLoadingEvolution(false);
     }
@@ -338,15 +341,17 @@ export function ThesisReaderV3View({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMutationNotice(data.error || 'Could not save mutation (ensure you are signed in as Analyst/Partner).');
+        setMutationNotice(data.error || 'Could not save mutation.');
         return;
       }
       if (data.thesis) {
         onThesisUpdated(data.thesis as ThesisDocument);
         setMutationNotice(`${label} saved (v${data.thesis.version}). Version snapshot preserved.`);
       }
+    } catch {
+      setMutationNotice(`Network error saving ${label.toLowerCase()}.`);
     } finally {
       setSavingMutation(false);
     }
@@ -416,14 +421,16 @@ export function ThesisReaderV3View({
           geography: company.geography,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setHandoffResult(`Handoff failed: ${data.error || 'Sign in as Analyst/Partner to promote.'}`);
+        setHandoffResult(`Handoff failed: ${data.error || 'Could not promote company to MeridianVC.'}`);
       } else {
         setHandoffResult(
           `Built Ascension Handoff 1.0 packet (${data.packet?.packetId || 'ready'}) for ${company.companyName} with full thesis, rubric, evidence ledger, financials, known unknowns & diligence plan.`
         );
       }
+    } catch {
+      setHandoffResult('Network error building MeridianVC handoff packet.');
     } finally {
       setSendingHandoff(false);
     }
@@ -441,13 +448,15 @@ export function ThesisReaderV3View({
           researchMode: thesis.researchMode ?? 'deep_research',
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMutationNotice(data.error || 'Could not execute Thesis Assassination (sign in as Analyst/Partner).');
+        setMutationNotice(data.error || 'Could not execute Thesis Assassination.');
         return;
       }
       setAssassination(data.assassination as ThesisAssassinationReportV4);
       setMutationNotice(`Thesis Assassination completed: Verdict → ${data.assassination.investabilityVerdict}.`);
+    } catch {
+      setMutationNotice('Network error executing Thesis Assassination.');
     } finally {
       setRunningAssassination(false);
     }
@@ -462,13 +471,15 @@ export function ThesisReaderV3View({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thesisId: thesis.id }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMutationNotice(data.error || 'Could not compute VOI priorities (sign in as Analyst/Partner).');
+        setMutationNotice(data.error || 'Could not compute VOI priorities.');
         return;
       }
       setVoiPlan(data.informationValue as InformationValuePlanV4);
       setMutationNotice(`Value-of-Information plan refreshed (${data.informationValue.prioritizedQuestions.length} ranked questions).`);
+    } catch {
+      setMutationNotice('Network error computing Value-of-Information plan.');
     } finally {
       setRunningVoi(false);
     }
@@ -483,13 +494,15 @@ export function ThesisReaderV3View({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'seed_graph', thesisId: thesis.id }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMutationNotice(data.error || 'Could not seed evidence graph (sign in as Analyst/Partner).');
+        setMutationNotice(data.error || 'Could not seed evidence graph.');
         return;
       }
       setMutationNotice(`Seeded 9-tier Evidence Graph for "${thesis.title}".`);
       await loadGraphAndEvolution();
+    } catch {
+      setMutationNotice('Network error seeding 9-tier Evidence Graph.');
     } finally {
       setSeedingGraph(false);
     }
@@ -517,9 +530,9 @@ export function ThesisReaderV3View({
           targetNodeIds: graphNodes.slice(0, 2).map((n) => n.id),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMutationNotice(data.error || 'Could not record evolution signal (sign in as Analyst/Partner).');
+        setMutationNotice(data.error || 'Could not record evolution signal.');
         return;
       }
       setSigTitle('');
@@ -528,20 +541,29 @@ export function ThesisReaderV3View({
       setSigWhy('');
       setMutationNotice('Recorded thesis evolution signal and propagated incremental revision proposal.');
       await loadGraphAndEvolution();
+    } catch {
+      setMutationNotice('Network error recording thesis evolution signal.');
     } finally {
       setLoggingSignal(false);
     }
   }
 
   async function handleReviewProposal(proposalId: string, decision: 'accepted' | 'rejected') {
-    const res = await fetch('/api/evidence-graph', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'review_proposal', proposalId, decision }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/evidence-graph', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'review_proposal', proposalId, decision }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setMutationNotice(data.error || 'Could not update revision proposal.');
+        return;
+      }
       setMutationNotice(`Revision proposal ${decision}.`);
       await loadGraphAndEvolution();
+    } catch {
+      setMutationNotice('Network error updating revision proposal.');
     }
   }
 
@@ -598,6 +620,17 @@ export function ThesisReaderV3View({
             : [],
           knowledgeGaps: Array.isArray(data.knowledgeGaps) ? (data.knowledgeGaps as string[]) : [],
           gatewayMode: data.gatewayMode,
+        },
+        ...prev,
+      ]);
+    } catch {
+      setIcThread((prev) => [
+        {
+          id: `msg_${Date.now()}`,
+          question: q,
+          answer: 'Network error reaching the IC Prep Assistant.',
+          citedEvidenceIds: [],
+          knowledgeGaps: [],
         },
         ...prev,
       ]);
@@ -2097,26 +2130,34 @@ export function ThesisReaderV3View({
             Transfers the shortlisted company together with its full industry thesis, fund rubric, uncertainty-bounded score, evidence register, financial assumptions, known unknowns, and diligence checklist directly into MeridianVC without repeating research.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={selectedHandoffCompanyId}
-              onChange={(e) => setSelectedHandoffCompanyId(e.target.value)}
-              className="flex-1 min-w-[240px] px-3 py-2 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#0F172A]"
-            >
-              {liveCompanies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.companyName} — Score {c.centreScore} ({c.funnelStatus.replace(/_/g, ' ')})
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={sendingHandoff || !selectedHandoffCompanyId}
-              onClick={() => void handlePromoteToMeridian()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-50"
-            >
-              {sendingHandoff ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              Open in MeridianVC
-            </button>
+            {liveCompanies.length === 0 ? (
+              <div className="text-xs text-[#64748B] p-3 rounded-xl bg-[#F9FAFB] border border-dashed border-[#E5E7EB]">
+                No shortlisted companies are attached to this thesis yet. Discover or import companies in the Companies tab first to promote one into MeridianVC.
+              </div>
+            ) : (
+              <>
+                <select
+                  value={selectedHandoffCompanyId}
+                  onChange={(e) => setSelectedHandoffCompanyId(e.target.value)}
+                  className="flex-1 min-w-[240px] px-3 py-2 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#0F172A]"
+                >
+                  {liveCompanies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.companyName} — Score {c.centreScore} ({c.funnelStatus.replace(/_/g, ' ')})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={sendingHandoff || !selectedHandoffCompanyId}
+                  onClick={() => void handlePromoteToMeridian()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {sendingHandoff ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  Open in MeridianVC
+                </button>
+              </>
+            )}
           </div>
           {handoffResult && (
             <div className="rounded-xl border border-[#0F766E]/40 bg-[#0F766E]/10 p-3.5 text-xs text-[#0F172A]">

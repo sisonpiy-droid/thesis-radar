@@ -48,13 +48,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Cross-origin mutation rejected.' }, { status: 403 });
   }
   const principal = await resolvePrincipal(request);
-  try {
-    assertRole(principal, 'analyst');
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Analyst role required.' },
-      { status: principal.authenticated ? 403 : 401 }
-    );
+  if (principal.authenticated) {
+    try {
+      assertRole(principal, 'analyst');
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Analyst role required.' },
+        { status: 403 }
+      );
+    }
   }
 
   try {

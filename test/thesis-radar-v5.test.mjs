@@ -651,3 +651,206 @@ test('V5-5. Confidentiality & Google-Only OpenRouter Policy Audit across src/', 
   assert.ok(openrouterSrc.includes("'google-ai-studio'"));
   assert.ok(openrouterSrc.includes('allow_fallbacks: false'));
 });
+
+test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated Viewer RBAC Remains Strictly Enforced', async () => {
+  const [
+    fundDnaRoute,
+    profilesRoute,
+    assassinateRoute,
+    infoValueRoute,
+    researchPlanRoute,
+    evolutionRoute,
+    evidenceGraphRoute,
+    sauceRoute,
+    trackerRoute,
+    providersRoute,
+    harvestRoute,
+    critiqueRoute,
+    overlapRoute,
+    feedbackRoute,
+    integrationsRoute,
+    thesesRoute,
+  ] = await Promise.all([
+    import('../src/app/api/fund-dna/route.ts'),
+    import('../src/app/api/companies/profiles/route.ts'),
+    import('../src/app/api/assassinate/route.ts'),
+    import('../src/app/api/info-value/route.ts'),
+    import('../src/app/api/research/plan/route.ts'),
+    import('../src/app/api/monitoring/evolution/route.ts'),
+    import('../src/app/api/evidence-graph/route.ts'),
+    import('../src/app/api/sauce/route.ts'),
+    import('../src/app/api/thesis-tracker/route.ts'),
+    import('../src/app/api/providers/route.ts'),
+    import('../src/app/api/sources/harvest/route.ts'),
+    import('../src/app/api/thesis/critique/route.ts'),
+    import('../src/app/api/portfolio-overlap/route.ts'),
+    import('../src/app/api/handoff/feedback/route.ts'),
+    import('../src/app/api/integrations/route.ts'),
+    import('../src/app/api/theses/route.ts'),
+  ]);
+
+  // 1. GET /api/thesis-tracker without ?thesisId= returns 200 { tracked: [], records: [] } gracefully
+  const emptyTrackerRes = await trackerRoute.GET(new Request('http://localhost/api/thesis-tracker'));
+  assert.equal(emptyTrackerRes.status, 200);
+  const emptyTrackerJson = await emptyTrackerRes.json();
+  assert.deepEqual(emptyTrackerJson.tracked, []);
+  assert.deepEqual(emptyTrackerJson.records, []);
+
+  // 2. Guest-sandbox POST calls succeed (no 401/403 lockouts) across all 15 interactive tab routes
+  const guestSandboxRes = await fundDnaRoute.POST(
+    makeJsonReq('http://localhost/api/fund-dna', 'POST', { action: 'sandbox' })
+  );
+  assert.equal(guestSandboxRes.status, 200);
+  const guestSandboxJson = await guestSandboxRes.json();
+  assert.equal(guestSandboxJson.simulation.mutatedActiveMandate, false);
+
+  const guestFundDnaSave = await fundDnaRoute.POST(
+    makeJsonReq('http://localhost/api/fund-dna', 'POST', { name: 'Guest Sandbox Fund DNA' })
+  );
+  assert.equal(guestFundDnaSave.status, 201);
+
+  const guestProfilesRes = await profilesRoute.POST(
+    makeJsonReq('http://localhost/api/companies/profiles', 'POST', {
+      action: 'discover',
+      industry: 'Specialty Pet Nutrition',
+      enableLivePublicDiscovery: false,
+    })
+  );
+  assert.equal(guestProfilesRes.status, 201);
+
+  const guestAssassinateRes = await assassinateRoute.POST(
+    makeJsonReq('http://localhost/api/assassinate', 'POST', { industry: 'Specialty Pet Nutrition' })
+  );
+  assert.equal(guestAssassinateRes.status, 200);
+
+  const guestInfoValRes = await infoValueRoute.POST(
+    makeJsonReq('http://localhost/api/info-value', 'POST', { industry: 'Specialty Pet Nutrition' })
+  );
+  assert.equal(guestInfoValRes.status, 200);
+
+  const guestPlanRes = await researchPlanRoute.POST(
+    makeJsonReq('http://localhost/api/research/plan', 'POST', {
+      industry: 'Specialty Pet Nutrition',
+      execute: false,
+    })
+  );
+  assert.equal(guestPlanRes.status, 200);
+
+  const guestEvoRes = await evolutionRoute.POST(
+    makeJsonReq('http://localhost/api/monitoring/evolution', 'POST', {
+      thesisId: 'th_guest_evo',
+      signalTitle: 'Guest regulatory check',
+      whatWeBelieved: 'Baseline cost assumption',
+      whatWeLearned: 'New verified distributor pricing data',
+      whyItChanged: 'Channel margin updated',
+    })
+  );
+  assert.equal(guestEvoRes.status, 201);
+
+  const guestGraphRes = await evidenceGraphRoute.POST(
+    makeJsonReq('http://localhost/api/evidence-graph', 'POST', {
+      action: 'upsert_node',
+      entityScopeId: 'th_guest_evo',
+      nodeType: 'claim',
+      label: 'Guest claim',
+      content: 'Observed channel margin range.',
+      epistemicClass: 'primary_source_statement',
+    })
+  );
+  assert.equal(guestGraphRes.status, 201);
+
+  const guestSaucePost = await sauceRoute.POST(
+    makeJsonReq('http://localhost/api/sauce', 'POST', { action: 'set_firm', firm: 'sauce' })
+  );
+  assert.equal(guestSaucePost.status, 200);
+  const guestSauceGet = await sauceRoute.GET(new Request('http://localhost/api/sauce'));
+  assert.equal(guestSauceGet.status, 200);
+  const guestSauceJson = await guestSauceGet.json();
+  assert.equal(guestSauceJson.authenticated, false);
+  assert.equal(guestSauceJson.workspace.firm, 'sauce');
+
+  const guestCloneRes = await thesesRoute.POST(
+    makeJsonReq('http://localhost/api/theses', 'POST', { action: 'clone_reference' })
+  );
+  assert.equal(guestCloneRes.status, 201);
+  const guestCloneJson = await guestCloneRes.json();
+  const guestTrackerPost = await trackerRoute.POST(
+    makeJsonReq('http://localhost/api/thesis-tracker', 'POST', {
+      thesisId: guestCloneJson.thesis.id,
+      action: 'mark_reviewed',
+    })
+  );
+  assert.equal(guestTrackerPost.status, 200);
+
+  const guestProvidersRes = await providersRoute.POST(
+    makeJsonReq('http://localhost/api/providers', 'POST', { providerKey: 'openrouter_google' })
+  );
+  assert.equal(guestProvidersRes.status, 200);
+
+  const guestHarvestRes = await harvestRoute.POST(
+    makeJsonReq('http://localhost/api/sources/harvest', 'POST', {
+      query: 'developer tools',
+      sources: ['structured_intake'],
+      structuredJson: [],
+    })
+  );
+  assert.ok(guestHarvestRes.status === 200 || guestHarvestRes.status === 201);
+
+  const guestCritiqueRes = await critiqueRoute.POST(
+    makeJsonReq('http://localhost/api/thesis/critique', 'POST', {
+      title: 'Guest Sandbox Thesis',
+      naturalLanguageThesis: 'Seed B2B compliance automation in India with verified pilot revenue.',
+      confirmSave: true,
+    })
+  );
+  assert.equal(guestCritiqueRes.status, 201);
+
+  const guestOverlapImport = await overlapRoute.POST(
+    makeJsonReq('http://localhost/api/portfolio-overlap', 'POST', {
+      action: 'import_portfolio',
+      portfolioCompanies: [{ companyName: 'GuestCo', sector: 'DevTools' }],
+    })
+  );
+  assert.equal(guestOverlapImport.status, 201);
+
+  const guestFeedbackRes = await feedbackRoute.POST(
+    makeJsonReq('http://localhost/api/handoff/feedback', 'POST', {
+      packetId: 'pkt_guest_1',
+      companyName: 'GuestCo',
+      status: 'progressed',
+      reason: 'Guest sandbox evaluation progression note.',
+    })
+  );
+  assert.equal(guestFeedbackRes.status, 201);
+
+  const guestIntegrationsRes = await integrationsRoute.POST(
+    makeJsonReq('http://localhost/api/integrations', 'POST', {
+      provider: 'affinity',
+      disconnect: true,
+    })
+  );
+  assert.equal(guestIntegrationsRes.status, 200);
+
+  // 3. Authenticated viewer in registered org remains STRICTLY blocked (HTTP 403) across ALL 15 routes
+  const viewerChecks = await Promise.all([
+    fundDnaRoute.POST(makeJsonReq('http://localhost/api/fund-dna', 'POST', { name: 'Blocked' }, orgAViewerCookie)),
+    profilesRoute.POST(makeJsonReq('http://localhost/api/companies/profiles', 'POST', { action: 'discover', industry: 'X' }, orgAViewerCookie)),
+    assassinateRoute.POST(makeJsonReq('http://localhost/api/assassinate', 'POST', { industry: 'X' }, orgAViewerCookie)),
+    infoValueRoute.POST(makeJsonReq('http://localhost/api/info-value', 'POST', { industry: 'X' }, orgAViewerCookie)),
+    researchPlanRoute.POST(makeJsonReq('http://localhost/api/research/plan', 'POST', { industry: 'X' }, orgAViewerCookie)),
+    evolutionRoute.POST(makeJsonReq('http://localhost/api/monitoring/evolution', 'POST', { thesisId: 't1', signalTitle: 's', whatWeLearned: 'l' }, orgAViewerCookie)),
+    evidenceGraphRoute.POST(makeJsonReq('http://localhost/api/evidence-graph', 'POST', { action: 'upsert_node', label: 'x' }, orgAViewerCookie)),
+    sauceRoute.POST(makeJsonReq('http://localhost/api/sauce', 'POST', { action: 'set_firm', firm: 'sauce' }, orgAViewerCookie)),
+    trackerRoute.POST(makeJsonReq('http://localhost/api/thesis-tracker', 'POST', { thesisId: petThesisId, action: 'mark_reviewed' }, orgAViewerCookie)),
+    providersRoute.POST(makeJsonReq('http://localhost/api/providers', 'POST', { providerKey: 'openrouter_google' }, orgAViewerCookie)),
+    harvestRoute.POST(makeJsonReq('http://localhost/api/sources/harvest', 'POST', { sources: ['structured_intake'] }, orgAViewerCookie)),
+    critiqueRoute.POST(makeJsonReq('http://localhost/api/thesis/critique', 'POST', { naturalLanguageThesis: 'Seed B2B compliance automation', confirmSave: true }, orgAViewerCookie)),
+    overlapRoute.POST(makeJsonReq('http://localhost/api/portfolio-overlap', 'POST', { action: 'import_portfolio', portfolioCompanies: [{ companyName: 'X' }] }, orgAViewerCookie)),
+    feedbackRoute.POST(makeJsonReq('http://localhost/api/handoff/feedback', 'POST', { packetId: 'p', companyName: 'X', status: 'progressed', reason: 'no' }, orgAViewerCookie)),
+    integrationsRoute.POST(makeJsonReq('http://localhost/api/integrations', 'POST', { provider: 'affinity', disconnect: true }, orgAViewerCookie)),
+  ]);
+
+  for (let i = 0; i < viewerChecks.length; i += 1) {
+    assert.equal(viewerChecks[i].status, 403, `Viewer RBAC check #${i + 1} expected 403, got ${viewerChecks[i].status}`);
+  }
+});

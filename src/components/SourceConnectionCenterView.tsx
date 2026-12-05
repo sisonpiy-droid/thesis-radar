@@ -26,7 +26,11 @@ export function SourceConnectionCenterView() {
       if (res.ok) {
         const data = await res.json();
         setSources(Array.isArray(data.sources) ? data.sources : []);
+      } else {
+        setProbeSummary('Could not load source readiness telemetry.');
       }
+    } catch {
+      setProbeSummary('Network error loading source readiness telemetry.');
     } finally {
       setLoading(false);
     }
@@ -49,9 +53,17 @@ export function SourceConnectionCenterView() {
         }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        setProbeSummary(data.error || 'Live adapter probe failed.');
+        return;
+      }
       const report = data.report;
+      const entitiesCount = Array.isArray(report?.canonicalEntities) ? report.canonicalEntities.length : 0;
+      const healthRows = Array.isArray(report?.sourcesHealth)
+        ? (report.sourcesHealth as Array<{ adapter: string; status: string; itemCount: number }>)
+        : [];
       setProbeSummary(
-        `Live harvest complete: ${report?.candidates?.length ?? 0} real candidates discovered across ${report?.adapterRuns?.length ?? 0} adapters (${(report?.adapterRuns || []).map((r: { source: string; status: string; fetchedCount: number }) => `${r.source}: ${r.status} (${r.fetchedCount})`).join(', ')}).`
+        `Live harvest complete: ${entitiesCount} real candidate(s) discovered across ${healthRows.length} adapter(s) (${healthRows.map((r) => `${r.adapter}: ${r.status} (${r.itemCount})`).join(', ')}).`
       );
     } catch {
       setProbeSummary('Network error probing public adapters.');

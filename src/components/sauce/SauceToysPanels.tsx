@@ -1,7 +1,7 @@
 'use client';
 
 // The Sauce x Toys thesis, section by section, with the interactive parts live.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SCREEN_CRITERIA, SAUCE_MANDATE, defaultWeights, weightedScore, type CriterionKey } from '@/lib/radar/sauce/lens';
 import * as T from '@/lib/radar/sauce/toysCase';
 import * as V from '@/lib/radar/sauce/toysV3';
@@ -256,6 +256,11 @@ export function Exit() {
 /* ------------------------------ Pipeline ------------------------------ */
 export function Pipeline({ workspace, saveWeights, canSave }: { workspace: SauceWorkspace; saveWeights: (w: Record<CriterionKey, number>) => void; canSave: boolean }) {
   const [weights, setWeights] = useState<Record<CriterionKey, number>>({ ...defaultWeights(), ...(workspace.weights as Record<CriterionKey, number> | undefined) });
+  useEffect(() => {
+    if (workspace.weights) {
+      setWeights({ ...defaultWeights(), ...(workspace.weights as Record<CriterionKey, number>) });
+    }
+  }, [workspace.weights]);
   const [seg, setSeg] = useState<string>('All');
   const [capOnly, setCapOnly] = useState(false);
   const [open, setOpen] = useState<string | null>(null);

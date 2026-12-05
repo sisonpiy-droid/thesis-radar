@@ -129,7 +129,7 @@ export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
 
   const companies = isToys ? TOY_STARTUPS.map((s) => s.name) : (doc?.companies ?? []).map((c) => c.companyName).slice(0, 40);
   const tabs = isToys ? TOYS_TABS : GEN_TABS;
-  const common = { companies, workspace: ws, save, canSave: authed };
+  const common = { companies, workspace: ws, save, canSave: true };
 
   const body = (() => {
     switch (tab) {
@@ -145,12 +145,12 @@ export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
       case 'growth': return <P.Growth />;
       case 'plays': return <P.Plays />;
       case 'gtm': return <P.Gtm />;
-      case 'pipeline': return <P.Pipeline workspace={ws} canSave={authed} saveWeights={(w: Record<CriterionKey, number>) => void save({ action: 'set_weights', weights: w })} />;
+      case 'pipeline': return <P.Pipeline workspace={ws} canSave={true} saveWeights={(w: Record<CriterionKey, number>) => void save({ action: 'set_weights', weights: w })} />;
       case 'proof': return <P.Proof />;
       case 'decide': return <div className="space-y-6">{isToys && <P.FirstMove />}<PlayPanel {...common} /></div>;
       case 'returns': return <div className="space-y-6"><ReturnsPanel />{isToys && <P.V3Returns />}{isToys && <P.Exit />}</div>;
       case 'risks': return <P.Risks />;
-      case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} authed={authed} open={() => existing && onOpenThesis(existing.id)} />;
+      case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
       default: return null;
     }
@@ -203,8 +203,8 @@ export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
   );
 }
 
-function Generated({ doc, existing, industry, busy, error, generate, authed, open }: {
-  doc: ThesisDocument | null; existing: boolean; industry: string; busy: boolean; error: string | null; generate: () => void; authed: boolean; open: () => void;
+function Generated({ doc, existing, industry, busy, error, generate, open }: {
+  doc: ThesisDocument | null; existing: boolean; industry: string; busy: boolean; error: string | null; generate: () => void; open: () => void;
 }) {
   if (!existing) {
     return (
@@ -213,8 +213,7 @@ function Generated({ doc, existing, industry, busy, error, generate, authed, ope
         <p className={`${muted} mt-2 max-w-xl`}>
           The research engine will plan the research, gather public sources, size the market, discover and score startups, and red-team the result, using Sauce's filters. Every figure carries its evidence tag; nothing is filled in from memory. This can take a few minutes.
         </p>
-        {!authed && <p className="mt-2 text-xs text-[#B3261E]">Sign in as an analyst to generate a thesis.</p>}
-        <button disabled={busy || !authed} onClick={generate} className="mt-4 inline-flex items-center gap-2 border border-[#14171A] bg-[#14171A] text-white px-4 py-2.5 text-xs font-semibold disabled:opacity-50">
+        <button disabled={busy} onClick={generate} className="mt-4 inline-flex items-center gap-2 border border-[#14171A] bg-[#14171A] text-white px-4 py-2.5 text-xs font-semibold disabled:opacity-50">
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} {busy ? 'Researching...' : `Generate the ${industry} thesis`}
         </button>
         {error && <div role="alert" className="mt-3 border border-[#B3261E] text-[#B3261E] px-3 py-2 text-xs">{error}</div>}

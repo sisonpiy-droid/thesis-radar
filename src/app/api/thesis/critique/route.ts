@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Explicit user confirmation required to persist a new thesis version
-  if (!hasRoleAtLeast(principal.role, 'analyst')) {
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot save thesis versions.' },
       { status: 403 }

@@ -193,7 +193,10 @@ export function FundDnaStudioView() {
     setLoading(true);
     try {
       const res = await fetch('/api/fund-dna', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setStatusBanner({ text: 'Could not load Fund DNA configuration.', tone: 'err' });
+        return;
+      }
       const data = await res.json();
       if (Array.isArray(data.parameterKeys23)) {
         setParameterKeys23(data.parameterKeys23 as string[]);
@@ -212,6 +215,8 @@ export function FundDnaStudioView() {
           setDataConditions(data.defaultDataDependentConditions as DataDependentConditionV4[]);
         }
       }
+    } catch {
+      setStatusBanner({ text: 'Network error loading Fund DNA configuration.', tone: 'err' });
     } finally {
       setLoading(false);
     }
@@ -267,7 +272,7 @@ export function FundDnaStudioView() {
       const data = await res.json();
       if (!res.ok) {
         setStatusBanner({
-          text: data.error || 'Could not save Fund DNA (ensure Analyst/Partner role).',
+          text: data.error || 'Could not save Fund DNA.',
           tone: 'err',
         });
         return;

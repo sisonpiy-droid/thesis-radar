@@ -89,6 +89,8 @@ export function LiveResearchWorkspaceView() {
         setGraphEdges(Array.isArray(gd.edges) ? (gd.edges as EvidenceGraphEdge[]) : []);
         setProposals(Array.isArray(gd.proposals) ? (gd.proposals as RevisionProposal[]) : []);
       }
+    } catch {
+      setErrorMsg('Network error loading research control plane and evidence graph.');
     } finally {
       setRefreshingState(false);
     }
@@ -127,7 +129,7 @@ export function LiveResearchWorkspaceView() {
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Research plan/execution failed (ensure Analyst/Partner role).');
+        throw new Error(data.error || 'Research plan/execution failed.');
       }
       setPlan(data.plan as DynamicResearchPlanV4);
       if (data.execution) setExecution(data.execution as ResearchExecutionResultV4);
@@ -143,6 +145,7 @@ export function LiveResearchWorkspaceView() {
 
   async function handleReviewProposal(proposalId: string, decision: 'accepted' | 'rejected') {
     setReviewingId(proposalId);
+    setErrorMsg(null);
     try {
       const res = await fetch('/api/evidence-graph', {
         method: 'POST',
@@ -153,9 +156,14 @@ export function LiveResearchWorkspaceView() {
           decision,
         }),
       });
-      if (res.ok) {
-        await refreshBackendState();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || 'Could not update revision proposal.');
+        return;
       }
+      await refreshBackendState();
+    } catch {
+      setErrorMsg('Network error updating revision proposal.');
     } finally {
       setReviewingId(null);
     }

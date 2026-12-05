@@ -490,9 +490,33 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
     ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
   });
 
-  // Apply normalized V3 + V4 schemas in deterministic order
-  for (const migFile of ['0002_ascension_v3_normalized.sql', '0003_ascension_v4_intelligence.sql']) {
-    const migrationPath = path.join(process.cwd(), 'db', 'migrations', migFile);
+  // Fast-path Neon/Postgres cold start: check already-applied migrations in a single query
+  // so warm databases skip executing 790+ lines of DDL on every serverless Lambda invocation.
+  const appliedVersions = new Set<string>();
+  try {
+    const res = await pool.query<{ version: string }>('SELECT version FROM ascension_schema_migrations');
+    for (const row of res.rows) {
+      if (row && typeof row.version === 'string') {
+        appliedVersions.add(row.version);
+      }
+    }
+  } catch (err) {
+    // Only swallow undefined_table (42P01) on a brand-new database; rethrow connection/auth errors
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode !== '42P01') {
+      await pool.end().catch(() => {});
+      throw err;
+    }
+  }
+
+  // Apply only missing normalized V3 + V4 schemas in deterministic order
+  const migrations: Array<{ version: string; file: string }> = [
+    { version: SCHEMA_VERSION, file: '0002_ascension_v3_normalized.sql' },
+    { version: V4_SCHEMA_VERSION, file: '0003_ascension_v4_intelligence.sql' },
+  ];
+  for (const mig of migrations) {
+    if (appliedVersions.has(mig.version)) continue;
+    const migrationPath = path.join(process.cwd(), 'db', 'migrations', mig.file);
     if (fs.existsSync(migrationPath)) {
       const ddl = fs.readFileSync(migrationPath, 'utf-8');
       await pool.query(ddl);

@@ -18,6 +18,7 @@ import {
   buildScoringSubjectFromProfile,
   listCompanyProfiles,
 } from '@/lib/radar/startupDiscoveryV4';
+import { DEFAULT_SEVEN_CRITERIA } from '@/lib/radar/rubricStudio';
 import type { MandateGate, RubricCriterion, RubricCriterionKey } from '@/lib/radar/v3Types';
 import type {
   DataDependentConditionV4,
@@ -60,13 +61,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  try {
-    assertRole(principal, 'analyst');
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Analyst role required.' },
-      { status: principal.authenticated ? 403 : 401 }
-    );
+  if (principal.authenticated) {
+    try {
+      assertRole(principal, 'analyst');
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Analyst role required.' },
+        { status: 403 }
+      );
+    }
   }
 
   const contentType = req.headers.get('content-type') || '';
@@ -131,15 +134,30 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'sandbox') {
-      const baseMandate =
+      const savedMandate =
         (typeof body.mandateId === 'string' ? await getFundDnaMandate(principal, body.mandateId) : null) ??
         (await getActiveFundDnaMandate(principal));
-      if (!baseMandate) {
-        return NextResponse.json(
-          { error: 'No Fund DNA mandate found to run sandbox simulation against.' },
-          { status: 404 }
-        );
-      }
+      const now = new Date().toISOString();
+      const baseMandate = savedMandate ?? {
+        id: 'fdna_ephemeral_default',
+        orgId: principal.orgId,
+        fundId: 'fund_ephemeral_default',
+        rubricId: 'rub_ephemeral_default',
+        name: 'Default Fund DNA Baseline (Unsaved)',
+        philosophy: 'Default institutional baseline for non-mutating what-if simulation.',
+        version: 1,
+        status: 'draft' as const,
+        parameters: createDefaultFundDnaParameters23(),
+        weightedCriteria: DEFAULT_SEVEN_CRITERIA.map((c) => ({ ...c })),
+        mandatoryGates: [],
+        softPreferences: [],
+        exploratoryHypotheses: [],
+        dataDependentConditions: createDefaultDataDependentConditions(),
+        exclusions: [],
+        createdBy: principal.email,
+        createdAt: now,
+        updatedAt: now,
+      };
       const profiles = await listCompanyProfiles(principal, {
         sector: typeof body.sector === 'string' ? body.sector : undefined,
       });

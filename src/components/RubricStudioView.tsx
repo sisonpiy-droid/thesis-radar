@@ -55,7 +55,11 @@ export function RubricStudioView() {
       if (res.ok) {
         const data = await res.json();
         setRubrics(Array.isArray(data.rubrics) ? data.rubrics : []);
+      } else {
+        setStatusMsg('Could not load saved rubrics.');
       }
+    } catch {
+      setStatusMsg('Network error loading saved rubrics.');
     } finally {
       setLoading(false);
     }

@@ -181,7 +181,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 1. Import Fund Portfolio Companies ----
   if (action === 'import_portfolio') {
-    if (!hasRoleAtLeast(principal.role, 'analyst')) {
+    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Viewer role cannot import portfolio holdings.' },
         { status: 403 }
@@ -271,7 +271,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 2. Audited Manual Score Override (Partner/Admin Only + Mandatory Reason) ----
   if (action === 'override_score') {
-    if (!hasRoleAtLeast(principal.role, 'partner')) {
+    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'partner')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Only Partner or Admin roles may record manual conviction score overrides.' },
         { status: 403 }
@@ -346,7 +346,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 3. Clear Override ----
   if (action === 'clear_override') {
-    if (!hasRoleAtLeast(principal.role, 'partner')) {
+    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'partner')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Only Partner or Admin roles may clear score overrides.' },
         { status: 403 }

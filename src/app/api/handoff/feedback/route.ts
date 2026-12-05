@@ -55,9 +55,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (!hasRoleAtLeast(principal.role, 'analyst')) {
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
-      { error: 'FORBIDDEN: Viewer role cannot ingest MeridianVC feedback.' },
+      { error: 'FORBIDDEN: Viewer role cannot ingest handoff feedback.' },
       { status: 403 }
     );
   }

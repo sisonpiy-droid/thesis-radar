@@ -250,20 +250,33 @@ export function ThesisRadarApp({
     void refreshOrgTheses();
   }, [refreshOrgTheses]);
 
+  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const showToast = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    setToast({ text, tone });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 3400);
+  }, []);
+
   const handleOpenThesis = useCallback(async (id: string) => {
     setLoadingThesis(true);
     try {
       const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not open thesis.', 'err');
+        return;
+      }
       if (data.thesis) {
         setActiveThesis(data.thesis as ThesisDocument);
         setActiveView('reader');
       }
+    } catch {
+      showToast('Network error loading thesis.', 'err');
     } finally {
       setLoadingThesis(false);
     }
-  }, []);
+  }, [showToast]);
 
   const handleCloneReference = useCallback(async () => {
     setIsCloningRef(true);
@@ -273,27 +286,44 @@ export function ThesisRadarApp({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'clone_reference' }),
       });
-      const data = await res.json();
-      if (res.ok && data.thesis) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Could not clone reference thesis.', 'err');
+        return;
+      }
+      if (data.thesis) {
         await refreshOrgTheses();
         setActiveThesis(data.thesis as ThesisDocument);
         setActiveView('reader');
+        showToast('Cloned editable Toys reference thesis into workspace.', 'ok');
       }
+    } catch {
+      showToast('Network error cloning reference thesis.', 'err');
     } finally {
       setIsCloningRef(false);
     }
-  }, [refreshOrgTheses]);
+  }, [refreshOrgTheses, showToast]);
 
   const handleDeleteThesis = useCallback(
     async (id: string) => {
-      await fetch(`/api/theses/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      await refreshOrgTheses();
-      if (activeThesis?.id === id) {
-        setActiveThesis(null);
-        setActiveView('library');
+      try {
+        const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          showToast(data.error || 'Could not delete thesis.', 'err');
+          return;
+        }
+        await refreshOrgTheses();
+        if (activeThesis?.id === id) {
+          setActiveThesis(null);
+          setActiveView('library');
+        }
+        showToast('Thesis deleted from workspace.', 'ok');
+      } catch {
+        showToast('Network error deleting thesis.', 'err');
       }
     },
-    [activeThesis?.id, refreshOrgTheses]
+    [activeThesis?.id, refreshOrgTheses, showToast]
   );
 
   // Multi-Fund isolated workspaces + firm-level SaaS settings
@@ -326,7 +356,6 @@ export function ThesisRadarApp({
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
-  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   // New Workspace Modal form state
   const [newWsName, setNewWsName] = useState('');
@@ -355,13 +384,6 @@ export function ThesisRadarApp({
   const dealNotes = activeWorkspace.dealNotes;
   const webhookConfig = activeWorkspace.webhookConfig;
   const webhookLogs = activeWorkspace.webhookLogs;
-
-  const showToast = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
-    setToast({ text, tone });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.text === text ? null : prev));
-    }, 3400);
-  }, []);
 
   const updateChecklist = useCallback((patch: Partial<LaunchChecklistProgress>) => {
     setChecklist((prev) => {

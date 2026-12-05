@@ -76,7 +76,16 @@ export function ThesisTrackerView({
   }, []);
 
   useEffect(() => {
-    if (!thesisId && theses[0]) setThesisId(theses[0].id);
+    if (theses.length === 0) {
+      if (thesisId) {
+        setThesisId('');
+        setData(null);
+      }
+      return;
+    }
+    if (!thesisId || !theses.some((t) => t.id === thesisId)) {
+      setThesisId(theses[0].id);
+    }
   }, [theses, thesisId]);
   useEffect(() => { void load(thesisId); }, [thesisId, load]);
 
