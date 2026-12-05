@@ -19,8 +19,13 @@ import type {
   ThesisComparisonMatrixRow,
   ThesisComparisonReport,
 } from '@/lib/radar/thesisCompare';
+import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { InvestabilityVerdictV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
+import {
+  CrossThesisComparisonChart,
+  type CrossThesisMetricItem,
+} from './ThesisVisualizationsV5';
 
 interface ThesisCompareViewProps {
   orgTheses: ThesisSummaryCard[];
@@ -149,6 +154,10 @@ export function ThesisCompareView({
   const [report, setReport] = useState<ThesisComparisonReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [v5MetaById, setV5MetaById] = useState<
+    Record<string, { mandateFitScore: number | null; skepticismScore: number | null }>
+  >({});
+  const [loadingV5Meta, setLoadingV5Meta] = useState(false);
 
   // Keep selectedIds valid whenever thesis list grows/shrinks
   useEffect(() => {
@@ -169,15 +178,47 @@ export function ThesisCompareView({
       return;
     }
     setLoading(true);
+    setLoadingV5Meta(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/theses/compare', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ thesisIds: ids }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+      const [compareRes, ...detailResults] = await Promise.all([
+        fetch('/api/theses/compare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ thesisIds: ids }),
+        }),
+        ...ids.map(async (id) => {
+          try {
+            const r = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
+            if (!r.ok) return null;
+            const json = (await r.json()) as { thesis?: ThesisDocument };
+            if (!json.thesis) return null;
+            return {
+              id,
+              mandateFitScore: json.thesis.v5MandateAlignment?.overallFitScore ?? null,
+              skepticismScore: json.thesis.v5DevilsAdvocate?.overallSkepticismScore ?? null,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      ]);
+
+      const nextMeta: Record<string, { mandateFitScore: number | null; skepticismScore: number | null }> = {};
+      for (const item of detailResults) {
+        if (item) {
+          nextMeta[item.id] = {
+            mandateFitScore: item.mandateFitScore,
+            skepticismScore: item.skepticismScore,
+          };
+        }
+      }
+      if (Object.keys(nextMeta).length > 0) {
+        setV5MetaById((prev) => ({ ...prev, ...nextMeta }));
+      }
+
+      const data = await compareRes.json();
+      if (!compareRes.ok) {
         setErrorMsg(data.error || 'Could not compute thesis comparison.');
         setReport(null);
         return;
@@ -188,8 +229,29 @@ export function ThesisCompareView({
       setReport(null);
     } finally {
       setLoading(false);
+      setLoadingV5Meta(false);
     }
   }, []);
+
+  const visualComparisonItems = useMemo<CrossThesisMetricItem[]>(() => {
+    if (!report) return [];
+    const rankById = new Map(
+      report.capitalAllocationSummary.evidenceAdjustedRanking.map((r) => [r.thesisId, r])
+    );
+    return report.columns.map((col) => {
+      const rankRow = rankById.get(col.thesisId);
+      const v5 = v5MetaById[col.thesisId];
+      return {
+        thesisId: col.thesisId,
+        label: col.industry || col.title,
+        geography: col.geography,
+        mandateFitScore: v5?.mandateFitScore ?? null,
+        expectedMoic: col.expectedMoic,
+        evidenceCoverageScore: rankRow?.evidenceCoverageScore ?? col.verifiedOrFilingEvidencePct,
+        skepticismScore: v5?.skepticismScore ?? null,
+      };
+    });
+  }, [report, v5MetaById]);
 
   useEffect(() => {
     if (selectedIds.length >= 2) {
@@ -336,6 +398,13 @@ export function ThesisCompareView({
 
       {report && (
         <div className="space-y-6 archival-rise">
+          {/* Side-by-Side Cross-Thesis Visual Comparison Bar Chart */}
+          <CrossThesisComparisonChart
+            items={visualComparisonItems}
+            loadingV5={loadingV5Meta}
+            onOpenThesis={onOpenThesis}
+          />
+
           {/* Evidence-Adjusted Capital-Allocation Summary Card */}
           <section className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden shadow-sm">
             <div className="px-5 py-4 border-b border-[#E5E7EB] bg-[#F9FAFB] flex flex-wrap items-center justify-between gap-3">
@@ -424,6 +493,7 @@ export function ThesisCompareView({
                 <div className="divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
                   {report.capitalAllocationSummary.evidenceAdjustedRanking.map((row) => {
                     const vm = VERDICT_META[row.investabilityVerdict] ?? VERDICT_META.investable_conditional;
+                    const v5Meta = v5MetaById[row.thesisId];
                     return (
                       <div key={row.thesisId} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -447,7 +517,23 @@ export function ThesisCompareView({
                             <p className="text-xs text-[#475569]">{row.rationale}</p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-4 font-mono text-xs tabular-nums shrink-0">
+                        <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums shrink-0">
+                          <div className="text-right">
+                            <div className="text-[10px] uppercase text-[#64748B]">Mandate Fit</div>
+                            <div className="font-semibold text-[#0F172A]">
+                              {v5Meta?.mandateFitScore !== null && v5Meta?.mandateFitScore !== undefined
+                                ? `${v5Meta.mandateFitScore}/100`
+                                : '—'}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] uppercase text-[#64748B]">Skepticism</div>
+                            <div className="font-semibold text-[#B45309]">
+                              {v5Meta?.skepticismScore !== null && v5Meta?.skepticismScore !== undefined
+                                ? `${v5Meta.skepticismScore}/100`
+                                : '—'}
+                            </div>
+                          </div>
                           <div className="text-right">
                             <div className="text-[10px] uppercase text-[#64748B]">MOIC</div>
                             <div className="font-semibold text-[#0F172A]">{row.expectedMoic.toFixed(2)}x</div>

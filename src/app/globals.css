@@ -1,15 +1,17 @@
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --canvas: #F9FAFB;
+  --canvas: #F8FAFC;
   --surface: #FFFFFF;
-  --inset: #F3F4F6;
-  --hairline: #E5E7EB;
-  --hairline-strong: #D1D5DB;
+  --inset: #F1F5F9;
+  --hairline: #E2E8F0;
+  --hairline-strong: #CBD5E1;
   --ink: #0F172A;
-  --ink-secondary: #475569;
+  --ink-secondary: #334155;
   --ink-muted: #64748B;
   --cobalt: #1D4ED8;
   --cobalt-hover: #1E40AF;
@@ -33,22 +35,26 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
   }
 
   h1,
   h2,
   h3,
   .font-display {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
     letter-spacing: -0.02em;
   }
 
-  .font-serif {
-    font-family: 'Instrument Serif', Georgia, Cambria, serif;
-    letter-spacing: -0.015em;
+  .font-serif,
+  .editorial-heading {
+    font-family: 'Newsreader', 'Instrument Serif', Georgia, Cambria, serif;
+    font-optical-sizing: auto;
+    letter-spacing: -0.018em;
   }
 
-  .font-mono {
+  .font-mono,
+  .numeric-cell {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
   }
@@ -59,55 +65,56 @@
 }
 
 /* Harmonized Archival Sheet Surface (used across all existing and new sub-views) */
-.espresso-card {
-  background-color: #FFFFFF;
-  border: 1px solid #E5E7EB;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+.espresso-card,
+.terminal-surface {
+  background-color: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-/* Elevated Perplexity x Stripe Command Omnibar */
+/* Crisp Hairline Command Input Surface (Linear x Bloomberg precision — zero diffuse glows) */
+.terminal-command-bar,
 .flagship-omnibar {
-  background-color: #FFFFFF;
-  border: 1px solid #E5E7EB;
-  box-shadow:
-    0 12px 32px -12px rgba(15, 23, 42, 0.08),
-    0 2px 6px rgba(15, 23, 42, 0.03);
-  transition: border-color 180ms ease, box-shadow 200ms ease;
+  background-color: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
+.terminal-command-bar:focus-within,
 .flagship-omnibar:focus-within {
-  border-color: #1D4ED8;
-  box-shadow:
-    0 0 0 4px rgba(29, 78, 216, 0.1),
-    0 18px 40px -14px rgba(29, 78, 216, 0.16);
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
 }
 
-/* Subtle Pointer-Tracked Cobalt Studio Light (updated via rAF CSS vars, zero re-renders) */
-.hero-cobalt-stage {
-  position: relative;
+/* Hairline Ledger Row Utility */
+.hairline-row {
+  border-bottom: 1px solid var(--hairline);
+  transition: background-color 140ms ease;
 }
 
-.hero-cobalt-stage::before {
-  content: '';
-  position: absolute;
-  inset: -24px -16px 0 -16px;
-  pointer-events: none;
-  z-index: 0;
-  border-radius: 24px;
-  background: radial-gradient(
-    560px circle at var(--mx, 50%) var(--my, 28%),
-    rgba(29, 78, 216, 0.065),
-    rgba(29, 78, 216, 0.015) 45%,
-    transparent 72%
-  );
-  transition: opacity 250ms ease;
+.hairline-row:last-child {
+  border-bottom: 0;
 }
 
-/* GPU-Composited Transitions — Non-zero initial opacity so SSR/first-paint NEVER hides content */
+.hairline-row:hover {
+  background-color: #F8FAFC;
+}
+
+/* Subtle Hide-Scrollbar Utility for Horizontal Sub-Nav Strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* GPU-Composited Subtle Transitions — Non-zero initial opacity so SSR/first-paint NEVER hides content */
 @keyframes viewEnter {
   from {
-    opacity: 0.88;
-    transform: translateY(5px);
+    opacity: 0.92;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -116,13 +123,13 @@
 }
 
 .view-enter {
-  animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes archivalRise {
   from {
-    opacity: 0.86;
-    transform: translateY(6px);
+    opacity: 0.92;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -131,18 +138,16 @@
 }
 
 .archival-rise {
-  animation: archivalRise 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: archivalRise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes cobaltPulse {
   0%,
   100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.5;
-    transform: scale(0.86);
+    opacity: 0.45;
   }
 }
 
@@ -150,41 +155,41 @@
   animation: cobaltPulse 1.4s ease-in-out infinite;
 }
 
-/* Buttery Institutional Cobalt Range Slider */
+/* Institutional Cobalt Range Slider (preserved for Financial Labs & Sandbox sub-views) */
 input[type='range'].cobalt-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 5px;
+  height: 4px;
   border-radius: 9999px;
-  background: #E5E7EB;
+  background: var(--hairline);
   outline: none;
 }
 
 input[type='range'].cobalt-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 9999px;
-  background: #1D4ED8;
-  border: 2.5px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(29, 78, 216, 0.3);
+  background: var(--cobalt);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(29, 78, 216, 0.28);
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
 }
 
 input[type='range'].cobalt-slider::-webkit-slider-thumb:hover {
-  background: #1E40AF;
-  transform: scale(1.1);
+  background: var(--cobalt-hover);
+  transform: scale(1.08);
 }
 
 input[type='range'].cobalt-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 9999px;
-  background: #1D4ED8;
-  border: 2.5px solid #FFFFFF;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(29, 78, 216, 0.3);
+  background: var(--cobalt);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(29, 78, 216, 0.28);
   cursor: pointer;
 }
 
@@ -194,16 +199,16 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #F3F4F6;
+  background: var(--inset);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: var(--hairline-strong);
   border-radius: 9999px;
 }
 
@@ -211,7 +216,9 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
   background: #94A3B8;
 }
 
-:focus-visible {
+/* Keyboard Accessibility Focus Rings */
+:focus-visible,
+.focus-ring:focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: 2px;
 }

@@ -7,12 +7,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --import tsx --test test/thesisradar.test.mjs test/ascension-platform.test.mjs test/ascension-v3-core.test.mjs test/thesis-radar-v3.test.mjs test/thesis-radar-v4.test.mjs test/thesis-radar-v5.test.mjs test/thesis-tracker.test.mjs test/sauce-lens.test.mjs",
+    "test": "node --import tsx --test test/thesisradar.test.mjs test/ascension-platform.test.mjs test/ascension-v3-core.test.mjs test/thesis-radar-v3.test.mjs test/thesis-radar-v4.test.mjs test/thesis-radar-v5.test.mjs test/thesis-radar-flagship.test.mjs test/thesis-tracker.test.mjs test/sauce-lens.test.mjs",
     "test:live": "LIVE_ACCEPTANCE=1 node --import tsx --test test/live-acceptance-test.mjs",
     "worker": "node --import tsx scripts/worker.mjs --once",
     "eval": "node --import tsx eval/run-eval.mjs",
     "db:migrate": "node scripts/migrate.mjs",
-    "eval:ascension": "node --import tsx eval/run-ascension-eval.mjs"
+    "eval:ascension": "node --import tsx eval/run-ascension-eval.mjs",
+    "eval:flagship": "node --import tsx eval/run-flagship-eval.mjs"
   },
   "dependencies": {
     "docx": "^9.16.2",

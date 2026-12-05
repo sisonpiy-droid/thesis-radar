@@ -421,6 +421,7 @@ export interface CompanyEvidenceScoreV4 {
     spread: number;
     note: string;
   }>;
+  decisionRationaleV5?: CompanyDecisionRationaleV5;
 }
 
 export interface RankOverlapGuardV4 {
@@ -598,6 +599,10 @@ export interface CompanyIntelligenceProfileV4 {
   }>;
   observedMetrics: Record<string, unknown>;
   knownUnknowns: string[];
+  signalsBreakdown?: {
+    verifiedSignals: Array<{ category: 'funding' | 'hiring' | 'product' | 'distribution' | 'founder' | 'regulatory'; summary: string; sourceUrl?: string; epistemicClass: EpistemicClassV4 }>;
+    unverifiedSignals: Array<{ category: 'funding' | 'hiring' | 'product' | 'distribution' | 'founder' | 'market_chatter'; summary: string; sourceUrl?: string; epistemicClass: EpistemicClassV4 }>;
+  };
   latestScoreV4?: CompanyEvidenceScoreV4;
   history: CompanyProfileHistoryEntryV4[];
   createdAt: string;
@@ -770,4 +775,148 @@ export interface BacktestV4Extensions {
   historicalDecisions?: HistoricalDecisionRecordV4[];
   dealPipeline?: HistoricalPipelineEntryV4[];
   knownOutcomes?: HistoricalOutcomeRecordV4[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* 10. Flagship V5 Intelligence Contracts (Devil's Advocate, Mandate Fit,     */
+/*     Value-Chain Depth, Startup Explainability & Cost/Latency Telemetry)    */
+/* -------------------------------------------------------------------------- */
+
+export type EpistemicFourClassV5 = 'verified_fact' | 'estimate' | 'assumption' | 'investment_opinion';
+
+export interface DevilsAdvocateQuestionV5 {
+  id:
+    | 'why_not_invest'
+    | 'assumptions_wrong'
+    | 'attractive_vs_large'
+    | 'venture_scale_startups'
+    | 'contradicting_evidence'
+    | 'ic_grilling_questions'
+    | 'missing_information';
+  question: string;
+  severity: 'fatal' | 'severe' | 'moderate' | 'watch';
+  answer: string;
+  epistemicClass: EpistemicFourClassV5;
+  supportingEvidenceIds: string[];
+  disconfirmationTrigger: string;
+  mitigationOrDiligenceAction: string;
+}
+
+export interface DevilsAdvocateReviewV5 {
+  generatedAt: string;
+  industry: string;
+  geography: string;
+  overallSkepticismScore: number; // 0..100 (higher = stronger bear case)
+  verdictImpact: 'downgraded_to_not_investable' | 'capped_at_monitor_only' | 'conditional_with_gates' | 'survived_challenge';
+  sevenPointChallenge: DevilsAdvocateQuestionV5[];
+  fatalFlawsCount: number;
+  unresolvedContradictionsCount: number;
+  executiveBearSummary: string;
+}
+
+export interface MandateDimensionCheckV5 {
+  dimension: 'sector' | 'geography' | 'stage' | 'check_and_valuation' | 'business_model' | 'exclusions';
+  label: string;
+  status: 'aligned' | 'partial' | 'misaligned' | 'excluded';
+  score: number; // 0..100
+  weightPct: number;
+  mandateRule: string;
+  industryObserved: string;
+  impactOnVerdict: string;
+}
+
+export interface MandateAlignmentReportV5 {
+  evaluatedAt: string;
+  fundName: string;
+  currency: string;
+  overallFitScore: number; // 0..100
+  alignmentVerdict: 'strong_mandate_fit' | 'conditional_mandate_fit' | 'weak_mandate_fit' | 'outside_mandate';
+  excludedByMandate: boolean;
+  exclusionReasons: string[];
+  recommendedAction: 'lead_deep_diligence' | 'conditional_pilot_diligence' | 'monitor_for_inflection' | 'pass_outside_mandate';
+  partnerHeadline: string;
+  dimensionChecks: MandateDimensionCheckV5[];
+  tailoredIcFocusPoints: string[];
+  verdictOverrideReason?: string;
+}
+
+export interface ValueChainLayerV5 {
+  layer: string;
+  role: string;
+  typicalMarginStructure: string;
+  marginTag: EpistemicFourClassV5;
+  incumbentControl: 'high' | 'moderate' | 'fragmented';
+  ventureCapturePotential: 'high' | 'selective' | 'low_trap';
+  structuralInsight: string;
+}
+
+export interface NonObviousInsightV5 {
+  id: string;
+  headline: string;
+  conventionalWisdom: string;
+  nonObviousReality: string;
+  epistemicClass: EpistemicFourClassV5;
+  implicationForSelection: string;
+  supportingEvidenceIds: string[];
+}
+
+export interface ResearchDepthBriefV5 {
+  generatedAt: string;
+  industry: string;
+  geography: string;
+  vertical: IndustryVerticalV4;
+  thirtySecondBrief: {
+    oneSentenceHypothesis: string;
+    whyNowDrivers: Array<{ label: string; detail: string; epistemicClass: EpistemicFourClassV5 }>;
+    structuralCatch: string;
+    recommendedFirstMove: string;
+  };
+  valueChainLayers: ValueChainLayerV5[];
+  nonObviousInsights: NonObviousInsightV5[];
+  distributionAndBuyerBehavior: {
+    buyerProfile: string;
+    purchaseCadenceAndRepeatLever: string;
+    pricingWallAnalysis: string;
+    channelEconomicsSummary: string;
+    epistemicClass: EpistemicFourClassV5;
+  };
+  regulatoryAndExitLandscape: {
+    policyBarrierVsBrandMoat: string;
+    strategicBuyerClasses: string[];
+    exitMultipleBenchmarks: string;
+    epistemicClass: EpistemicFourClassV5;
+  };
+  epistemicBreakdown: {
+    verifiedFacts: number;
+    estimates: number;
+    assumptions: number;
+    opinions: number;
+    unknowns: number;
+  };
+}
+
+export interface PipelineTelemetryV5 {
+  totalElapsedMs: number;
+  timeToFirstInsightMs: number;
+  stepDurationsMs: Record<string, number>;
+  cacheHits: number;
+  cacheMisses: number;
+  deduplicatedRequests: number;
+  llmCallsCount: number;
+  llmFallbackCount: number;
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+  gatewayMode: 'openrouter_google_only' | 'deterministic_local';
+  modelsUsed: string[];
+}
+
+export interface CompanyDecisionRationaleV5 {
+  disposition: 'shortlisted' | 'diligence_flag' | 'safe_bucket' | 'rejected';
+  headlineReason: string;
+  strengthFactors: string[];
+  riskOrGapFactors: string[];
+  attractivenessVsConfidenceNote: string;
+  nextDiligenceActions: string[];
+  bringBackTrigger?: string;
 }

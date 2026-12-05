@@ -143,25 +143,33 @@ async function externalResearchHandler(ctx: StepExecutionContext): Promise<StepE
   const fetchedSummaries: Array<{ url: string; status: number; title: string; ok: boolean; error?: string }> = [];
   let toolCalls = 0;
 
-  for (const url of urls.slice(0, 3)) {
-    toolCalls += 1;
-    const res = await safeFetchExternal(url, { timeoutMs: 8000 });
-    if (res.ok) {
-      const parsed = extractCanonicalReadableText(res.body);
-      const ev = await ctx.recordEvidence({
-        claim: `Public source snapshot for ${parsed.title || url}: ${parsed.metaDescription || parsed.text.slice(0, 180)}`,
-        classification: 'verified_fact',
-        sourceUrl: res.finalUrl,
-        documentRef: res.finalUrl,
-        excerpt: parsed.text.slice(0, 600),
-        sourceType: 'live_web',
-        sourceReliability: 75,
-        extractionMethod: 'ssrf-safe-http-extractor',
-      });
-      harvestedIds.push(ev.id);
-      fetchedSummaries.push({ url: res.finalUrl, status: res.status, title: parsed.title, ok: true });
-    } else {
-      fetchedSummaries.push({ url, status: res.status, title: '', ok: false, error: res.error });
+  const boundedUrls = urls.slice(0, 3);
+  if (boundedUrls.length > 0) {
+    toolCalls += boundedUrls.length;
+    const fetchedBatch = await Promise.all(
+      boundedUrls.map(async (url) => ({
+        url,
+        res: await safeFetchExternal(url, { timeoutMs: 6500 }),
+      }))
+    );
+    for (const { url, res } of fetchedBatch) {
+      if (res.ok) {
+        const parsed = extractCanonicalReadableText(res.body);
+        const ev = await ctx.recordEvidence({
+          claim: `Public source snapshot for ${parsed.title || url}: ${parsed.metaDescription || parsed.text.slice(0, 180)}`,
+          classification: 'verified_fact',
+          sourceUrl: res.finalUrl,
+          documentRef: res.finalUrl,
+          excerpt: parsed.text.slice(0, 600),
+          sourceType: 'live_web',
+          sourceReliability: 75,
+          extractionMethod: 'ssrf-safe-http-extractor',
+        });
+        harvestedIds.push(ev.id);
+        fetchedSummaries.push({ url: res.finalUrl, status: res.status, title: parsed.title, ok: true });
+      } else {
+        fetchedSummaries.push({ url, status: res.status, title: '', ok: false, error: res.error });
+      }
     }
   }
 
@@ -700,10 +708,25 @@ export interface StepLifecycleEvent {
   runId: string;
   stepIndex: number;
   step: WorkflowStepRecord;
+  durationMs?: number;
+  elapsedRunMs?: number;
+  stepDurationsMs?: Record<string, number>;
   result?: StepExecutionResult;
 }
 
 export type StepLifecycleCallback = (event: StepLifecycleEvent) => void;
+
+export function extractRunStepDurations(
+  run: Pick<AgentRunRecord, 'steps'>
+): Record<string, number> {
+  const durations: Record<string, number> = {};
+  for (const step of run.steps) {
+    if (step.status !== 'pending') {
+      durations[step.stepId] = Math.max(0, Math.round(Number(step.durationMs ?? 0)));
+    }
+  }
+  return durations;
+}
 
 export async function executeRunWithLease(
   runId: string,
@@ -739,14 +762,16 @@ export async function executeRunWithLease(
   run.leaseOwner = workerId;
   run.leaseExpiresAt = leaseExpiry;
   run.updatedAt = new Date().toISOString();
-  await upsertSingleAgentRun(run, -1);
 
   const principalScope = {
     orgId: run.orgId,
     role: 'analyst' as const,
     restrictedRoomIds: run.restrictedRoomId ? [run.restrictedRoomId] : [],
   };
-  const orgContext = await loadOrgMemoriesAndEvidence(run.orgId);
+  const [, orgContext] = await Promise.all([
+    upsertSingleAgentRun(run, -1),
+    loadOrgMemoriesAndEvidence(run.orgId),
+  ]);
   const scopedMemories = orgContext.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
   const scopedEvidence = orgContext.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
 
@@ -840,6 +865,7 @@ export async function executeRunWithLease(
     const stepT0 = performance.now();
     run.steps[nextIdx].status = 'running';
     run.steps[nextIdx].startedAt = stepStartedAt;
+    run.steps[nextIdx].durationMs = 0;
     run.leaseExpiresAt = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
     run.updatedAt = stepStartedAt;
 
@@ -850,6 +876,9 @@ export async function executeRunWithLease(
           runId,
           stepIndex: nextIdx,
           step: structuredClone(run.steps[nextIdx]),
+          durationMs: 0,
+          elapsedRunMs: Math.max(0, Math.round(performance.now() - startWall)),
+          stepDurationsMs: extractRunStepDurations(run),
         });
       } catch {
         // Streaming observer failure must never abort control-plane execution
@@ -994,6 +1023,9 @@ export async function executeRunWithLease(
             runId,
             stepIndex: nextIdx,
             step: structuredClone(run.steps[nextIdx]),
+            durationMs,
+            elapsedRunMs: Math.max(0, Math.round(performance.now() - startWall)),
+            stepDurationsMs: extractRunStepDurations(run),
             result,
           });
         } catch {
@@ -1014,6 +1046,9 @@ export async function executeRunWithLease(
           runId,
           stepIndex: nextIdx,
           step: structuredClone(run.steps[nextIdx]),
+          durationMs,
+          elapsedRunMs: Math.max(0, Math.round(performance.now() - startWall)),
+          stepDurationsMs: extractRunStepDurations(run),
           result,
         });
       } catch {
@@ -1034,8 +1069,15 @@ export async function executeRunWithLease(
         ? 0
         : Math.round((supportedClaims / materialClaims) * 100);
 
+    const stepDurationsMs = extractRunStepDurations(run);
+    const totalElapsedMs = Math.max(
+      run.resourceUsage.elapsedMs,
+      Math.round(performance.now() - startWall)
+    );
     const finalOutputs: Record<string, unknown> = {
       stepOutputs: Object.fromEntries(run.steps.map((s) => [s.stepId, s.output ?? {}])),
+      stepDurationsMs,
+      totalElapsedMs,
       linkedEvidenceIds: run.evidenceIds,
       terminationReason: 'all_steps_verified_within_budget',
     };

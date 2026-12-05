@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Send,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type {
@@ -37,26 +36,60 @@ interface ThesisRefineDrawerProps {
   onSelectEvidenceId?: (evidenceId: string) => void;
 }
 
-const REFINABLE_SECTION_OPTIONS: ReadonlyArray<{
+interface SectionOption {
   key: RefinableSection;
   label: string;
   hint: string;
-}> = [
-  { key: 'executive_summary', label: 'Executive Summary', hint: 'Verdict, conviction & top partner recommendations' },
-  { key: 'market_sizing', label: 'Market Sizing (TAM / SAM / SOM)', hint: 'Bottom-up tiers & like-for-like SAM share' },
-  { key: 'unit_economics', label: 'Unit Economics & Payback', hint: 'Contribution margin, CAC, organic share & repeat' },
-  { key: 'value_chain_and_distribution', label: 'Value Chain & Distribution', hint: 'Channel waterfalls, margins & working capital' },
-  { key: 'competitive_moat', label: 'Competitive Moat & Regulatory', hint: 'Compounding advantages & compliance barriers' },
-  { key: 'startup_funnel_and_ranking', label: 'Startup Funnel & Ranking', hint: 'Uncertainty-bounded universe & Safe Bucket' },
-  { key: 'risks_and_bear_case', label: 'Risks & Bear Case', hint: 'Adversarial critic flaws & downside stress' },
-  { key: 'exits_and_returns', label: 'Exits & Venture Returns', hint: '6-outcome MOIC model & entry valuation discipline' },
-  { key: 'go_no_go_decision', label: 'Go / No-Go Decision', hint: 'Falsification triggers & mandatory IC gates' },
+  group: 'core' | 'v5';
+}
+
+const REFINABLE_SECTION_OPTIONS: ReadonlyArray<SectionOption> = [
+  { key: 'executive_summary', label: 'Executive Summary', hint: 'Verdict, conviction & top partner recommendations', group: 'core' },
+  { key: 'market_sizing', label: 'Market Sizing (TAM / SAM / SOM)', hint: 'Bottom-up tiers & like-for-like SAM share', group: 'core' },
+  { key: 'unit_economics', label: 'Unit Economics & Payback', hint: 'Contribution margin, CAC, organic share & repeat', group: 'core' },
+  { key: 'value_chain_and_distribution', label: 'Value Chain & Distribution', hint: 'Channel waterfalls, margins & working capital', group: 'core' },
+  { key: 'competitive_moat', label: 'Competitive Moat & Regulatory', hint: 'Compounding advantages & compliance barriers', group: 'core' },
+  { key: 'startup_funnel_and_ranking', label: 'Startup Funnel & Ranking', hint: 'Uncertainty-bounded universe & Safe Bucket', group: 'core' },
+  { key: 'risks_and_bear_case', label: 'Risks & Bear Case', hint: 'Adversarial critic flaws & downside stress', group: 'core' },
+  { key: 'exits_and_returns', label: 'Exits & Venture Returns', hint: '6-outcome MOIC model & entry valuation discipline', group: 'core' },
+  { key: 'go_no_go_decision', label: 'Go / No-Go Decision', hint: 'Falsification triggers & mandatory IC gates', group: 'core' },
+  {
+    key: 'v5DevilsAdvocate',
+    label: "7-Point Devil's Advocate",
+    hint: 'Skepticism score, fatal flaws & 7 IC grilling challenges',
+    group: 'v5',
+  },
+  {
+    key: 'v5MandateAlignment',
+    label: 'Mandate Alignment',
+    hint: 'Fund DNA fit score, exclusions & entry valuation cap check',
+    group: 'v5',
+  },
+  {
+    key: 'v5ResearchDepth',
+    label: '30-Sec Brief & Value Chain',
+    hint: 'Partner brief, margin pools & non-obvious insights',
+    group: 'v5',
+  },
 ];
+
+const CORE_SECTION_OPTIONS = REFINABLE_SECTION_OPTIONS.filter((o) => o.group === 'core');
+const V5_SECTION_OPTIONS = REFINABLE_SECTION_OPTIONS.filter((o) => o.group === 'v5');
+const V5_SECTION_KEYS = new Set<string>(V5_SECTION_OPTIONS.map((o) => o.key));
+
+function formatSectionLabel(section: string): string {
+  const match = REFINABLE_SECTION_OPTIONS.find((o) => o.key === section);
+  if (match) return match.label;
+  return section.replace(/_/g, ' ');
+}
 
 const SUGGESTED_QUESTIONS: Array<{ label: string; section: RefinableSection }> = [
   { label: 'What breaks the unit economics?', section: 'unit_economics' },
   { label: 'Which claims lack independent verification?', section: 'risks_and_bear_case' },
   { label: 'How sensitive is MOIC to entry valuation?', section: 'exits_and_returns' },
+  { label: 'Why should IC NOT invest right now?', section: 'v5DevilsAdvocate' },
+  { label: 'Where does this align or clash with Fund DNA?', section: 'v5MandateAlignment' },
+  { label: 'What is the non-obvious value-chain profit pool?', section: 'v5ResearchDepth' },
 ];
 
 const TAG_BADGE_CLS: Record<EvidenceTag, string> = {
@@ -275,9 +308,21 @@ export function ThesisRefineDrawer({
       assumptionPatch.customRefinementNote = trimmedNote;
     }
 
+    const isV5Section = V5_SECTION_KEYS.has(section);
+    let refinementInstruction: string | undefined;
+
     if (Object.keys(assumptionPatch).length === 0) {
-      setRegenError('Modify at least one assumption or add a refinement note before regenerating this section.');
-      return;
+      if (isV5Section) {
+        refinementInstruction =
+          section === 'v5MandateAlignment'
+            ? 'Re-evaluate Mandate Alignment against active Fund DNA and latest financial models.'
+            : section === 'v5DevilsAdvocate'
+              ? "Re-run 7-Point Devil's Advocate skepticism audit against current thesis evidence and stress models."
+              : 'Refresh 30-Second Partner Brief, Value-Chain Margin Pools, and Non-Obvious Insights.';
+      } else {
+        setRegenError('Modify at least one assumption or add a refinement note before regenerating this section.');
+        return;
+      }
     }
 
     const prevVersion = thesis.version;
@@ -292,8 +337,9 @@ export function ThesisRefineDrawer({
         body: JSON.stringify({
           mode: 'regenerate',
           section,
-          assumptionPatch,
-          changeReason: `Targeted section regeneration (${section.replace(/_/g, ' ')})`,
+          assumptionPatch: Object.keys(assumptionPatch).length > 0 ? assumptionPatch : undefined,
+          refinementInstruction,
+          changeReason: `Targeted section regeneration (${formatSectionLabel(section)})`,
         }),
       });
       const data = (await res.json()) as RefineThesisSectionResult & { error?: string };
@@ -307,7 +353,7 @@ export function ThesisRefineDrawer({
         fromVersion: prevVersion,
         toVersion: data.thesis.version,
         section: data.section,
-        diffSummary: data.diffSummary || `Regenerated ${data.section.replace(/_/g, ' ')}.`,
+        diffSummary: data.diffSummary || `Regenerated ${formatSectionLabel(data.section)}.`,
         answer: data.answer,
       });
       setCustomNote('');
@@ -329,6 +375,8 @@ export function ThesisRefineDrawer({
       ? Math.min(99, Math.max(1, Math.round((parsedCmPreview + nonCogsVariablePct) * 10) / 10))
       : null;
 
+  const isSelectedV5 = V5_SECTION_KEYS.has(section);
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-[#0F172A]/35 backdrop-blur-[2px]"
@@ -345,7 +393,7 @@ export function ThesisRefineDrawer({
         <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-start justify-between gap-3 bg-[#F9FAFB]">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#1D4ED8] shrink-0" />
+              <FileCheck2 className="h-4 w-4 text-[#1D4ED8] shrink-0" />
               <h2 className="font-display text-base font-semibold text-[#0F172A] truncate">
                 Ask &amp; Refine Section
               </h2>
@@ -399,26 +447,122 @@ export function ThesisRefineDrawer({
 
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-          {/* Shared Section Selector */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="refine-section-select"
-              className="block font-mono text-[11px] uppercase tracking-wider text-[#64748B]"
-            >
-              Target Thesis Section
-            </label>
+          {/* Shared Section Selector (9 Core + 3 Flagship V5 Intelligence Sections) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="refine-section-select"
+                className="block font-mono text-[11px] uppercase tracking-wider text-[#64748B]"
+              >
+                Target Thesis Section (12 Targeted Sections)
+              </label>
+              {isSelectedV5 && (
+                <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/10 border border-[#1D4ED8]/25 font-mono text-[10px] font-semibold text-[#1D4ED8]">
+                  V5 Targeted Intelligence
+                </span>
+              )}
+            </div>
             <select
               id="refine-section-select"
               value={section}
-              onChange={(e) => setSection(e.target.value as RefinableSection)}
+              onChange={(e) => {
+                setSection(e.target.value as RefinableSection);
+                setRegenError(null);
+              }}
               className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E5E7EB] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
             >
-              {REFINABLE_SECTION_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label} — {opt.hint}
-                </option>
-              ))}
+              <optgroup label="Core Thesis Sections (9)">
+                {CORE_SECTION_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label} — {opt.hint}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Flagship V5 Intelligence Sections (3)">
+                {V5_SECTION_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    [V5] {opt.label} — {opt.hint}
+                  </option>
+                ))}
+              </optgroup>
             </select>
+
+            {/* Quick V5 Intelligence Section Pills for 1-click selection */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {V5_SECTION_OPTIONS.map((opt) => {
+                const active = section === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      setSection(opt.key);
+                      setRegenError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] transition ${
+                      active
+                        ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-semibold'
+                        : 'bg-[#F8FAFC] text-[#334155] border-[#E2E8F0] hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Live V5 Context Snapshot when a V5 section is targeted */}
+            {section === 'v5DevilsAdvocate' && thesis.v5DevilsAdvocate && (
+              <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className="uppercase tracking-wider text-[#B91C1C] font-semibold">
+                    Current 7-Point Devil&apos;s Advocate State
+                  </span>
+                  <span className="tabular-nums text-[#0F172A] font-semibold">
+                    Skepticism {thesis.v5DevilsAdvocate.overallSkepticismScore}/100 ·{' '}
+                    {thesis.v5DevilsAdvocate.fatalFlawsCount} fatal flaw(s) ·{' '}
+                    {thesis.v5DevilsAdvocate.verdictImpact.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-[#475569] leading-snug line-clamp-2">
+                  {thesis.v5DevilsAdvocate.executiveBearSummary}
+                </p>
+              </div>
+            )}
+
+            {section === 'v5MandateAlignment' && thesis.v5MandateAlignment && (
+              <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className="uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                    Current Mandate Alignment ({thesis.v5MandateAlignment.fundName})
+                  </span>
+                  <span className="tabular-nums text-[#0F172A] font-semibold">
+                    Fit {thesis.v5MandateAlignment.overallFitScore}/100 ·{' '}
+                    {thesis.v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ')}
+                  </span>
+                </div>
+                <p className="text-[#475569] leading-snug line-clamp-2">
+                  {thesis.v5MandateAlignment.partnerHeadline}
+                </p>
+              </div>
+            )}
+
+            {section === 'v5ResearchDepth' && thesis.v5ResearchDepth && (
+              <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-[11px] space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className="uppercase tracking-wider text-[#0F766E] font-semibold">
+                    Current 30-Sec Brief &amp; Value Chain
+                  </span>
+                  <span className="tabular-nums text-[#0F172A] font-semibold">
+                    {thesis.v5ResearchDepth.valueChainLayers.length} value-chain layers ·{' '}
+                    {thesis.v5ResearchDepth.nonObviousInsights.length} insights
+                  </span>
+                </div>
+                <p className="text-[#475569] leading-snug line-clamp-2">
+                  {thesis.v5ResearchDepth.thirtySecondBrief.oneSentenceHypothesis}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Inline Inspected Citation Card */}
@@ -520,7 +664,7 @@ export function ThesisRefineDrawer({
                       <div className="flex items-start justify-between gap-2">
                         <div className="text-xs font-semibold text-[#0F172A]">{item.question}</div>
                         <span className="px-2 py-0.5 rounded bg-white border border-[#E5E7EB] font-mono text-[10px] text-[#64748B] shrink-0">
-                          {item.section.replace(/_/g, ' ')}
+                          {formatSectionLabel(item.section)}
                         </span>
                       </div>
 
@@ -765,7 +909,9 @@ export function ThesisRefineDrawer({
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] text-[#64748B]">
-                      Updates only selected section · Creates v{thesis.version + 1}
+                      {isSelectedV5
+                        ? `Updates only ${formatSectionLabel(section)} · Creates v${thesis.version + 1}`
+                        : `Updates only selected section · Creates v${thesis.version + 1}`}
                     </span>
                     <button
                       type="submit"
@@ -777,7 +923,11 @@ export function ThesisRefineDrawer({
                       ) : (
                         <RefreshCw className="h-3.5 w-3.5" />
                       )}
-                      {regenerating ? 'Regenerating Section...' : 'Regenerate Section'}
+                      {regenerating
+                        ? 'Regenerating Section...'
+                        : isSelectedV5
+                          ? `Regenerate ${formatSectionLabel(section)}`
+                          : 'Regenerate Section'}
                     </button>
                   </div>
                 </form>
@@ -789,7 +939,7 @@ export function ThesisRefineDrawer({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E]">
                       <CheckCircle2 className="h-4 w-4" />
-                      Section Regenerated &amp; Saved
+                      {formatSectionLabel(lastRegen.section)} Regenerated &amp; Saved
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#0F766E]/30 font-mono text-[11px] font-semibold text-[#0F766E]">
                       v{lastRegen.fromVersion} → v{lastRegen.toVersion}
@@ -831,7 +981,7 @@ export function ThesisRefineDrawer({
                       >
                         <div className="flex items-center justify-between font-mono text-[10px] text-[#64748B]">
                           <span className="text-[#1D4ED8] font-semibold uppercase">
-                            v{entry.thesisVersion} · {entry.section.replace(/_/g, ' ')}
+                            v{entry.thesisVersion} · {formatSectionLabel(entry.section)}
                           </span>
                           <span>{entry.refinedAt.slice(0, 10)}</span>
                         </div>

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   FileUp,
@@ -16,7 +17,6 @@ import {
   Scale,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -32,6 +32,14 @@ import type {
   FundDnaParameters23,
   RankOverlapGuardV4,
 } from '@/lib/radar/v4Types';
+
+const ACTIVE_MANDATE_LAUNCH_STORAGE_KEY = 'thesisradar:activeFundDnaLaunchContext';
+const DEFAULT_SHORTLIST_THRESHOLD = 68;
+const DEFAULT_SAFE_BUCKET_FLOOR = 45;
+
+export interface FundDnaStudioViewProps {
+  onLaunchResearch?: (mandate: FundDnaMandateV4 | null) => void;
+}
 
 type DnaTab = 'parameters' | 'rules' | 'extract' | 'sandbox' | 'history';
 
@@ -106,16 +114,22 @@ function formatCsvList(items: string[]): string {
   return items.join(', ');
 }
 
-export function FundDnaStudioView() {
+export function FundDnaStudioView({ onLaunchResearch }: FundDnaStudioViewProps = {}) {
   const [activeTab, setActiveTab] = useState<DnaTab>('parameters');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [launchingResearch, setLaunchingResearch] = useState(false);
+  const [thresholdsDirty, setThresholdsDirty] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'ok' | 'warn' | 'err' } | null>(null);
 
   const [activeMandate, setActiveMandate] = useState<FundDnaMandateV4 | null>(null);
   const [mandates, setMandates] = useState<FundDnaMandateV4[]>([]);
   const [versionHistory, setVersionHistory] = useState<VersionHistoryRow[]>([]);
   const [parameterKeys23, setParameterKeys23] = useState<string[]>([]);
+
+  // Configurable Rubric Decision Thresholds (paired with Rubric Studio)
+  const [shortlistThreshold, setShortlistThreshold] = useState<number>(DEFAULT_SHORTLIST_THRESHOLD);
+  const [safeBucketFloor, setSafeBucketFloor] = useState<number>(DEFAULT_SAFE_BUCKET_FLOOR);
 
   // Editable Fund DNA form state
   const [mandateId, setMandateId] = useState<string | undefined>(undefined);
@@ -168,6 +182,39 @@ export function FundDnaStudioView() {
   const [runningSandbox, setRunningSandbox] = useState(false);
   const [sandboxResult, setSandboxResult] = useState<SandboxResult | null>(null);
 
+  const clampThresholds = useCallback((nextShortlist: number, nextSafeFloor: number) => {
+    const sl = Math.max(20, Math.min(98, Math.round(Number.isFinite(nextShortlist) ? nextShortlist : DEFAULT_SHORTLIST_THRESHOLD)));
+    const sf = Math.max(10, Math.min(sl - 1, Math.round(Number.isFinite(nextSafeFloor) ? nextSafeFloor : DEFAULT_SAFE_BUCKET_FLOOR)));
+    return { shortlistThreshold: sl, safeBucketFloor: sf };
+  }, []);
+
+  const persistMandateContextForResearch = useCallback(
+    (mandate: FundDnaMandateV4 | null, sl: number, sf: number) => {
+      if (typeof window === 'undefined') return;
+      try {
+        if (mandate) {
+          window.sessionStorage.setItem(
+            ACTIVE_MANDATE_LAUNCH_STORAGE_KEY,
+            JSON.stringify({
+              mandate,
+              shortlistThreshold: sl,
+              safeBucketFloor: sf,
+              launchedAt: new Date().toISOString(),
+            })
+          );
+        }
+        window.dispatchEvent(
+          new CustomEvent('thesisradar-fund-dna-updated', {
+            detail: { mandate, shortlistThreshold: sl, safeBucketFloor: sf },
+          })
+        );
+      } catch {
+        // Ignore storage quota errors in restricted browsers
+      }
+    },
+    []
+  );
+
   const hydrateFromMandate = useCallback((m: FundDnaMandateV4) => {
     setMandateId(m.id);
     setMandateName(m.name);
@@ -187,12 +234,16 @@ export function FundDnaStudioView() {
     setSandboxValCap(m.parameters.entryValuationCap);
     setSandboxGmFloor(m.parameters.grossMarginFloorPct);
     setSandboxCheckMax(m.parameters.targetCheckMax);
+    setThresholdsDirty(false);
   }, []);
 
   const loadFundDna = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/fund-dna', { cache: 'no-store' });
+      const [res, rubRes] = await Promise.all([
+        fetch('/api/fund-dna', { cache: 'no-store' }),
+        fetch('/api/rubrics', { cache: 'no-store' }).catch(() => null),
+      ]);
       if (!res.ok) {
         setStatusBanner({ text: 'Could not load Fund DNA configuration.', tone: 'err' });
         return;
@@ -204,10 +255,37 @@ export function FundDnaStudioView() {
       const list = Array.isArray(data.mandates) ? (data.mandates as FundDnaMandateV4[]) : [];
       setMandates(list);
       setVersionHistory(Array.isArray(data.versionHistory) ? (data.versionHistory as VersionHistoryRow[]) : []);
-      if (data.activeMandate) {
-        const active = data.activeMandate as FundDnaMandateV4;
+
+      let resolvedShortlist = DEFAULT_SHORTLIST_THRESHOLD;
+      let resolvedSafeFloor = DEFAULT_SAFE_BUCKET_FLOOR;
+      const active = (data.activeMandate as FundDnaMandateV4 | null) ?? null;
+
+      if (rubRes && rubRes.ok) {
+        const rubData = await rubRes.json();
+        const rubList = Array.isArray(rubData.rubrics)
+          ? (rubData.rubrics as Array<{ id: string; shortlistThreshold?: number; safeBucketFloor?: number }>)
+          : [];
+        const matchedRubric =
+          (active ? rubList.find((r) => r.id === active.rubricId) : undefined) ??
+          rubList[0] ??
+          (rubData.defaultTemplate as { shortlistThreshold?: number; safeBucketFloor?: number } | undefined);
+        if (matchedRubric) {
+          const clamped = clampThresholds(
+            matchedRubric.shortlistThreshold ?? DEFAULT_SHORTLIST_THRESHOLD,
+            matchedRubric.safeBucketFloor ?? DEFAULT_SAFE_BUCKET_FLOOR
+          );
+          resolvedShortlist = clamped.shortlistThreshold;
+          resolvedSafeFloor = clamped.safeBucketFloor;
+        }
+      }
+
+      setShortlistThreshold(resolvedShortlist);
+      setSafeBucketFloor(resolvedSafeFloor);
+
+      if (active) {
         setActiveMandate(active);
         hydrateFromMandate(active);
+        persistMandateContextForResearch(active, resolvedShortlist, resolvedSafeFloor);
       } else {
         setActiveMandate(null);
         if (data.defaultParameters) setParams(data.defaultParameters as FundDnaParameters23);
@@ -220,7 +298,7 @@ export function FundDnaStudioView() {
     } finally {
       setLoading(false);
     }
-  }, [hydrateFromMandate]);
+  }, [hydrateFromMandate, clampThresholds, persistMandateContextForResearch]);
 
   useEffect(() => {
     void loadFundDna();
@@ -230,6 +308,34 @@ export function FundDnaStudioView() {
     () => criteria.reduce((acc, c) => acc + c.weightPct, 0),
     [criteria]
   );
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (thresholdsDirty) return true;
+    if (!activeMandate) return false;
+    return (
+      mandateName !== activeMandate.name ||
+      philosophy !== (activeMandate.philosophy || '') ||
+      JSON.stringify(params) !== JSON.stringify(activeMandate.parameters) ||
+      JSON.stringify(criteria) !== JSON.stringify(activeMandate.weightedCriteria) ||
+      JSON.stringify(mandatoryGates) !== JSON.stringify(activeMandate.mandatoryGates) ||
+      JSON.stringify(softPreferences) !== JSON.stringify(activeMandate.softPreferences) ||
+      JSON.stringify(exclusions) !== JSON.stringify(activeMandate.exclusions) ||
+      JSON.stringify(exploratoryHypotheses) !== JSON.stringify(activeMandate.exploratoryHypotheses) ||
+      JSON.stringify(dataConditions) !== JSON.stringify(activeMandate.dataDependentConditions)
+    );
+  }, [
+    thresholdsDirty,
+    activeMandate,
+    mandateName,
+    philosophy,
+    params,
+    criteria,
+    mandatoryGates,
+    softPreferences,
+    exclusions,
+    exploratoryHypotheses,
+    dataConditions,
+  ]);
 
   const sandboxWeightTotal = useMemo(
     () => Object.values(sandboxWeights).reduce((a, b) => a + b, 0),
@@ -246,14 +352,76 @@ export function FundDnaStudioView() {
     }).length;
   }, [params, parameterKeys23]);
 
-  async function handleSaveActiveMandate() {
+  async function saveRubricThresholdsForMandate(
+    mandate: FundDnaMandateV4,
+    sl: number,
+    sf: number
+  ): Promise<void> {
+    const isInr = mandate.parameters.currency === 'INR';
+    const currencyCode = isInr ? 'INR_CR' : 'USD_M';
+    const avgCheck =
+      Math.round(((mandate.parameters.targetCheckMin + mandate.parameters.targetCheckMax) / 2) * 10) / 10;
+    await fetch('/api/rubrics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save',
+        rubric: {
+          id: mandate.rubricId || undefined,
+          name: `${mandate.name} Rubric`,
+          description: mandate.philosophy || `Fund DNA rubric for ${mandate.parameters.fundName}`,
+          shortlistThreshold: sl,
+          safeBucketFloor: sf,
+          criteria: mandate.weightedCriteria,
+          mandatoryGates: mandate.mandatoryGates,
+          softPreferences: mandate.softPreferences,
+          exclusions: mandate.exclusions,
+          exploratoryHypotheses: mandate.exploratoryHypotheses,
+          fundParameters: {
+            fundName: mandate.parameters.fundName,
+            currency: currencyCode,
+            currencySymbol: isInr ? '₹' : '$',
+            unitLabel: isInr ? 'cr' : 'M',
+            fxInrPerUsd: 94,
+            checkSize: Math.max(0.5, avgCheck),
+            entryPostMoney: mandate.parameters.entryValuationCap,
+            fundSize: mandate.parameters.fundSize,
+            targetRevenueScale: isInr ? 1000 : 100,
+            horizonYears: mandate.parameters.fundHorizonYears,
+            stageFocus: mandate.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed',
+            geographyFocus: mandate.parameters.geographyFocus.join(', ') || 'India',
+          },
+        },
+      }),
+    }).catch(() => {
+      // Non-fatal if rubric sync skipped
+    });
+  }
+
+  async function handleSaveActiveMandate(overrideMandate?: FundDnaMandateV4): Promise<FundDnaMandateV4 | null> {
     setSaving(true);
     setStatusBanner(null);
-    try {
-      const res = await fetch('/api/fund-dna', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+    const clamped = clampThresholds(shortlistThreshold, safeBucketFloor);
+    setShortlistThreshold(clamped.shortlistThreshold);
+    setSafeBucketFloor(clamped.safeBucketFloor);
+
+    const payload = overrideMandate
+      ? {
+          action: 'save',
+          id: overrideMandate.id,
+          name: overrideMandate.name,
+          philosophy: overrideMandate.philosophy,
+          status: 'active',
+          parameters: overrideMandate.parameters,
+          weightedCriteria: overrideMandate.weightedCriteria,
+          mandatoryGates: overrideMandate.mandatoryGates,
+          softPreferences: overrideMandate.softPreferences,
+          exploratoryHypotheses: overrideMandate.exploratoryHypotheses,
+          dataDependentConditions: overrideMandate.dataDependentConditions,
+          exclusions: overrideMandate.exclusions,
+          diffSummary: `Activated mandate "${overrideMandate.name}" (Shortlist >= ${clamped.shortlistThreshold}, Safe Bucket >= ${clamped.safeBucketFloor}).`,
+        }
+      : {
           action: 'save',
           id: mandateId,
           name: mandateName.trim() || params.fundName,
@@ -266,27 +434,122 @@ export function FundDnaStudioView() {
           exploratoryHypotheses,
           dataDependentConditions: dataConditions,
           exclusions,
-          diffSummary: diffSummary.trim() || undefined,
-        }),
+          diffSummary:
+            diffSummary.trim() ||
+            `Updated Fund DNA (Shortlist >= ${clamped.shortlistThreshold}, Safe Bucket >= ${clamped.safeBucketFloor}).`,
+        };
+
+    try {
+      const res = await fetch('/api/fund-dna', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !data.mandate) {
         setStatusBanner({
           text: data.error || 'Could not save Fund DNA.',
           tone: 'err',
         });
-        return;
+        return null;
       }
+      const savedMandate = data.mandate as FundDnaMandateV4;
+      await saveRubricThresholdsForMandate(
+        savedMandate,
+        clamped.shortlistThreshold,
+        clamped.safeBucketFloor
+      );
+
+      // Immediately update local state so there is zero stale window before refresh settles
+      setActiveMandate(savedMandate);
+      hydrateFromMandate(savedMandate);
+      setMandates((prev) => {
+        const rest = prev
+          .filter((m) => m.id !== savedMandate.id)
+          .map((m) => (m.status === 'active' ? { ...m, status: 'archived' as const } : m));
+        return [savedMandate, ...rest];
+      });
+      persistMandateContextForResearch(
+        savedMandate,
+        clamped.shortlistThreshold,
+        clamped.safeBucketFloor
+      );
       setDiffSummary('');
+      setThresholdsDirty(false);
       setStatusBanner({
-        text: `Saved & activated "${data.mandate.name}" (v${data.mandate.version}) across 23 parameters.`,
+        text: `Saved & activated "${savedMandate.name}" (v${savedMandate.version}) · Shortlist >= ${clamped.shortlistThreshold}, Safe Bucket >= ${clamped.safeBucketFloor}.`,
         tone: 'ok',
       });
       await loadFundDna();
+      return savedMandate;
     } catch {
       setStatusBanner({ text: 'Network error saving Fund DNA.', tone: 'err' });
+      return null;
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleLaunchResearchUnderMandate() {
+    setLaunchingResearch(true);
+    try {
+      let targetMandate = activeMandate;
+      if (!targetMandate || hasUnsavedChanges) {
+        const saved = await handleSaveActiveMandate();
+        if (saved) targetMandate = saved;
+      }
+
+      const clamped = clampThresholds(shortlistThreshold, safeBucketFloor);
+      const effectiveMandate: FundDnaMandateV4 = targetMandate ?? {
+        id: mandateId || 'fdna_draft_launch',
+        orgId: 'active',
+        fundId: 'fund_active',
+        rubricId: 'rub_active',
+        name: mandateName.trim() || params.fundName,
+        philosophy: philosophy.trim(),
+        version: 1,
+        status: 'active',
+        parameters: params,
+        weightedCriteria: criteria,
+        mandatoryGates,
+        softPreferences,
+        exploratoryHypotheses,
+        dataDependentConditions: dataConditions,
+        exclusions,
+        createdBy: 'workspace-user',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      persistMandateContextForResearch(
+        effectiveMandate,
+        clamped.shortlistThreshold,
+        clamped.safeBucketFloor
+      );
+
+      if (onLaunchResearch) {
+        onLaunchResearch(effectiveMandate);
+        return;
+      }
+
+      // Seamlessly navigate to the mounted ThesisRadarApp research launcher without reloading
+      if (typeof document !== 'undefined') {
+        const headerButtons = Array.from(document.querySelectorAll('header button'));
+        const newThesisBtn = headerButtons.find((btn) => {
+          const txt = (btn.textContent || '').trim();
+          return txt === 'New Thesis' || txt === 'New' || txt.includes('New Thesis');
+        }) as HTMLButtonElement | undefined;
+        if (newThesisBtn) {
+          newThesisBtn.click();
+          return;
+        }
+      }
+      setStatusBanner({
+        text: `Active mandate "${effectiveMandate.name}" locked in for research. Open New Thesis to launch.`,
+        tone: 'ok',
+      });
+    } finally {
+      setLaunchingResearch(false);
     }
   }
 
@@ -364,9 +627,22 @@ export function FundDnaStudioView() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Confirmation failed.');
+      const confirmedMandate = data.mandate as FundDnaMandateV4;
       setProposal(null);
+      setActiveMandate(confirmedMandate);
+      hydrateFromMandate(confirmedMandate);
+      await saveRubricThresholdsForMandate(
+        confirmedMandate,
+        shortlistThreshold,
+        safeBucketFloor
+      );
+      persistMandateContextForResearch(
+        confirmedMandate,
+        shortlistThreshold,
+        safeBucketFloor
+      );
       setStatusBanner({
-        text: `Human confirmation recorded: "${data.mandate.name}" (v${data.mandate.version}) is now active.`,
+        text: `Human confirmation recorded: "${confirmedMandate.name}" (v${confirmedMandate.version}) is now active.`,
         tone: 'ok',
       });
       await loadFundDna();
@@ -417,6 +693,131 @@ export function FundDnaStudioView() {
     params.currency === 'INR' ? '₹' : params.currency === 'EUR' ? '€' : params.currency === 'GBP' ? '£' : '$';
   const unitLabel = params.currency === 'INR' ? 'cr' : 'M';
 
+  const renderDecisionThresholdsCard = () => (
+    <section className="espresso-card rounded-2xl p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-sm font-bold text-[#0F172A] uppercase tracking-wide flex items-center gap-2">
+            <Scale className="h-4 w-4 text-[#1D4ED8]" />
+            Rubric Decision Thresholds (Shortlist &amp; Safe-Bucket Cutoffs)
+          </h2>
+          <p className="text-xs text-[#64748B] mt-0.5">
+            Controls automatic startup disposition bands during scoring and thesis screening. Missing data remains protected via uncertainty bounds rather than triggering false rejections.
+          </p>
+        </div>
+        <span className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] tabular-nums text-[#0F172A]">
+          Shortlist &ge; {shortlistThreshold} · Safe Bucket {safeBucketFloor}–{shortlistThreshold - 1}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="fund-dna-shortlist-threshold" className="font-mono text-[10px] uppercase font-semibold text-[#0F766E]">
+              Shortlist Threshold (shortlistThreshold)
+            </label>
+            <input
+              id="fund-dna-shortlist-threshold"
+              type="number"
+              min={20}
+              max={98}
+              value={shortlistThreshold}
+              onChange={(e) => {
+                const next = clampThresholds(Number(e.target.value), safeBucketFloor);
+                setShortlistThreshold(next.shortlistThreshold);
+                setSafeBucketFloor(next.safeBucketFloor);
+                setThresholdsDirty(true);
+              }}
+              className="w-16 px-2 py-1 rounded-lg bg-white border border-[#CBD5E1] font-mono text-xs text-right font-bold text-[#0F766E] tabular-nums"
+            />
+          </div>
+          <input
+            type="range"
+            min={20}
+            max={98}
+            step={1}
+            value={shortlistThreshold}
+            onChange={(e) => {
+              const next = clampThresholds(Number(e.target.value), safeBucketFloor);
+              setShortlistThreshold(next.shortlistThreshold);
+              setSafeBucketFloor(next.safeBucketFloor);
+              setThresholdsDirty(true);
+            }}
+            className="w-full cobalt-slider"
+          />
+          <div className="text-[11px] text-[#475569]">
+            Companies clearing mandatory gates with Opportunity Quality &ge; <strong className="font-mono">{shortlistThreshold}/100</strong> advance directly to <strong>Shortlisted</strong>.
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="fund-dna-safe-bucket-floor" className="font-mono text-[10px] uppercase font-semibold text-[#B45309]">
+              Safe-Bucket Floor (safeBucketFloor)
+            </label>
+            <input
+              id="fund-dna-safe-bucket-floor"
+              type="number"
+              min={10}
+              max={Math.max(10, shortlistThreshold - 1)}
+              value={safeBucketFloor}
+              onChange={(e) => {
+                const next = clampThresholds(shortlistThreshold, Number(e.target.value));
+                setShortlistThreshold(next.shortlistThreshold);
+                setSafeBucketFloor(next.safeBucketFloor);
+                setThresholdsDirty(true);
+              }}
+              className="w-16 px-2 py-1 rounded-lg bg-white border border-[#CBD5E1] font-mono text-xs text-right font-bold text-[#B45309] tabular-nums"
+            />
+          </div>
+          <input
+            type="range"
+            min={10}
+            max={Math.max(10, shortlistThreshold - 1)}
+            step={1}
+            value={safeBucketFloor}
+            onChange={(e) => {
+              const next = clampThresholds(shortlistThreshold, Number(e.target.value));
+              setShortlistThreshold(next.shortlistThreshold);
+              setSafeBucketFloor(next.safeBucketFloor);
+              setThresholdsDirty(true);
+            }}
+            className="w-full cobalt-slider"
+          />
+          <div className="text-[11px] text-[#475569]">
+            Borderline startups scoring <strong className="font-mono">{safeBucketFloor}–{shortlistThreshold - 1}</strong> are preserved in the <strong>Safe Bucket</strong> with measurable bring-back triggers instead of silently discarded.
+          </div>
+        </div>
+      </div>
+
+      {/* Live 3-Band Score Disposition Spectrum */}
+      <div className="space-y-1.5">
+        <div className="h-2.5 w-full rounded-full overflow-hidden flex border border-[#E2E8F0]">
+          <div
+            style={{ width: `${safeBucketFloor}%` }}
+            className="bg-[#B91C1C]/75"
+            title={`Below Safe-Bucket Floor: 0–${safeBucketFloor - 1}`}
+          />
+          <div
+            style={{ width: `${Math.max(1, shortlistThreshold - safeBucketFloor)}%` }}
+            className="bg-[#B45309]/80"
+            title={`Safe Bucket Band: ${safeBucketFloor}–${shortlistThreshold - 1}`}
+          />
+          <div
+            style={{ width: `${Math.max(1, 100 - shortlistThreshold)}%` }}
+            className="bg-[#0F766E]"
+            title={`Shortlist Bar: ${shortlistThreshold}–100`}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#64748B]">
+          <span className="text-[#B91C1C]">0–{safeBucketFloor - 1}: Pass / Below Floor</span>
+          <span className="text-[#B45309]">{safeBucketFloor}–{shortlistThreshold - 1}: Safe Bucket (Bring-Back Trigger)</span>
+          <span className="text-[#0F766E]">{shortlistThreshold}–100: Shortlisted for IC Diligence</span>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -424,27 +825,32 @@ export function FundDnaStudioView() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F]">
-                Project Ascension V4 · 23-Parameter Fund DNA Studio
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                Fund DNA Studio · 23 Parameters &amp; Rubric Thresholds
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/35 font-mono text-[10px] text-[#17694A]">
+              <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] text-[#0F766E] tabular-nums">
                 {populatedParamCount}/23 Parameters Configured
               </span>
               {activeMandate ? (
-                <span className="px-2 py-0.5 rounded bg-[#DFE6E2] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12]">
-                  Active: v{activeMandate.version} · {activeMandate.status.toUpperCase()}
+                <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#CBD5E1] font-mono text-[10px] text-[#0F172A] tabular-nums">
+                  Active: {activeMandate.name} · v{activeMandate.version}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded bg-[#8A5A12]/15 border border-[#8A5A12]/35 font-mono text-[10px] text-[#8A5A12]">
+                <span className="px-2 py-0.5 rounded bg-[#B45309]/10 border border-[#B45309]/30 font-mono text-[10px] text-[#B45309]">
                   Unsaved Default Draft
                 </span>
               )}
+              {hasUnsavedChanges && (
+                <span className="px-2 py-0.5 rounded bg-[#B45309]/10 border border-[#B45309]/30 font-mono text-[10px] text-[#B45309]">
+                  Unsaved Changes
+                </span>
+              )}
             </div>
-            <h1 className="font-display text-2xl font-bold text-[#14171A]">
+            <h1 className="font-display text-2xl font-bold text-[#0F172A]">
               Institutional Fund DNA, Mandate Rules &amp; Visual Ranking Sandbox
             </h1>
-            <p className="text-xs text-[#3F4542] max-w-3xl">
-              Configure all 23 fund economics, stage/geo/sector mandates, mandatory gates, anti-thesis exclusions, data-dependent conditions, confirmation-gated PDF extraction, and non-mutating sandbox simulations.
+            <p className="text-xs text-[#475569] max-w-3xl">
+              Configure all 23 fund economics, stage/geo/sector mandates, Shortlist &amp; Safe-Bucket thresholds, mandatory gates, anti-thesis exclusions, data-dependent conditions, confirmation-gated PDF extraction, and non-mutating sandbox simulations.
             </p>
           </div>
 
@@ -452,7 +858,7 @@ export function FundDnaStudioView() {
             <button
               type="button"
               onClick={() => void loadFundDna()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#3F4542] hover:text-[#14171A]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs text-[#334155] hover:text-[#0F172A] transition"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -461,22 +867,35 @@ export function FundDnaStudioView() {
               type="button"
               disabled={saving}
               onClick={() => void handleSaveActiveMandate()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-60 transition"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save &amp; Version Active DNA
+              Save &amp; Activate DNA
+            </button>
+            <button
+              type="button"
+              disabled={launchingResearch || saving}
+              onClick={() => void handleLaunchResearchUnderMandate()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-60 transition shadow-sm"
+            >
+              {launchingResearch ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ArrowRight className="h-3.5 w-3.5" />
+              )}
+              Launch Research Under This Mandate →
             </button>
           </div>
         </div>
 
         {/* Sub-Tabs */}
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#BECEC6]">
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#E2E8F0]">
           {(
             [
-              { id: 'parameters', label: '1. 23-Parameter DNA', icon: Sliders },
-              { id: 'rules', label: '2. Gates, Criteria & Conditions', icon: Scale },
+              { id: 'parameters', label: '1. 23-Parameter DNA & Thresholds', icon: Sliders },
+              { id: 'rules', label: '2. Gates, Criteria & Cutoffs', icon: Scale },
               { id: 'extract', label: '3. Document Extraction (Gated)', icon: FileUp },
-              { id: 'sandbox', label: '4. Visual Ranking Sandbox', icon: Sparkles },
+              { id: 'sandbox', label: '4. Visual Ranking Sandbox', icon: Layers },
               { id: 'history', label: `5. Versions & Drafts (${mandates.length})`, icon: History },
             ] as Array<{ id: DnaTab; label: string; icon: React.ComponentType<{ className?: string }> }>
           ).map((t) => {
@@ -488,8 +907,8 @@ export function FundDnaStudioView() {
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   activeTab === t.id
-                    ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
-                    : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
+                    ? 'bg-[#1D4ED8] text-white font-semibold'
+                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -503,10 +922,10 @@ export function FundDnaStudioView() {
           <div
             className={`rounded-xl px-3.5 py-2.5 text-xs border ${
               statusBanner.tone === 'ok'
-                ? 'bg-[#17694A]/10 border-[#17694A]/40 text-[#14171A]'
+                ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#0F172A]'
                 : statusBanner.tone === 'warn'
-                  ? 'bg-[#8A5A12]/10 border-[#8A5A12]/40 text-[#14171A]'
-                  : 'bg-[#B3122A]/15 border-[#B3122A]/45 text-[#14171A]'
+                  ? 'bg-[#B45309]/10 border-[#B45309]/35 text-[#0F172A]'
+                  : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#0F172A]'
             }`}
           >
             {statusBanner.text}
@@ -517,6 +936,7 @@ export function FundDnaStudioView() {
       {/* TAB 1: 23-PARAMETER FUND DNA */}
       {activeTab === 'parameters' && (
         <div className="space-y-4">
+          {renderDecisionThresholdsCard()}
           <section className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -851,6 +1271,7 @@ export function FundDnaStudioView() {
       {/* TAB 2: MANDATORY GATES, WEIGHTED CRITERIA, SOFT PREFERENCES, EXCLUSIONS & DATA-DEPENDENT CONDITIONS */}
       {activeTab === 'rules' && (
         <div className="space-y-4">
+          {renderDecisionThresholdsCard()}
           {/* Weighted Criteria */}
           <section className="espresso-card rounded-2xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1262,9 +1683,9 @@ export function FundDnaStudioView() {
               type="button"
               disabled={extracting || !rawMandateText.trim()}
               onClick={() => void handleExtractText()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
             >
-              {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {extracting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sliders className="h-3.5 w-3.5" />}
               Extract Draft Mandate Proposal
             </button>
           </div>
@@ -1365,9 +1786,9 @@ export function FundDnaStudioView() {
                 type="button"
                 disabled={runningSandbox}
                 onClick={() => void handleRunSandbox()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-60 transition"
               >
-                {runningSandbox ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {runningSandbox ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Layers className="h-3.5 w-3.5" />}
                 Run What-If Re-Rank Simulation
               </button>
             </div>
@@ -1567,7 +1988,7 @@ export function FundDnaStudioView() {
                           hydrateFromMandate(m);
                           setActiveTab('parameters');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-[#DFE6E2] border border-[#B3C6BC] text-[11px] text-[#14171A]"
+                        className="px-2.5 py-1 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-[11px] text-[#0F172A] transition"
                       >
                         Load into Editor
                       </button>
@@ -1576,10 +1997,21 @@ export function FundDnaStudioView() {
                           type="button"
                           disabled={confirmingDraft}
                           onClick={() => void handleConfirmDraft(m.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-[11px]"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-[11px] transition"
                         >
                           <CheckCircle2 className="h-3 w-3" />
                           Confirm &amp; Activate
+                        </button>
+                      )}
+                      {m.status === 'archived' && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleSaveActiveMandate(m)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-[11px] transition"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Activate Mandate
                         </button>
                       )}
                     </div>

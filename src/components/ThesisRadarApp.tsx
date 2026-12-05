@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import {
   BookOpen,
   Scale,
@@ -13,6 +14,7 @@ import {
   X,
   Loader2,
   ChevronDown,
+  ChevronRight,
   Check,
   Plus,
   Building2,
@@ -125,13 +127,54 @@ const ARCHIVAL_COBALT_THEME: PlatformTheme = {
   accentText: 'text-white',
   accentBorder: 'border-[#1D4ED8]',
   panelBg: 'bg-white/95',
-  cardBg: 'bg-[#F9FAFB]',
-  borderColor: 'border-[#E5E7EB]',
+  cardBg: 'bg-[#F8FAFC]',
+  borderColor: 'border-[#E2E8F0]',
   primaryText: 'text-[#0F172A]',
-  mutedText: 'text-[#475569]',
+  mutedText: 'text-[#334155]',
 };
 
 type PrimaryNavId = 'research' | 'library' | 'startups' | 'fund-dna';
+
+interface WorkflowBreadcrumbStep {
+  id: 'mandate' | 'research' | 'startups' | 'diligence' | 'ic';
+  num: string;
+  label: string;
+}
+
+const WORKFLOW_STEPS: WorkflowBreadcrumbStep[] = [
+  { id: 'mandate', num: '01', label: 'Fund DNA' },
+  { id: 'research', num: '02', label: 'Research' },
+  { id: 'startups', num: '03', label: 'Startups' },
+  { id: 'diligence', num: '04', label: 'Reader' },
+  { id: 'ic', num: '05', label: 'Compare' },
+];
+
+function getActiveWorkflowStepId(
+  view: ActiveView,
+  libraryMode: LibraryMode
+): WorkflowBreadcrumbStep['id'] | null {
+  if (view === 'fund-dna' || view === 'rubrics' || view === 'backtest') return 'mandate';
+  if (view === 'home' || view === 'new-thesis' || view === 'research-workspace') return 'research';
+  if (view === 'company-profiles' || view === 'radar' || view === 'scout' || view === 'pipeline') {
+    return 'startups';
+  }
+  if (view === 'reader' || view === 'tracker') return 'diligence';
+  if (view === 'library') return libraryMode === 'compare' ? 'ic' : 'diligence';
+  return null;
+}
+
+function getCompactWorkspaceLabel(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === 'Primary Investment Workspace') {
+    return 'Workspace';
+  }
+  return trimmed;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 const MORE_MENU_ITEMS: Array<{
   id: ActiveView;
@@ -368,6 +411,7 @@ export function ThesisRadarApp({
 
   const wsDropdownRef = useRef<HTMLDivElement>(null);
   const moreDropdownRef = useRef<HTMLDivElement>(null);
+  const viewContainerRef = useRef<HTMLDivElement>(null);
 
   const activeWorkspace = useMemo<FundWorkspace>(() => {
     return (
@@ -567,6 +611,9 @@ export function ThesisRadarApp({
         expectedMoic: doc.ventureReturns.expectedMoic,
         currencySymbol: doc.rubric.fundParameters.currencySymbol,
         unitLabel: doc.rubric.fundParameters.unitLabel,
+        mandateFitScore: doc.v5MandateAlignment?.overallFitScore,
+        mandateAlignmentVerdict: doc.v5MandateAlignment?.alignmentVerdict,
+        updatedAt: doc.updatedAt,
       };
       setOrgTheses((prev) => [summary, ...prev.filter((x) => x.id !== doc.id)]);
       void refreshOrgTheses();
@@ -602,8 +649,21 @@ export function ThesisRadarApp({
   }, []);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    if (typeof window === 'undefined') return;
+    const reduced = prefersReducedMotion();
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    if (!reduced && viewContainerRef.current) {
+      gsap.fromTo(
+        viewContainerRef.current,
+        { opacity: 0.92, y: 4 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.2,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        }
+      );
     }
   }, [activeView, activeThesis?.id]);
 
@@ -1338,6 +1398,30 @@ export function ThesisRadarApp({
   const tier1Count = runResult?.summary.tier1Count ?? 0;
   const hypeCount = runResult?.summary.hypeTrapsCaught ?? 0;
   const primaryGroup = getPrimaryNavGroup(activeView);
+  const activeWorkflowStepId = getActiveWorkflowStepId(activeView, libraryMode);
+  const compactWorkspaceLabel = getCompactWorkspaceLabel(activeWorkspace.name);
+
+  const handleWorkflowStepClick = useCallback(
+    (stepId: WorkflowBreadcrumbStep['id']) => {
+      if (stepId === 'mandate') {
+        setActiveView('fund-dna');
+      } else if (stepId === 'research') {
+        setActiveView('home');
+      } else if (stepId === 'startups') {
+        setActiveView('company-profiles');
+      } else if (stepId === 'diligence') {
+        if (activeThesis) {
+          setActiveView('reader');
+        } else {
+          const targetId = orgTheses[0]?.id ?? referenceCaseSummary.id;
+          void handleOpenThesis(targetId);
+        }
+      } else if (stepId === 'ic') {
+        handleOpenCompare();
+      }
+    },
+    [activeThesis, orgTheses, referenceCaseSummary.id, handleOpenThesis, handleOpenCompare]
+  );
 
   const subNavItems = useMemo<
     Array<{ id: string; label: string; active: boolean; onClick: () => void }>
@@ -1429,24 +1513,26 @@ export function ThesisRadarApp({
     return [];
   }, [primaryGroup, activeView, libraryMode]);
 
+  const showSecondaryStrip = subNavItems.length > 0 || activeView !== 'home';
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F9FAFB] text-[#0F172A] overflow-x-clip">
-      {/* Single Serene 56px Sticky Frosted-White Top Command Bar */}
-      <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-[#E5E7EB]">
-        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] overflow-x-clip">
+      {/* Single Calm 56px Sticky Institutional Top Bar */}
+      <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
+        <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Cobalt Radar Aperture Emblem + Wordmark */}
           <button
             type="button"
             onClick={() => setActiveView('home')}
-            className="flex items-center gap-2.5 shrink-0 group text-left"
+            className="flex items-center gap-2.5 shrink-0 group text-left min-h-[44px] sm:min-h-0"
           >
             <RadarApertureEmblem />
-            <span className="font-display text-[15px] font-bold tracking-tight text-[#0F172A] group-hover:text-[#1D4ED8] transition">
+            <span className="font-display text-[15px] font-semibold tracking-tight text-[#0F172A] group-hover:text-[#1D4ED8] transition">
               ThesisRadar
             </span>
           </button>
 
-          {/* Center: 5 Calm Primary Navigation Items */}
+          {/* Center: 4 Calm Primary Navigation Tabs + Structured More Menu */}
           <nav
             aria-label="Primary navigation"
             className="hidden md:flex items-center gap-1"
@@ -1455,10 +1541,10 @@ export function ThesisRadarApp({
               type="button"
               aria-current={primaryGroup === 'research' ? 'page' : undefined}
               onClick={() => setActiveView('home')}
-              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition whitespace-nowrap ${
                 primaryGroup === 'research'
                   ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
-                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                  : 'text-[#334155] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
               }`}
             >
               Research
@@ -1471,23 +1557,23 @@ export function ThesisRadarApp({
                 setLibraryMode('saved');
                 setActiveView('library');
               }}
-              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition whitespace-nowrap ${
                 primaryGroup === 'library'
                   ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
-                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                  : 'text-[#334155] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
               }`}
             >
-              Library &amp; Compare
+              Library
             </button>
 
             <button
               type="button"
               aria-current={primaryGroup === 'startups' ? 'page' : undefined}
               onClick={() => setActiveView('company-profiles')}
-              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition whitespace-nowrap ${
                 primaryGroup === 'startups'
                   ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
-                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                  : 'text-[#334155] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
               }`}
             >
               Startups
@@ -1497,10 +1583,10 @@ export function ThesisRadarApp({
               type="button"
               aria-current={primaryGroup === 'fund-dna' ? 'page' : undefined}
               onClick={() => setActiveView('fund-dna')}
-              className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-[13px] font-medium transition whitespace-nowrap ${
                 primaryGroup === 'fund-dna'
                   ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
-                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                  : 'text-[#334155] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
               }`}
             >
               Fund DNA
@@ -1513,10 +1599,10 @@ export function ThesisRadarApp({
                 aria-expanded={moreMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => setMoreMenuOpen((o) => !o)}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[13px] font-medium transition whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[13px] font-medium transition whitespace-nowrap ${
                   primaryGroup === 'more' || moreMenuOpen
                     ? 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] font-semibold'
-                    : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
+                    : 'text-[#334155] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
                 }`}
               >
                 <span>More</span>
@@ -1529,7 +1615,7 @@ export function ThesisRadarApp({
                 <div
                   role="menu"
                   aria-label="Additional platform tools"
-                  className="absolute left-1/2 -translate-x-1/2 mt-2 w-[480px] max-w-[92vw] rounded-2xl bg-white border border-[#E5E7EB] shadow-xl p-2 grid grid-cols-2 gap-1 z-50 view-enter"
+                  className="absolute left-1/2 -translate-x-1/2 mt-2 w-[480px] max-w-[92vw] rounded-xl bg-white border border-[#E2E8F0] shadow-lg p-2 grid grid-cols-2 gap-1 z-50 view-enter"
                 >
                   {MORE_MENU_ITEMS.map((item) => {
                     const Icon = item.icon;
@@ -1543,17 +1629,17 @@ export function ThesisRadarApp({
                           setActiveView(item.id);
                           setMoreMenuOpen(false);
                         }}
-                        className={`flex items-start gap-2.5 p-2.5 rounded-xl text-left transition ${
+                        className={`flex items-start gap-2.5 p-2.5 rounded-lg text-left transition ${
                           active
                             ? 'bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/25'
-                            : 'border border-transparent hover:bg-[#F3F4F6]'
+                            : 'border border-transparent hover:bg-[#F8FAFC]'
                         }`}
                       >
                         <span
-                          className={`mt-0.5 h-7 w-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                          className={`mt-0.5 h-7 w-7 rounded-md flex items-center justify-center shrink-0 border ${
                             active
                               ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                              : 'bg-[#F9FAFB] text-[#475569] border-[#E5E7EB]'
+                              : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
                           }`}
                         >
                           <Icon className="h-3.5 w-3.5" />
@@ -1574,23 +1660,24 @@ export function ThesisRadarApp({
             </div>
           </nav>
 
-          {/* Right: Compact Workspace Pill, Tactile Cmd+K, Cobalt + New Thesis CTA */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Compact Multi-Fund Workspace Switcher Pill */}
+          {/* Right: Compact Workspace Badge, Tactile Cmd+K, Cobalt + New Thesis CTA */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Compact Multi-Fund Workspace Switcher (Never Truncates Default Label) */}
             <div ref={wsDropdownRef} className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => setWsDropdownOpen((o) => !o)}
                 aria-expanded={wsDropdownOpen}
                 aria-haspopup="listbox"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F3F4F6] hover:bg-[#E5E7EB]/80 border border-[#E5E7EB] text-xs font-medium text-[#0F172A] transition"
+                title={`Active workspace: ${activeWorkspace.name}`}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-medium text-[#0F172A] transition"
               >
                 <span className="h-2 w-2 rounded-full bg-[#0F766E] shrink-0" />
-                <span className="truncate max-w-[130px] lg:max-w-[170px]">
-                  {activeWorkspace.name}
+                <span className="truncate max-w-[140px] xl:max-w-[190px]">
+                  {compactWorkspaceLabel}
                 </span>
                 <ChevronDown
-                  className={`h-3 w-3 text-[#64748B] transition-transform ${
+                  className={`h-3 w-3 text-[#64748B] shrink-0 transition-transform ${
                     wsDropdownOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1600,9 +1687,9 @@ export function ThesisRadarApp({
                 <div
                   role="listbox"
                   aria-label="Switch fund workspace"
-                  className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white border border-[#E5E7EB] shadow-xl overflow-hidden z-50 view-enter"
+                  className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl bg-white border border-[#E2E8F0] shadow-lg overflow-hidden z-50 view-enter"
                 >
-                  <div className="px-3.5 py-2.5 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
+                  <div className="px-3.5 py-2.5 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
                     <span className="text-[10px] font-mono uppercase tracking-wider text-[#64748B] inline-flex items-center gap-1.5">
                       <Building2 className="h-3 w-3 text-[#1D4ED8]" />
                       Fund Workspaces ({workspaces.length})
@@ -1618,10 +1705,10 @@ export function ThesisRadarApp({
                       return (
                         <div
                           key={ws.id}
-                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl transition ${
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition ${
                             isActive
                               ? 'bg-[#1D4ED8]/[0.06] border border-[#1D4ED8]/30'
-                              : 'border border-transparent hover:bg-[#F3F4F6]'
+                              : 'border border-transparent hover:bg-[#F8FAFC]'
                           }`}
                         >
                           <button
@@ -1640,7 +1727,7 @@ export function ThesisRadarApp({
                               <div className="text-xs font-semibold text-[#0F172A] truncate">
                                 {ws.name}
                               </div>
-                              <div className="text-[10px] font-mono text-[#64748B] truncate">
+                              <div className="text-[10px] font-mono text-[#64748B] truncate tabular-nums">
                                 {ws.badge} · {ws.candidates.length} startups ·{' '}
                                 {ws.mandate.targetCheckRange}
                               </div>
@@ -1651,7 +1738,7 @@ export function ThesisRadarApp({
                               type="button"
                               onClick={() => void handleDeleteWorkspace(ws.id)}
                               title={`Delete ${ws.name}`}
-                              className="p-1 rounded-lg text-[#64748B] hover:text-[#B91C1C] hover:bg-[#B91C1C]/10 shrink-0 transition"
+                              className="p-1 rounded-md text-[#64748B] hover:text-[#B91C1C] hover:bg-[#B91C1C]/10 shrink-0 transition"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -1661,11 +1748,11 @@ export function ThesisRadarApp({
                     })}
                   </div>
 
-                  <div className="p-2 border-t border-[#E5E7EB] bg-[#F9FAFB]">
+                  <div className="p-2 border-t border-[#E2E8F0] bg-[#F8FAFC]">
                     <button
                       type="button"
                       onClick={openNewWorkspaceCreator}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#1D4ED8]/[0.08] hover:bg-[#1D4ED8] border border-[#1D4ED8]/25 text-[#1D4ED8] hover:text-white font-semibold text-xs transition"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#1D4ED8]/[0.08] hover:bg-[#1D4ED8] border border-[#1D4ED8]/25 text-[#1D4ED8] hover:text-white font-semibold text-xs transition"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       New Thesis Workspace
@@ -1675,33 +1762,33 @@ export function ThesisRadarApp({
               )}
             </div>
 
-            {/* Tactile Cmd+K Pill */}
+            {/* Tactile Cmd+K Shortcut Pill (>= 44px touch target on mobile) */}
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#475569] hover:text-[#0F172A] transition"
-              aria-label="Open command palette"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-8 px-2.5 rounded-md bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs text-[#334155] hover:text-[#0F172A] transition"
+              aria-label="Open command palette (Cmd+K)"
             >
               <Search className="h-3.5 w-3.5 text-[#64748B]" />
-              <kbd className="font-mono text-[11px] text-[#475569]">⌘K</kbd>
+              <kbd className="hidden sm:inline font-mono text-[11px] text-[#475569]">⌘K</kbd>
             </button>
 
-            {/* Primary Cobalt CTA */}
+            {/* Primary Institutional Cobalt CTA (>= 44px touch target on mobile) */}
             <button
               type="button"
               onClick={() => setActiveView('new-thesis')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold shadow-sm transition whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               <span className="hidden sm:inline">New Thesis</span>
               <span className="sm:hidden">New</span>
             </button>
 
-            {/* Mobile Menu Trigger */}
+            {/* Mobile Menu Trigger (>= 44px touch target) */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-1.5 rounded-lg bg-[#F3F4F6] border border-[#E5E7EB] text-[#0F172A]"
+              className="md:hidden inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A]"
               aria-label="Open navigation menu"
             >
               <Menu className="h-4 w-4" />
@@ -1710,40 +1797,84 @@ export function ThesisRadarApp({
         </div>
       </header>
 
-      {/* Slim Secondary Hairline Sub-Navigation Strip (Shown ONLY inside grouped views) */}
-      {subNavItems.length > 0 && (
-        <div className="bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB]">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-10 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-1 overflow-x-auto">
-              {subNavItems.map((sub) => (
+      {/* Slim Secondary Hairline Sub-Navigation & VC Workflow Breadcrumb Strip */}
+      {showSecondaryStrip && (
+        <div className="bg-white border-b border-[#E2E8F0]">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 min-h-[42px] py-1 flex items-center justify-between gap-4">
+            {/* Left: Contextual Sub-Navigation Tabs OR Back-to-Terminal Breadcrumb */}
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
+              {subNavItems.length > 0 ? (
+                subNavItems.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    aria-current={sub.active ? 'page' : undefined}
+                    onClick={sub.onClick}
+                    className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap ${
+                      sub.active
+                        ? 'bg-[#F1F5F9] text-[#1D4ED8] font-semibold'
+                        : 'text-[#475569] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))
+              ) : (
                 <button
-                  key={sub.id}
                   type="button"
-                  aria-current={sub.active ? 'page' : undefined}
-                  onClick={sub.onClick}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition whitespace-nowrap ${
-                    sub.active
-                      ? 'bg-[#F3F4F6] text-[#1D4ED8] font-semibold'
-                      : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F9FAFB]'
-                  }`}
+                  onClick={() => setActiveView('home')}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[28px] px-2 py-1 rounded-md text-xs font-medium text-[#475569] hover:text-[#1D4ED8] transition whitespace-nowrap"
                 >
-                  {sub.label}
+                  <Home className="h-3.5 w-3.5" />
+                  <span>Research Terminal</span>
                 </button>
-              ))}
+              )}
             </div>
-            {isScanning && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#0F766E] shrink-0">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                Scanning
-              </span>
-            )}
+
+            {/* Right: 5-Stage Institutional VC Workflow Breadcrumb (Desktop) */}
+            <div className="flex items-center gap-3 shrink-0">
+              <nav
+                aria-label="VC workflow progression"
+                className="hidden lg:flex items-center gap-1 font-mono text-[11px]"
+              >
+                {WORKFLOW_STEPS.map((step, idx) => {
+                  const isCurrent = activeWorkflowStepId === step.id;
+                  return (
+                    <React.Fragment key={step.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleWorkflowStepClick(step.id)}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition ${
+                          isCurrent
+                            ? 'text-[#1D4ED8] font-semibold bg-[#1D4ED8]/[0.07]'
+                            : 'text-[#64748B] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        <span className="opacity-75 tabular-nums">{step.num}</span>
+                        <span>{step.label}</span>
+                      </button>
+                      {idx < WORKFLOW_STEPS.length - 1 && (
+                        <ChevronRight className="h-3 w-3 text-[#CBD5E1]" aria-hidden="true" />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+
+              {isScanning && (
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#0F766E] shrink-0">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>Scanning</span>
+                </span>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Main Content Canvas (Zero Left Sidebar) */}
+      {/* Main Content Canvas (Asymmetric Institutional Desk Width) */}
       <main className="flex-1 min-w-0 w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24">
-        <div key={activeView} className="view-enter">
+        <div ref={viewContainerRef} key={activeView} className="view-enter">
           {activeView === 'guide' && (
             <HowToUseView
               workspace={activeWorkspace}
@@ -2154,41 +2285,41 @@ export function ThesisRadarApp({
         </div>
       )}
 
-      {/* Mobile Slide-Over Navigation Drawer (Archival White) */}
+      {/* Mobile Slide-Over Navigation Drawer (Archival White, >= 44px Touch Targets) */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-50 md:hidden flex bg-[#0F172A]/40 backdrop-blur-sm"
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-72 max-w-[82vw] h-full bg-white border-r border-[#E5E7EB] p-4 flex flex-col justify-between shadow-2xl"
+            className="w-72 max-w-[84vw] h-full bg-white border-r border-[#E2E8F0] p-4 flex flex-col justify-between shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div>
-              <div className="flex items-center justify-between pb-4 border-b border-[#E5E7EB]">
+            <div className="min-h-0 flex-1 flex flex-col">
+              <div className="flex items-center justify-between pb-3.5 border-b border-[#E2E8F0]">
                 <div className="flex items-center gap-2.5">
                   <RadarApertureEmblem />
-                  <span className="font-display font-bold text-[#0F172A]">ThesisRadar</span>
+                  <span className="font-display font-semibold text-[#0F172A]">ThesisRadar</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 rounded-lg bg-[#F3F4F6] text-[#475569]"
+                  className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-md bg-[#F8FAFC] border border-[#E2E8F0] text-[#475569]"
                   aria-label="Close mobile menu"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="mt-4 space-y-4 overflow-y-auto max-h-[75vh] pr-1">
+              <div className="mt-3 space-y-4 overflow-y-auto flex-1 pr-1">
                 <div className="space-y-1">
                   <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
                     Primary
                   </div>
                   {(
                     [
-                      { id: 'home', label: 'Research Home', icon: Home, mode: 'saved' as const },
-                      { id: 'library', label: 'Saved Theses', icon: Library, mode: 'saved' as const },
+                      { id: 'home', label: 'Research Terminal', icon: Home, mode: 'saved' as const },
+                      { id: 'library', label: 'Library', icon: Library, mode: 'saved' as const },
                       { id: 'library', label: 'Compare Side-by-Side', icon: Scale, mode: 'compare' as const },
                       { id: 'company-profiles', label: 'Startups', icon: Building2, mode: 'saved' as const },
                       { id: 'fund-dna', label: 'Fund DNA', icon: Dna, mode: 'saved' as const },
@@ -2208,20 +2339,20 @@ export function ThesisRadarApp({
                           setActiveView(item.id);
                           setMobileMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                        className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
                           active
                             ? 'bg-[#1D4ED8] text-white font-semibold'
-                            : 'text-[#475569] hover:bg-[#F3F4F6] hover:text-[#0F172A]'
+                            : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" />
-                        {item.label}
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{item.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="space-y-1 pt-2 border-t border-[#E5E7EB]">
+                <div className="space-y-1 pt-2 border-t border-[#E2E8F0]">
                   <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B]">
                     More Tools
                   </div>
@@ -2236,14 +2367,14 @@ export function ThesisRadarApp({
                           setActiveView(item.id);
                           setMobileMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                        className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
                           active
                             ? 'bg-[#1D4ED8] text-white font-semibold'
-                            : 'text-[#475569] hover:bg-[#F3F4F6] hover:text-[#0F172A]'
+                            : 'text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" />
-                        {item.label}
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{item.label}</span>
                       </button>
                     );
                   })}
@@ -2251,11 +2382,24 @@ export function ThesisRadarApp({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#E5E7EB] text-xs text-[#64748B] space-y-1">
-              <div className="font-semibold text-[#0F172A]">{activeWorkspace.name}</div>
+            <div className="pt-3 mt-2 border-t border-[#E2E8F0] text-xs text-[#64748B] space-y-2">
               <div>
-                {mandate.stageFocus} · {mandate.geographyFocus}
+                <div className="font-semibold text-[#0F172A] truncate">{activeWorkspace.name}</div>
+                <div className="font-mono text-[11px] truncate">
+                  {mandate.stageFocus} · {mandate.geographyFocus}
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openNewWorkspaceCreator();
+                }}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-medium text-[#0F172A] transition"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                <span>New Fund Workspace</span>
+              </button>
             </div>
           </div>
         </div>

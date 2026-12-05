@@ -122,6 +122,39 @@ export function normalizeRubricCriteria(criteria: RubricCriterion[]): RubricCrit
   });
 }
 
+export const DEFAULT_RUBRIC_THRESHOLDS = {
+  shortlistThreshold: 68,
+  safeBucketFloor: 45,
+} as const;
+
+export interface RubricDecisionThresholds {
+  shortlistThreshold: number;
+  safeBucketFloor: number;
+}
+
+export type ConfigurableInvestmentRubric = InvestmentRubric & {
+  shortlistThreshold?: number;
+  safeBucketFloor?: number;
+};
+
+export function resolveRubricThresholds(
+  rubric?: { shortlistThreshold?: number; safeBucketFloor?: number } | null
+): RubricDecisionThresholds {
+  const rawShortlist =
+    typeof rubric?.shortlistThreshold === 'number' && Number.isFinite(rubric.shortlistThreshold)
+      ? Math.round(rubric.shortlistThreshold)
+      : DEFAULT_RUBRIC_THRESHOLDS.shortlistThreshold;
+  const shortlistThreshold = Math.max(20, Math.min(98, rawShortlist));
+
+  const rawSafeFloor =
+    typeof rubric?.safeBucketFloor === 'number' && Number.isFinite(rubric.safeBucketFloor)
+      ? Math.round(rubric.safeBucketFloor)
+      : DEFAULT_RUBRIC_THRESHOLDS.safeBucketFloor;
+  const safeBucketFloor = Math.max(10, Math.min(shortlistThreshold - 1, rawSafeFloor));
+
+  return { shortlistThreshold, safeBucketFloor };
+}
+
 export function createDefaultRubric(input?: {
   orgId?: string;
   name?: string;
@@ -133,9 +166,15 @@ export function createDefaultRubric(input?: {
   exclusions?: MandateGate[];
   unknownCriteria?: MandateGate[];
   exploratoryHypotheses?: MandateGate[];
-}): InvestmentRubric {
+  shortlistThreshold?: number;
+  safeBucketFloor?: number;
+}): ConfigurableInvestmentRubric {
   const now = new Date().toISOString();
   const fp = createDefaultFundParameters(input?.fundParameters);
+  const thresholds = resolveRubricThresholds({
+    shortlistThreshold: input?.shortlistThreshold,
+    safeBucketFloor: input?.safeBucketFloor,
+  });
   return {
     id: `rub_${crypto.randomBytes(5).toString('hex')}`,
     orgId: input?.orgId ?? 'default',
@@ -145,6 +184,8 @@ export function createDefaultRubric(input?: {
       'Separates mandatory scope gates, editable 7-criterion weighted scoring (20/20/15/15/10/10/10), soft preferences, anti-thesis exclusions, unknown criteria (widening uncertainty bounds instead of guessing), and exploratory hypotheses.',
     fundParameters: fp,
     criteria: normalizeRubricCriteria(input?.criteria ?? DEFAULT_SEVEN_CRITERIA),
+    shortlistThreshold: thresholds.shortlistThreshold,
+    safeBucketFloor: thresholds.safeBucketFloor,
     mandatoryGates: input?.mandatoryGates ?? [
       {
         id: 'gate_brand_ownership',
@@ -225,8 +266,8 @@ export function createDefaultRubric(input?: {
 }
 
 export function diffRubricVersions(
-  prev: InvestmentRubric,
-  next: InvestmentRubric
+  prev: ConfigurableInvestmentRubric,
+  next: ConfigurableInvestmentRubric
 ): RubricVersionDiff {
   const weightChanges: RubricVersionDiff['weightChanges'] = [];
   for (const nc of next.criteria) {
@@ -257,12 +298,27 @@ export function diffRubricVersions(
   const addedGates = [...nextGateLabels].filter((l) => !prevGateLabels.has(l));
   const removedGates = [...prevGateLabels].filter((l) => !nextGateLabels.has(l));
 
+  const prevThresholds = resolveRubricThresholds(prev);
+  const nextThresholds = resolveRubricThresholds(next);
+  const thresholdNotes: string[] = [];
+  if (prevThresholds.shortlistThreshold !== nextThresholds.shortlistThreshold) {
+    thresholdNotes.push(
+      `Shortlist threshold ${prevThresholds.shortlistThreshold}→${nextThresholds.shortlistThreshold}`
+    );
+  }
+  if (prevThresholds.safeBucketFloor !== nextThresholds.safeBucketFloor) {
+    thresholdNotes.push(
+      `Safe Bucket floor ${prevThresholds.safeBucketFloor}→${nextThresholds.safeBucketFloor}`
+    );
+  }
+
   const parts: string[] = [];
   if (weightChanges.length > 0) {
     parts.push(
       `Weight updates: ${weightChanges.map((w) => `${w.key} ${w.before}%→${w.after}%`).join(', ')}`
     );
   }
+  if (thresholdNotes.length > 0) parts.push(thresholdNotes.join(', '));
   if (addedGates.length > 0) parts.push(`+${addedGates.length} rule(s) added`);
   if (removedGates.length > 0) parts.push(`-${removedGates.length} rule(s) removed`);
 
@@ -276,25 +332,795 @@ export function diffRubricVersions(
   };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Negation-Safe Anti-Thesis / Exclusion Rule Matching                        */
+/* -------------------------------------------------------------------------- */
+
+export interface ExclusionRuleMatchResult {
+  matched: boolean;
+  ruleType: 'negated_absence' | 'positive_prohibition' | 'compound_conditional';
+  matchedClause?: string;
+  reason: string;
+}
+
+const SHORT_DOMAIN_TOKENS = new Set([
+  'ip',
+  'ai',
+  'ml',
+  'vc',
+  'gm',
+  'b2b',
+  'b2c',
+  'd2c',
+  'arr',
+  'mrr',
+  'gmv',
+  'nrr',
+  'cac',
+  'ltv',
+  'rto',
+  'api',
+  'sdk',
+  'ad',
+  'ads',
+]);
+
+const EXCLUSION_STOP_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'of',
+  'in',
+  'on',
+  'for',
+  'to',
+  'by',
+  'with',
+  'at',
+  'from',
+  'as',
+  'into',
+  'that',
+  'which',
+  'who',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'being',
+  'has',
+  'have',
+  'had',
+  'do',
+  'does',
+  'did',
+  'their',
+  'its',
+  'our',
+  'your',
+  'any',
+  'all',
+  'pure',
+  'only',
+  'very',
+  'reliant',
+  'relying',
+  'dependent',
+  'based',
+  'real',
+  'actual',
+  'true',
+  'clear',
+  'strong',
+  'proven',
+  'verified',
+  'proof',
+  'evidence',
+]);
+
+const GENERIC_ENTITY_STEMS = new Set([
+  'business',
+  'company',
+  'startup',
+  'brand',
+  'consumer',
+  'd2c',
+  'model',
+  'product',
+  'venture',
+  'firm',
+  'team',
+  'operator',
+  'seller',
+  'store',
+  'entity',
+  'project',
+  'offering',
+  'one',
+  'those',
+]);
+
+const STANDALONE_PROHIBITED_ANCHORS = new Set([
+  'dropship',
+  'crypto',
+  'cryptocurrency',
+  'memecoin',
+  'web3',
+  'gambl',
+  'casino',
+  'bet',
+  'tobacco',
+  'firearm',
+  'weapon',
+  'pornography',
+  'wrapper',
+  'agency',
+]);
+
+const POSITIVE_ATTRIBUTE_RE =
+  /\b(repeat|refill|repurchase|retention|retain|recurring|subscription|ip\b|intellectual\s+property|patent|proprietary|brand\s+ownership|product\s+ownership|ip\s+ownership|ownership|moat|defensib\w+|organic|gross\s+margin|contribution\s+margin|margin\s+floor|profitab\w+|unit\s+economics|cohort|nrr\b|ltv\b|payback|switching\s+cost|network\s+effect|regulatory\s+approval|certification|compliance|licens\w+|differentiation|traction|revenue|demand|distribution\s+advantage|cash\s+flow|stickiness|lock[- ]in|clinical\s+proof|proof)\b/i;
+
+const NEGATIVE_QUALIFIER_RE =
+  /\b(negative|unprofitable|vanity|poor|weak|sub[-\s]?40|low\s+margin|deep\s+discount)\b/i;
+
+const SINGLE_PURCHASE_ANTONYM_RE =
+  /\b(one[-\s]off\s+(?:purchase|order|buy|product|sale|gifting|novelty)|one[-\s]time\s+(?:purchase|buy|order)|single[-\s]purchase\s+only|non[-\s]repeat(?:ing)?|zero\s+repeat)\b/i;
+
+const NEGATION_TOKENS = new Set([
+  'no',
+  'not',
+  'non',
+  'never',
+  'without',
+  'zero',
+  'lack',
+  'lacks',
+  'lacking',
+  'lacked',
+  'absent',
+  'missing',
+  'unproven',
+  'neither',
+  'nor',
+  'unlike',
+  'avoid',
+  'avoids',
+  'avoiding',
+  'devoid',
+  "doesn't",
+  "don't",
+  "isn't",
+  "aren't",
+  "won't",
+  "can't",
+  'cannot',
+  'unable',
+  '0',
+  '0%',
+  '0x',
+]);
+
+const DOUBLE_NEGATION_SECOND = new Set([
+  'without',
+  'lack',
+  'lacks',
+  'lacking',
+  'lacked',
+  'missing',
+  'absent',
+  'devoid',
+]);
+
+function stemExclusionToken(raw: string): string {
+  const t = raw.toLowerCase().replace(/^'+|'+$/g, '');
+  if (!t) return '';
+  if (SHORT_DOMAIN_TOKENS.has(t)) return t === 'ads' ? 'ad' : t;
+  if (/^(owns?|owned|owning|ownership)$/.test(t)) return 'own';
+  if (/^refill(?:s|ed|ing)?$/.test(t)) return 'refill';
+  if (/^repeat(?:s|ed|ing)?$/.test(t)) return 'repeat';
+  if (/^repurchas(?:e|es|ed|ing)$/.test(t)) return 'repurchase';
+  if (/^purchas(?:e|es|ed|ing)$/.test(t)) return 'purchase';
+  if (/^retain(?:s|ed|ing)?$|^retention$/.test(t)) return 'retain';
+  if (/^recurr(?:ing|ed|s)?$/.test(t)) return 'recurr';
+  if (/^manufactur(?:er|ers|ing|ed|e|es)$/.test(t)) return 'manufactur';
+  if (/^resell(?:er|ers|ing|s)?$|^resold$/.test(t)) return 'resell';
+  if (/^dropship(?:per|pers|ping|ped|s)?$/.test(t)) return 'dropship';
+  if (/^trad(?:er|ers|ing|e|es)$/.test(t)) return 'trader';
+  if (/^discount(?:s|ed|ing)?$/.test(t)) return 'discount';
+  if (/^patent(?:s|ed|ing)?$/.test(t)) return 'patent';
+  if (/^gambl(?:e|es|ed|ing|er|ers)$/.test(t)) return 'gambl';
+  if (/^bet(?:s|ting)?$/.test(t)) return 'bet';
+  if (/^lend(?:er|ers|ing|s)?$/.test(t)) return 'lend';
+  if (/^agenc(?:y|ies)$/.test(t)) return 'agency';
+  if (/^compan(?:y|ies)$/.test(t)) return 'company';
+  if (/^business(?:es)?$/.test(t)) return 'business';
+  if (/^entit(?:y|ies)$/.test(t)) return 'entity';
+  if (t.length >= 5 && t.endsWith('ies')) return `${t.slice(0, -3)}y`;
+  if (
+    t.length >= 4 &&
+    t.endsWith('s') &&
+    !t.endsWith('ss') &&
+    !t.endsWith('us') &&
+    !t.endsWith('is') &&
+    !t.endsWith('ics')
+  ) {
+    return t.slice(0, -1);
+  }
+  return t;
+}
+
+function tokenizeClauseRaw(text: string): string[] {
+  const normalized = text.replace(/[’‘]/g, "'").toLowerCase();
+  const matches = normalized.match(/[a-z0-9%']+/g);
+  return matches ? matches.filter(Boolean) : [];
+}
+
+function splitIntoClauses(text: string): string[] {
+  return text
+    .replace(/[’‘]/g, "'")
+    .split(
+      /(?:[.!?\n;—–]+|\s*,\s*|\s+\b(?:but|however|although|though|whereas|while|yet)\b\s+)/i
+    )
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
+function extractConceptTokens(phrase: string, stripGenericEntities = true): string[] {
+  // Remove numeric percentage margin prefixes like "8-10% margin" before tokenizing
+  const cleaned = phrase
+    .replace(/\b\d+(?:\.\d+)?\s*(?:[-–—to]+\s*\d+(?:\.\d+)?)?\s*%\s*(?:margin|gm)?\b/gi, ' ')
+    .replace(/[’‘]/g, "'");
+  const rawTokens = tokenizeClauseRaw(cleaned);
+  const kept: string[] = [];
+  for (const raw of rawTokens) {
+    if (/^\d+(?:\.\d+)?%?$/.test(raw)) continue;
+    if (EXCLUSION_STOP_WORDS.has(raw) || NEGATION_TOKENS.has(raw)) continue;
+    const stem = stemExclusionToken(raw);
+    if (!stem) continue;
+    if (stem.length < 2 && !SHORT_DOMAIN_TOKENS.has(stem)) continue;
+    if (EXCLUSION_STOP_WORDS.has(stem)) continue;
+    if (!kept.includes(stem)) kept.push(stem);
+  }
+  if (stripGenericEntities) {
+    const nonGeneric = kept.filter((t) => !GENERIC_ENTITY_STEMS.has(t));
+    if (nonGeneric.length > 0) return nonGeneric;
+  }
+  return kept;
+}
+
+function findTokenMatchIndex(
+  conceptStem: string,
+  stemmedClause: string[],
+  rawClause: string[]
+): number {
+  const direct = stemmedClause.indexOf(conceptStem);
+  if (direct >= 0) return direct;
+
+  if (conceptStem === 'ip') {
+    const patIdx = stemmedClause.indexOf('patent');
+    if (patIdx >= 0) return patIdx;
+    for (let i = 0; i < stemmedClause.length - 1; i += 1) {
+      if (rawClause[i] === 'intellectual' && rawClause[i + 1] === 'property') return i;
+    }
+  }
+  if (conceptStem === 'own') {
+    for (const alt of ['proprietary', 'patent', 'granted']) {
+      const idx = stemmedClause.indexOf(alt);
+      if (idx >= 0) return idx;
+    }
+  }
+  if (conceptStem === 'repeat') {
+    for (const alt of ['repurchase', 'recurr', 'retain']) {
+      const idx = stemmedClause.indexOf(alt);
+      if (idx >= 0) return idx;
+    }
+  }
+  if (conceptStem === 'refill') {
+    const idx = stemmedClause.indexOf('replenish');
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function isLocallyNegatedInClause(
+  rawClause: string[],
+  minMatchIdx: number,
+  maxMatchIdx: number
+): boolean {
+  const preStart = Math.max(0, minMatchIdx - 5);
+  const preWindow = rawClause.slice(preStart, minMatchIdx);
+
+  let negCount = 0;
+  let lastNegIdx = -1;
+  for (let i = 0; i < preWindow.length; i += 1) {
+    const tok = preWindow[i];
+    const nextTok = preWindow[i + 1];
+    const isFreeOf = tok === 'free' && nextTok === 'of';
+    const isFailTo = (tok === 'fail' || tok === 'fails' || tok === 'failed') && nextTok === 'to';
+    if (NEGATION_TOKENS.has(tok) || isFreeOf || isFailTo) {
+      // Handle explicit double negation like "not without" or "never lacks"
+      if (
+        negCount > 0 &&
+        i === lastNegIdx + 1 &&
+        DOUBLE_NEGATION_SECOND.has(tok)
+      ) {
+        negCount += 1;
+      } else {
+        negCount = 1;
+      }
+      lastNegIdx = i;
+    }
+  }
+  if (negCount > 0) {
+    return negCount % 2 === 1;
+  }
+
+  // Check post-concept predicate negation (e.g. "repeat refills are absent", "IP is not owned", "repeat refills are not offered")
+  const postWindow = rawClause.slice(maxMatchIdx + 1, Math.min(rawClause.length, maxMatchIdx + 6));
+  const postJoined = postWindow.join(' ');
+  if (
+    /^(?:is|are|was|were|remains?|seem|seems|appears?|do|does|has|have)\s+(?:not\s+(?!absent\b|missing\b|lacking\b|zero\b|without\b)[a-z]+|absent|missing|lacking|zero|non|unproven|unavailable|0%?)\b/.test(
+      postJoined
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function evaluateConceptInClause(
+  clause: string,
+  conceptTokens: string[],
+  allowStandaloneAnchor: boolean
+): 'affirmed' | 'negated' | 'absent' {
+  if (conceptTokens.length === 0) return 'absent';
+  const rawClause = tokenizeClauseRaw(clause);
+  if (rawClause.length === 0) return 'absent';
+  const stemmedClause = rawClause.map(stemExclusionToken);
+
+  // Special check for single-purchase / non-repeat explicit confirmation when concept targets repeat/refill
+  const isRepeatConcept =
+    conceptTokens.includes('repeat') ||
+    conceptTokens.includes('refill') ||
+    conceptTokens.includes('retain');
+
+  const matchedIndices: number[] = [];
+  for (const ct of conceptTokens) {
+    const idx = findTokenMatchIndex(ct, stemmedClause, rawClause);
+    if (idx >= 0) matchedIndices.push(idx);
+  }
+
+  let matched = false;
+  if (conceptTokens.length === 1) {
+    matched = matchedIndices.length === 1;
+  } else if (conceptTokens.length === 2) {
+    if (matchedIndices.length === 2) {
+      matched = true;
+    } else if (matchedIndices.length === 1) {
+      // Allow single-token match ONLY for clear standalone anchors (e.g. "dropshipping" in "dropshipping resellers",
+      // "crypto" in "crypto tokens") OR negated "ip" in "ip ownership" / negated "repeat" in "repeat refills"
+      const matchedStem = conceptTokens.find(
+        (ct) => findTokenMatchIndex(ct, stemmedClause, rawClause) >= 0
+      );
+      if (allowStandaloneAnchor && matchedStem && STANDALONE_PROHIBITED_ANCHORS.has(matchedStem)) {
+        matched = true;
+      } else if (matchedStem === 'ip' && conceptTokens.includes('own')) {
+        const ipIdx = findTokenMatchIndex('ip', stemmedClause, rawClause);
+        if (ipIdx >= 0 && isLocallyNegatedInClause(rawClause, ipIdx, ipIdx)) {
+          return 'negated';
+        }
+      } else if (matchedStem === 'repeat' && (conceptTokens.includes('refill') || conceptTokens.includes('cohort'))) {
+        const repIdx = findTokenMatchIndex('repeat', stemmedClause, rawClause);
+        if (repIdx >= 0 && isLocallyNegatedInClause(rawClause, repIdx, repIdx)) {
+          return 'negated';
+        }
+      }
+    }
+  } else {
+    const needed = Math.ceil(conceptTokens.length * 0.67);
+    if (matchedIndices.length >= needed) {
+      matched = true;
+    } else if (allowStandaloneAnchor) {
+      const anchorToken = conceptTokens.find(
+        (ct) =>
+          STANDALONE_PROHIBITED_ANCHORS.has(ct) &&
+          findTokenMatchIndex(ct, stemmedClause, rawClause) >= 0
+      );
+      if (anchorToken) {
+        const anchorIdx = findTokenMatchIndex(anchorToken, stemmedClause, rawClause);
+        return isLocallyNegatedInClause(rawClause, anchorIdx, anchorIdx) ? 'negated' : 'affirmed';
+      }
+    }
+  }
+
+  if (!matched) {
+    if (isRepeatConcept) {
+      const spMatch = clause.match(SINGLE_PURCHASE_ANTONYM_RE);
+      if (spMatch) {
+        const before = clause.slice(Math.max(0, (spMatch.index ?? 0) - 25), spMatch.index ?? 0);
+        if (!/\b(not|no|never|unlike|beyond|rather\s+than|instead\s+of)\b/i.test(before)) {
+          return 'negated';
+        }
+      }
+    }
+    return 'absent';
+  }
+
+  const minIdx = Math.min(...matchedIndices);
+  const maxIdx = Math.max(...matchedIndices);
+  return isLocallyNegatedInClause(rawClause, minIdx, maxIdx) ? 'negated' : 'affirmed';
+}
+
+function evaluateConceptAcrossClauses(
+  clauses: string[],
+  conceptTokens: string[],
+  allowStandaloneAnchor: boolean
+): {
+  affirmedClause?: string;
+  negatedClause?: string;
+} {
+  let affirmedClause: string | undefined;
+  let negatedClause: string | undefined;
+  for (const clause of clauses) {
+    const polarity = evaluateConceptInClause(clause, conceptTokens, allowStandaloneAnchor);
+    if (polarity === 'affirmed' && !affirmedClause) affirmedClause = clause;
+    if (polarity === 'negated' && !negatedClause) negatedClause = clause;
+  }
+  return { affirmedClause, negatedClause };
+}
+
+/**
+ * Negation-safe anti-thesis / exclusion rule evaluator.
+ * Properly distinguishes:
+ *  - Negated-absence rules (e.g., "without repeat refills", "no IP ownership"):
+ *      * Compliant startups that affirmatively HAVE the attribute -> matched: false
+ *      * Stealth/sparse startups that are SILENT on the attribute -> matched: false (unknown != excluded)
+ *      * Startups that EXPLICITLY confirm lacking the attribute -> matched: true
+ *  - Compound conditional rules (e.g., "White-label dropshipping without IP"):
+ *      * Startups affirmatively possessing the protective attribute -> matched: false
+ *      * Startups matching the prohibited core AND lacking the attribute -> matched: true
+ *  - Positive-prohibition rules (e.g., "Exclude dropshipping resellers", "No crypto"):
+ *      * Startups explicitly negating the prohibited concept ("not dropshipping") -> matched: false
+ *      * Startups affirmatively exhibiting the prohibited concept -> matched: true
+ */
+export function evaluateExclusionRuleSafely(
+  text: string,
+  ruleExpression: string
+): ExclusionRuleMatchResult {
+  const cleanText = (text ?? '').trim();
+  const cleanRule = (ruleExpression ?? '').trim();
+  if (!cleanText || !cleanRule) {
+    return {
+      matched: false,
+      ruleType: 'positive_prohibition',
+      reason: 'Empty text or rule expression; no exclusion triggered.',
+    };
+  }
+
+  const clauses = splitIntoClauses(cleanText);
+
+  // Strip imperative framing verb ("Exclude ...", "Avoid ...", "Do not invest in ...", "Hard pass on ...")
+  const strippedRule = cleanRule
+    .replace(/[’‘]/g, "'")
+    .replace(
+      /^(?:hard\s+pass\s*(?:on)?|do\s+not\s+invest\s*(?:in)?|not\s+interested\s*(?:in)?|exclude|excluding|avoid|avoiding|ban|prohibit|filter\s+out|reject)\s+/i,
+      ''
+    )
+    .trim();
+
+  // 1. Detect explicit absence marker inside rule: "[prefix] without/with no/with zero/lacking/lacks/missing <required>"
+  const absenceMatch = strippedRule.match(
+    /^(.*?)\b(?:without|with\s+no|with\s+zero|lacking|lacks|missing|devoid\s+of|that\s+(?:lack|lacks|do\s+not\s+have|don't\s+have|have\s+no|has\s+no)|who\s+(?:lack|lacks|do\s+not\s+have|have\s+no))\s+(.+)$/i
+  );
+
+  if (absenceMatch) {
+    const rawPrefix = (absenceMatch[1] ?? '').trim();
+    const rawRequired = (absenceMatch[2] ?? '').trim();
+    const reqTokens = extractConceptTokens(rawRequired, true);
+    const prefixTokens = extractConceptTokens(rawPrefix, false);
+    const substantivePrefixTokens = prefixTokens.filter((t) => !GENERIC_ENTITY_STEMS.has(t));
+
+    // Pure negated-absence rule (e.g., "without repeat refills", "exclude consumer brands without IP ownership")
+    if (substantivePrefixTokens.length === 0) {
+      const reqEval = evaluateConceptAcrossClauses(clauses, reqTokens, false);
+      if (reqEval.affirmedClause) {
+        return {
+          matched: false,
+          ruleType: 'negated_absence',
+          reason: `Compliant: startup affirmatively demonstrates "${rawRequired}" ("${reqEval.affirmedClause.slice(0, 90)}").`,
+        };
+      }
+      if (reqEval.negatedClause) {
+        return {
+          matched: true,
+          ruleType: 'negated_absence',
+          matchedClause: reqEval.negatedClause,
+          reason: `Excluded: confirmed absence of "${rawRequired}" in "${reqEval.negatedClause.slice(0, 90)}".`,
+        };
+      }
+      return {
+        matched: false,
+        ruleType: 'negated_absence',
+        reason: `Unverified/silent on "${rawRequired}"; sparse data is never treated as a confirmed exclusion.`,
+      };
+    }
+
+    // Compound conditional rule (e.g., "White-label dropshipping without IP",
+    // "businesses reliant on deep discounting with zero repeat cohort proof")
+    const reqEval = evaluateConceptAcrossClauses(clauses, reqTokens, false);
+    if (reqEval.affirmedClause) {
+      return {
+        matched: false,
+        ruleType: 'compound_conditional',
+        reason: `Protected: startup affirmatively exhibits "${rawRequired}" ("${reqEval.affirmedClause.slice(0, 90)}"), so "${cleanRule}" does not apply.`,
+      };
+    }
+
+    const coreEval = evaluateConceptAcrossClauses(clauses, substantivePrefixTokens, true);
+    if (coreEval.affirmedClause && reqEval.negatedClause) {
+      return {
+        matched: true,
+        ruleType: 'compound_conditional',
+        matchedClause: `${coreEval.affirmedClause}; ${reqEval.negatedClause}`,
+        reason: `Excluded: matched "${rawPrefix}" and confirmed absence of "${rawRequired}".`,
+      };
+    }
+
+    const hasStandaloneProhibitedCore = substantivePrefixTokens.some((t) =>
+      STANDALONE_PROHIBITED_ANCHORS.has(t)
+    );
+    if (coreEval.affirmedClause && hasStandaloneProhibitedCore && !reqEval.affirmedClause) {
+      return {
+        matched: true,
+        ruleType: 'compound_conditional',
+        matchedClause: coreEval.affirmedClause,
+        reason: `Excluded: affirmatively matched prohibited model "${rawPrefix}" without countervailing "${rawRequired}".`,
+      };
+    }
+
+    return {
+      matched: false,
+      ruleType: 'compound_conditional',
+      reason: `Did not satisfy compound exclusion "${cleanRule}" with confirmed evidence.`,
+    };
+  }
+
+  // 2. Detect leading "no <phrase>" / "zero <phrase>" / "non-<phrase>"
+  const leadingNegMatch = strippedRule.match(/^(no|zero|non[-\s])\s*(.+)$/i);
+  if (leadingNegMatch) {
+    const marker = leadingNegMatch[1].toLowerCase().trim();
+    const targetPhrase = leadingNegMatch[2].trim();
+    const isDesiredAttribute =
+      marker === 'zero' ||
+      (POSITIVE_ATTRIBUTE_RE.test(targetPhrase) && !NEGATIVE_QUALIFIER_RE.test(targetPhrase));
+
+    if (isDesiredAttribute) {
+      const reqTokens = extractConceptTokens(targetPhrase, true);
+      const reqEval = evaluateConceptAcrossClauses(clauses, reqTokens, false);
+      if (reqEval.affirmedClause) {
+        return {
+          matched: false,
+          ruleType: 'negated_absence',
+          reason: `Compliant: startup affirmatively demonstrates "${targetPhrase}" ("${reqEval.affirmedClause.slice(0, 90)}").`,
+        };
+      }
+      if (reqEval.negatedClause) {
+        return {
+          matched: true,
+          ruleType: 'negated_absence',
+          matchedClause: reqEval.negatedClause,
+          reason: `Excluded: confirmed absence of "${targetPhrase}" in "${reqEval.negatedClause.slice(0, 90)}".`,
+        };
+      }
+      return {
+        matched: false,
+        ruleType: 'negated_absence',
+        reason: `Unverified/silent on "${targetPhrase}"; sparse data is never treated as a confirmed exclusion.`,
+      };
+    }
+
+    // Leading "no <prohibited category>" (e.g., "no crypto", "no dropshipping", "no white-label traders")
+    return evaluatePositiveProhibitionItems(clauses, targetPhrase);
+  }
+
+  // 3. Standard positive prohibition rule (may contain comma/and/or separated prohibited items)
+  return evaluatePositiveProhibitionItems(clauses, strippedRule);
+}
+
+function evaluatePositiveProhibitionItems(
+  clauses: string[],
+  prohibitedListExpr: string
+): ExclusionRuleMatchResult {
+  const items = prohibitedListExpr
+    .split(/(?:\s*[,;/]\s*|\s+\band\b\s+|\s+\bor\b\s+)/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+
+  for (const item of items) {
+    const conceptTokens = extractConceptTokens(item, true);
+    if (conceptTokens.length === 0) continue;
+    const evalRes = evaluateConceptAcrossClauses(clauses, conceptTokens, true);
+    if (evalRes.affirmedClause) {
+      return {
+        matched: true,
+        ruleType: 'positive_prohibition',
+        matchedClause: evalRes.affirmedClause,
+        reason: `Excluded: affirmatively matched prohibited pattern "${item}" in "${evalRes.affirmedClause.slice(0, 90)}".`,
+      };
+    }
+  }
+
+  return {
+    matched: false,
+    ruleType: 'positive_prohibition',
+    reason: 'No prohibited anti-thesis pattern affirmatively matched.',
+  };
+}
+
+/**
+ * Boolean convenience wrapper for negation-safe exclusion matching.
+ * Guarantees rules like "no repeat refills" or "without IP ownership" NEVER produce
+ * false-positive rejections on compliant startups or silent/stealth profiles.
+ */
+export function matchesExclusionRuleSafely(text: string, ruleExpression: string): boolean {
+  return evaluateExclusionRuleSafely(text, ruleExpression).matched;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Stealth-Protected Rubric Re-Ranking With Per-Company Rank-Shift Reasoning  */
+/* -------------------------------------------------------------------------- */
+
+export interface RerankedCompanyRecord extends ScoredCompanyRecord {
+  previousRank: number;
+  newRank: number;
+  rankDelta: number; // positive = moved UP in rank
+  previousCentreScore: number;
+  scoreDelta: number;
+  rankShiftExplanation: string;
+  stealthProtected: boolean;
+  stealthProtectionNote?: string;
+}
+
 export function rerankCompaniesWithRubric(
   companies: ScoredCompanyRecord[],
-  criteria: RubricCriterion[]
-): ScoredCompanyRecord[] {
+  criteria: RubricCriterion[],
+  options?: {
+    exclusions?: MandateGate[];
+    shortlistThreshold?: number;
+    safeBucketFloor?: number;
+  }
+): RerankedCompanyRecord[] {
   const normalized = normalizeRubricCriteria(criteria);
-  const rescored = companies.map((comp) => {
-    const res = scoreCompanyWithRubric(comp.scores, normalized);
-    return {
-      ...comp,
-      centreScore: res.centreScore,
-      minScore: res.minScore,
-      maxScore: res.maxScore,
-      knownWeightPct: res.knownWeightPct,
-    };
-  });
-  return rescored.sort((a, b) => {
+  const thresholds = resolveRubricThresholds(options);
+
+  // Capture baseline ranks cleanly from prior ordering/scores without mutating input array
+  const baselineIndex = new Map<string, number>();
+  companies.forEach((c, idx) => baselineIndex.set(c.id, idx));
+  const baselineSorted = [...companies].sort((a, b) => {
     if (b.centreScore !== a.centreScore) return b.centreScore - a.centreScore;
     if (b.knownWeightPct !== a.knownWeightPct) return b.knownWeightPct - a.knownWeightPct;
-    return a.companyName.localeCompare(b.companyName);
+    return (baselineIndex.get(a.id) ?? 0) - (baselineIndex.get(b.id) ?? 0);
+  });
+  const prevRankById = new Map<string, number>();
+  baselineSorted.forEach((c, idx) => prevRankById.set(c.id, idx + 1));
+
+  // Rescore strictly from KNOWN criteria only — identical stealth/unknown protection to V4!
+  const rescored = companies.map((comp) => {
+    const res = scoreCompanyWithRubric(comp.scores, normalized);
+    // Preserve stealth protection identically to V4: unknown ('U') criteria NEVER drag down centreScore,
+    // and any company with sparseDataProtected or <50% known weight retains explicit stealth protection.
+    const stealthProtected = Boolean(comp.sparseDataProtected || res.knownWeightPct < 50);
+    const stealthProtectionNote = stealthProtected
+      ? `Stealth / sparse-data protection active (${res.knownWeightPct}% rubric weight observed): unknown criteria (U) are excluded from centre score (${res.centreScore}) and widen uncertainty bounds [${res.minScore}–${res.maxScore}] instead of penalizing quality.`
+      : undefined;
+
+    // Optional negation-safe exclusion check when custom exclusions are passed
+    let exclusionHitReason: string | undefined;
+    if (options?.exclusions?.length) {
+      const companyText = [comp.companyName, comp.subCategory, comp.revenueSummary, comp.fundingSummary]
+        .filter(Boolean)
+        .join('. ');
+      for (const rule of options.exclusions) {
+        const evalExcl = evaluateExclusionRuleSafely(companyText, rule.expression);
+        if (evalExcl.matched) {
+          exclusionHitReason = `${rule.label}: ${evalExcl.reason}`;
+          break;
+        }
+      }
+    }
+
+    return {
+      comp,
+      previousRank: prevRankById.get(comp.id) ?? 1,
+      previousCentreScore: comp.centreScore,
+      res,
+      stealthProtected,
+      stealthProtectionNote,
+      exclusionHitReason,
+    };
+  });
+
+  rescored.sort((a, b) => {
+    if (b.res.centreScore !== a.res.centreScore) return b.res.centreScore - a.res.centreScore;
+    if (b.res.knownWeightPct !== a.res.knownWeightPct) {
+      return b.res.knownWeightPct - a.res.knownWeightPct;
+    }
+    return a.comp.companyName.localeCompare(b.comp.companyName);
+  });
+
+  return rescored.map((entry, idx) => {
+    const newRank = idx + 1;
+    const rankDelta = entry.previousRank - newRank;
+    const scoreDelta = entry.res.centreScore - entry.previousCentreScore;
+
+    // Identify top known rubric drivers (highest weighted contributions) and unknown criteria
+    const knownDrivers = normalized
+      .filter((c) => typeof entry.comp.scores[c.key] === 'number' && c.weightPct > 0)
+      .sort((a, b) => {
+        const contribA = Number(entry.comp.scores[a.key]) * a.weightPct;
+        const contribB = Number(entry.comp.scores[b.key]) * b.weightPct;
+        return contribB - contribA;
+      })
+      .slice(0, 2)
+      .map((c) => `${c.key}=${entry.comp.scores[c.key]}/5 (${c.weightPct}% wt)`);
+
+    const unknownKeys = normalized
+      .filter((c) => entry.comp.scores[c.key] === 'U' || entry.comp.scores[c.key] === undefined)
+      .map((c) => c.key);
+
+    const movePhrase =
+      rankDelta > 0
+        ? `Moved up ${rankDelta} spot(s) (#${entry.previousRank}→#${newRank})`
+        : rankDelta < 0
+          ? `Moved down ${Math.abs(rankDelta)} spot(s) (#${entry.previousRank}→#${newRank})`
+          : `Held rank #${newRank}`;
+
+    const scorePhrase =
+      scoreDelta > 0
+        ? `centre score +${scoreDelta} pts (${entry.previousCentreScore}→${entry.res.centreScore})`
+        : scoreDelta < 0
+          ? `centre score ${scoreDelta} pts (${entry.previousCentreScore}→${entry.res.centreScore})`
+          : `centre score steady at ${entry.res.centreScore}`;
+
+    const driverPhrase =
+      knownDrivers.length > 0
+        ? `driven by ${knownDrivers.join(' & ')}`
+        : 'with 0% known rubric weight (unrated pending primary diligence)';
+
+    const protectionPhrase = entry.stealthProtected
+      ? `; stealth/unknown protection preserved (${unknownKeys.length > 0 ? `${unknownKeys.join(', ')} kept as U` : `${entry.res.knownWeightPct}% coverage`}, band [${entry.res.minScore}–${entry.res.maxScore}])`
+      : '';
+
+    const bandContext =
+      entry.res.centreScore >= thresholds.shortlistThreshold
+        ? ` [>=${thresholds.shortlistThreshold} shortlist bar]`
+        : entry.res.centreScore >= thresholds.safeBucketFloor
+          ? ` [borderline ${thresholds.safeBucketFloor}–${thresholds.shortlistThreshold - 1} band]`
+          : '';
+
+    const exclSuffix = entry.exclusionHitReason ? ` | Exclusion hit: ${entry.exclusionHitReason}` : '';
+
+    const rankShiftExplanation = `${movePhrase}; ${scorePhrase} ${driverPhrase}${protectionPhrase}${bandContext}${exclSuffix}.`;
+
+    return {
+      ...entry.comp,
+      centreScore: entry.res.centreScore,
+      minScore: entry.res.minScore,
+      maxScore: entry.res.maxScore,
+      knownWeightPct: entry.res.knownWeightPct,
+      sparseDataProtected: entry.stealthProtected,
+      previousRank: entry.previousRank,
+      newRank,
+      rankDelta,
+      previousCentreScore: entry.previousCentreScore,
+      scoreDelta,
+      rankShiftExplanation,
+      stealthProtected: entry.stealthProtected,
+      stealthProtectionNote: entry.stealthProtectionNote,
+    };
   });
 }
 
@@ -404,9 +1230,9 @@ export function extractMandateProposalFromText(
   let idx = 1;
   for (const sentence of sentences) {
     const lower = sentence.toLowerCase();
-    // Anti-thesis / Exclusion rules (careful with negated clauses!)
+    // Anti-thesis / Exclusion rules (handles both direct exclusions and negated-absence clauses cleanly!)
     if (
-      /\b(exclude|excluding|no\s+(?:traders|makers|crypto|b2b|hardware|dropshipping|agencies)|avoid|hard\s+pass|do\s+not\s+invest|not\s+interested)\b/i.test(
+      /\b(exclude|excluding|no\s+(?:traders|makers|crypto|b2b|hardware|dropshipping|agencies|gambling|white[- ]label|resellers|repeat\s+refills?|ip\s+ownership)|without\s+(?:repeat\s+refills?|ip\s+ownership|proprietary\s+ip|retention)|avoid|hard\s+pass|do\s+not\s+invest|not\s+interested)\b/i.test(
         lower
       )
     ) {
@@ -509,30 +1335,47 @@ export function extractMandateProposalFromText(
 
 const RUBRIC_RECORD_TYPE = 'investment_rubric';
 
-export async function listOrgRubrics(principal: RequestPrincipal): Promise<InvestmentRubric[]> {
-  const rows = await listDomainRecords<InvestmentRubric>(principal, RUBRIC_RECORD_TYPE);
-  return rows.map((r) => r.payload);
+export async function listOrgRubrics(principal: RequestPrincipal): Promise<ConfigurableInvestmentRubric[]> {
+  const rows = await listDomainRecords<ConfigurableInvestmentRubric>(principal, RUBRIC_RECORD_TYPE);
+  return rows.map((r) => {
+    const thresholds = resolveRubricThresholds(r.payload);
+    return {
+      ...r.payload,
+      shortlistThreshold: thresholds.shortlistThreshold,
+      safeBucketFloor: thresholds.safeBucketFloor,
+    };
+  });
 }
 
 export async function getOrgRubric(
   principal: RequestPrincipal,
   rubricId: string
-): Promise<InvestmentRubric | null> {
-  const row = await getDomainRecord<InvestmentRubric>(principal, RUBRIC_RECORD_TYPE, rubricId);
-  return row?.payload ?? null;
+): Promise<ConfigurableInvestmentRubric | null> {
+  const row = await getDomainRecord<ConfigurableInvestmentRubric>(principal, RUBRIC_RECORD_TYPE, rubricId);
+  if (!row?.payload) return null;
+  const thresholds = resolveRubricThresholds(row.payload);
+  return {
+    ...row.payload,
+    shortlistThreshold: thresholds.shortlistThreshold,
+    safeBucketFloor: thresholds.safeBucketFloor,
+  };
 }
 
 export async function saveOrgRubric(
   principal: RequestPrincipal,
-  input: Partial<InvestmentRubric> & { name: string }
-): Promise<InvestmentRubric> {
+  input: Partial<ConfigurableInvestmentRubric> & { name: string }
+): Promise<ConfigurableInvestmentRubric> {
   const now = new Date().toISOString();
   const existing = input.id ? await getOrgRubric(principal, input.id) : null;
 
   const base = existing ?? createDefaultRubric({ orgId: principal.orgId, createdBy: principal.email });
   const nextVersion = existing ? existing.version + 1 : 1;
+  const thresholds = resolveRubricThresholds({
+    shortlistThreshold: input.shortlistThreshold ?? base.shortlistThreshold,
+    safeBucketFloor: input.safeBucketFloor ?? base.safeBucketFloor,
+  });
 
-  const nextRubric: InvestmentRubric = {
+  const nextRubric: ConfigurableInvestmentRubric = {
     ...base,
     ...input,
     id: existing?.id ?? input.id ?? `rub_${crypto.randomBytes(5).toString('hex')}`,
@@ -544,6 +1387,8 @@ export async function saveOrgRubric(
       ...(input.fundParameters ?? {}),
     }),
     criteria: normalizeRubricCriteria(input.criteria ?? base.criteria),
+    shortlistThreshold: thresholds.shortlistThreshold,
+    safeBucketFloor: thresholds.safeBucketFloor,
     mandatoryGates: input.mandatoryGates ?? base.mandatoryGates,
     softPreferences: input.softPreferences ?? base.softPreferences,
     exclusions: input.exclusions ?? base.exclusions,

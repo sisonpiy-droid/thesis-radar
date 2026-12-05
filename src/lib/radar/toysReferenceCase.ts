@@ -6,6 +6,7 @@
 // All financial models, uncertainty-bounded company scores, Monte Carlo robustness runs,
 // and the Analyst IC Preparation Pack are independently computed via deterministic TypeScript engines.
 
+import { buildDevilsAdvocateReviewV5 } from './assassinationEngine';
 import {
   computeMarketSizingModel,
   computeUnitEconomicsModel,
@@ -14,6 +15,9 @@ import {
   scoreCompanyWithRubric,
 } from './financialLab';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
+import { computeInformationValuePlan } from './informationValueEngine';
+import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
+import { buildResearchDepthBriefV5 } from './researchDepthV5';
 import { createDefaultRubric, DEFAULT_SEVEN_CRITERIA } from './rubricStudio';
 import type {
   ConfidenceLevel,
@@ -22,6 +26,7 @@ import type {
   EvidenceRegisterItem,
   EvidenceTag,
   MarketSizingInput,
+  MarketSizingModel,
   RedTeamQuestion,
   RevisionLogEntry,
   RubricCriterionKey,
@@ -29,8 +34,16 @@ import type {
   ScoredCompanyRecord,
   ThesisDocument,
   UnitEconomicsInput,
+  UnitEconomicsModel,
   VentureReturnInput,
+  VentureReturnModel,
 } from './v3Types';
+import type {
+  CompiledFinancialModelBundleV4,
+  CompiledModelInputV4,
+  InformationValuePlanV4,
+  ThesisAssassinationReportV4,
+} from './v4Types';
 
 export const TOYS_REFERENCE_CASE_ID = 'ref_indian_kids_toys_2026_12_02';
 export const TOYS_REFERENCE_CASE_TITLE =
@@ -915,6 +928,288 @@ const TOYS_REVISION_LOG: RevisionLogEntry[] = [
   { wasWrong: 'No primary consumer/trade research', how: 'Age-band & WTP statements read like findings', now: 'Explicitly labelled hypotheses; 4-week primary research toolkit prepared (none executed yet)', evidence: 'Section 6 & 22', impact: 'Primary research scorecard stays honestly at 1/10', open: 'Run survey, interviews & filings' },
 ];
 
+function buildToysReferenceAssassination(params: {
+  marketSizing: MarketSizingModel;
+  unitEconomics: UnitEconomicsModel;
+  ventureReturns: VentureReturnModel;
+  falsificationConditions: string[];
+}): ThesisAssassinationReportV4 {
+  const { marketSizing, unitEconomics, ventureReturns, falsificationConditions } = params;
+
+  // Deterministic downside financial stress (zero LLM math):
+  // -500 bps gross margin, +200 bps returns/RTO, +25% paid CAC, and ₹90 cr undisciplined entry valuation.
+  const stressedUe = computeUnitEconomicsModel({
+    ...unitEconomics.input,
+    grossMarginPct: Math.max(5, unitEconomics.input.grossMarginPct - 5),
+    returnsRtoPct: unitEconomics.input.returnsRtoPct + 2,
+    paidCac: Math.round(unitEconomics.input.paidCac * 1.25),
+  });
+  const stressedVr = computeVentureReturnModel({
+    ...ventureReturns.input,
+    entryPostMoney: 90,
+  });
+
+  const baseSom = marketSizing.scenarios[1].somBrandNetRevenue;
+  const baseSamShare = marketSizing.scenarios[1].shareSamLikeForLikePct;
+
+  return {
+    executedAt: '2026-12-02T12:00:00.000Z',
+    industry: "Indian Kids' Toys",
+    geography: 'India (India-led, export-optional)',
+    researchMode: 'ic_grade',
+    investabilityVerdict: 'investable_conditional',
+    doNotInvest: false,
+    priorConviction: 'High (Version 1 baseline prior to denominator, channel, and repeat audits)',
+    revisedConviction: 'Moderate for a ₹250–300 cr domestic leader; Low for ₹1,000 cr India-only',
+    convictionDowngraded: true,
+    verdictRationale: `Adversarial red-team audit downgraded conviction from High to Moderate/Conditional. Like-for-like bottom-up sizing caps the domestic base-case leader at ₹${baseSom} cr (a ₹1,000 cr brand requires ${baseSamShare}% of 2034 addressable learning-led SAM), zero Indian toy brands disclose audited 12-month cohort repeat rates [EV-26], quick commerce extracts 30–35% before COGS [EV-15], and probability-weighted return sits at ${ventureReturns.expectedMoic.toFixed(2)}x at ₹60 cr post-money (falling to ${stressedVr.expectedMoic.toFixed(2)}x at ₹90 cr post). Proceed strictly conditionally on disciplined entry pricing (₹30–45 cr post) and primary repeat/margin proof.`,
+    fatalFlaws: [],
+    challenges: [
+      {
+        id: 'assn_toy_repeat',
+        pillar: 'retention_repeat',
+        challengedClaim: 'Consumable age-staged activity kits overcome durable toys’ 1–2 month play life and deliver >=2.0–2.5 full-price repeat orders within 12 months.',
+        strongestCounterargument: 'Zero brands in the 32-company Indian toy universe publicly disclose audited 12-month cohort repeat rates; short play life may simply trigger brand switching rather than repeat purchase.',
+        counterEvidence: [
+          {
+            summary: 'Repeat rate, India CAC, brand-level gross margin, and unaided brand recall are absent from all public sources.',
+            source: 'Toys Reference Evidence Register [EV-26]',
+            epistemicClass: 'unknown_information',
+          },
+          {
+            summary: 'Category problem brief observations indicate parents were largely brand-indifferent with 1–2 month play life.',
+            source: 'Research brief / problem statement [EV-25]',
+            epistemicClass: 'primary_source_statement',
+          },
+        ],
+        financialImplication: `Under downside unit stress (${stressedUe.contributionMarginPct}% CM, ₹${stressedUe.input.paidCac} paid CAC), 12m LTV:CAC drops to ${stressedUe.ltvToBlendedCac.toFixed(2)}x — breaking paid acquisition payback.`,
+        falsificationCondition: 'Audited founder cohorts show <1.5 orders/customer in 12 months or parent survey shows <20% repeat buyers.',
+        severity: 'severe',
+        nextResearch: 'Extract 18-month anonymized order-level cohort CSV from Smartivity & Panda’s Box and run n>=60–100 parent survey.',
+      },
+      {
+        id: 'assn_toy_returns',
+        pillar: 'venture_returns',
+        challengedClaim: 'A ₹5 cr early-stage cheque in Indian learning-led toys generates institutional venture returns (>=2.5–3.0x weighted MOIC).',
+        strongestCounterargument: `At ₹60 cr post-money across 6 probability-weighted outcomes (including 30% write-off and 40–51% dilution), expected MOIC is only ${ventureReturns.expectedMoic.toFixed(2)}x — below venture hurdle rates — and zero Indian toy-brand exits >₹500 cr have been verified.`,
+        counterEvidence: [
+          {
+            summary: 'Zero domestic Indian toy-brand exits above ₹500 cr verified; Hamleys (~₹620 cr) was a retailer and Pidilite/Imagimake (₹34 cr) was an undisclosed-valuation minority stake.',
+            source: 'Business Standard [EV-20] & Entrepreneur India [EV-21]',
+            epistemicClass: 'secondary_estimate',
+          },
+        ],
+        financialImplication: `Raising entry valuation to ₹90 cr compresses weighted MOIC to ${stressedVr.expectedMoic.toFixed(2)}x, whereas enforcing ₹30–45 cr post lifts MOIC to 2.2–3.3x.`,
+        falsificationCondition: 'Live entry round valuation exceeds ₹60 cr post without structural downside protection or proven export upside.',
+        severity: 'severe',
+        nextResearch: 'Verify live round pricing, cap tables, and follow-on reserve allocation before term-sheet issuance.',
+      },
+      {
+        id: 'assn_toy_channel',
+        pillar: 'distribution_margin',
+        challengedClaim: 'Digital and quick-commerce channels provide profitable scalable distribution for Indian toy brands.',
+        strongestCounterargument: 'Quick commerce charges 15–25% commission plus state SKU listing fees and ₹8–10L/qtr ad wallets (30–35% before COGS), requiring ~70% gross margin to stand alone — while offline retail ties up ~90–105 days cash conversion cycle.',
+        counterEvidence: [
+          {
+            summary: 'Quick commerce all-in channel costs run 30–35% of selling price before COGS; ~70% gross margin cited for standalone profitability.',
+            source: 'StartupTalky (5 Oct 2026) [EV-15] & Echai Ventures [EV-16]',
+            epistemicClass: 'secondary_estimate',
+          },
+        ],
+        financialImplication: 'Toys at 50–55% gross margin cannot scale profitably on quick commerce alone and face ~3x working-capital lockup when expanding offline.',
+        falsificationCondition: 'Brand channel P&Ls show quick-commerce pre-marketing contribution <15% or blended contribution <25%.',
+        severity: 'severe',
+        nextResearch: 'Audit channel-by-channel contribution waterfalls and conduct 8–10 retailer/distributor credit-day interviews.',
+      },
+      {
+        id: 'assn_toy_evidence',
+        pillar: 'evidence_quality',
+        challengedClaim: 'Headline founder-stated traction proves scalable, profitable ₹100 cr+ domestic consumer demand.',
+        strongestCounterargument: "Skillmatics' Indian entity posted a ₹2.5 cr net loss on ₹103 cr FY25 operating revenue (with unreconciled global figures ranging from ₹500 cr to ~$100M), and Panda's Box's ₹1.5 cr/mo claim is unverified and may mix GMV with net revenue.",
+        counterEvidence: [
+          {
+            summary: 'Skillmatics India entity FY25 operating revenue ₹103 cr (+39%), net loss ₹2.5 cr; ~80% revenue generated outside India.',
+            source: 'Entrackr [EV-10] & OPEN [EV-07]',
+            epistemicClass: 'secondary_estimate',
+          },
+          {
+            summary: "Panda's Box founder-stated ~₹1.5 cr/mo (Mar 2026) without filed reconciliation; 270 live ads & 108.7K followers are discovery signals only.",
+            source: 'StartupTalky [EV-18] & Discovery Proof Pack [EV-19]',
+            epistemicClass: 'founder_reported_information',
+          },
+        ],
+        financialImplication: 'Unreconciled GMV-vs-net revenue or export-subsidized P&Ls can overstate true domestic unit profitability by 30–50%.',
+        falsificationCondition: 'MCA statutory filings and bank statements verify net revenue <60% of claimed run-rate or domestic gross margin <45%.',
+        severity: 'severe',
+        nextResearch: "Pull MCA audited filings and bank-verified gross-to-net revenue bridges for Smartivity and Panda's Box.",
+      },
+      {
+        id: 'assn_toy_market',
+        pillar: 'market_size',
+        challengedClaim: 'India domestic learning-led toys alone can support a ₹1,000 cr brand net revenue winner.',
+        strongestCounterargument: `Like-for-like bottom-up sizing places a base domestic leader at ₹${baseSom} cr by 2034; hitting ₹1,000 cr requires ${baseSamShare}% of realistic addressable SAM (nearly 4x a realistic category leader share).`,
+        counterEvidence: [
+          {
+            summary: 'IMARC sizes total India toys at US$2.09 bn (2025) to US$4.74 bn (2034, 9.53% CAGR), with spend concentrated in top urban households.',
+            source: 'IMARC [EV-01] & Bottom-up demographic calibration [EV-03, EV-05]',
+            epistemicClass: 'secondary_estimate',
+          },
+        ],
+        financialImplication: '₹1,000 cr cannot be underwritten as an India-only base case; it requires aggressive India execution plus exports or adjacent books/stationery.',
+        falsificationCondition: 'Primary parent survey confirms per-child annual branded learning spend sits >30% below bottom-up calibration.',
+        severity: 'moderate',
+        nextResearch: 'Validate actual 90-day household toy spend and learning-kit wallet share via metro & Tier-1 parent survey.',
+      },
+      {
+        id: 'assn_toy_moat',
+        pillar: 'defensibility',
+        challengedClaim: 'BIS Toys QCO compliance and cultural/mythological themes create a durable competitive moat.',
+        strongestCounterargument: 'Cultural/mythology themes are public domain and copyable in weeks, while BIS QCO blocks uncertified imports without stopping certified domestic rivals (acting as an ongoing compliance cost).',
+        counterEvidence: [
+          {
+            summary: 'Compulsory BIS QCO (Jan 2021; IS 9873 Part 1:2025 transition through 22 Mar 2027) applies equally across all certified domestic brands.',
+            source: 'India Briefing (BIS rules) [EV-06]',
+            epistemicClass: 'independently_verified_fact',
+          },
+        ],
+        financialImplication: 'Weak defensibility forces perpetual paid customer acquisition, eroding long-term EBITDA margin toward commoditized toy levels.',
+        falsificationCondition: 'Branded organic share sits <30% and patent/design filings fail independent registry verification.',
+        severity: 'moderate',
+        nextResearch: 'Verify Smartivity patent grants in IP India/USPTO registries and audit branded search share across shortlisted candidates.',
+      },
+    ],
+    financialDownsideStress: {
+      stressedContributionMarginPct: stressedUe.contributionMarginPct,
+      stressedLtvToBlendedCac: stressedUe.ltvToBlendedCac,
+      stressedExpectedMoic: stressedVr.expectedMoic,
+      downsideBreaksUnitEconomics: stressedUe.ltvToBlendedCac < 1.5 || stressedUe.contributionMarginPct <= 0,
+      downsideBreaksFundMath: stressedVr.expectedMoic < 1.5,
+      stressAssumptionsUsed: [
+        `Gross margin stressed -500 bps (${unitEconomics.input.grossMarginPct}% → ${stressedUe.input.grossMarginPct}%)`,
+        `Returns/RTO stressed +200 bps (${unitEconomics.input.returnsRtoPct}% → ${stressedUe.input.returnsRtoPct}%)`,
+        `Paid CAC stressed +25% (₹${unitEconomics.input.paidCac} → ₹${stressedUe.input.paidCac})`,
+        `Entry valuation stressed from ₹${ventureReturns.input.entryPostMoney} cr to ₹90 cr post-money`,
+      ],
+    },
+    falsificationConditions,
+    loopTrace: [
+      {
+        iteration: 1,
+        phase: 'structural_pillar_and_financial_stress',
+        inputsUsed: ['marketSizing', 'unitEconomics', 'ventureReturns', 'TOYS_EVIDENCE_REGISTER'],
+        findingsCount: 6,
+        gapsRemaining: 6,
+        elapsedMs: 1,
+      },
+      {
+        iteration: 2,
+        phase: 'evidence_contradiction_and_red_team_audit',
+        inputsUsed: ['TOYS_RED_TEAM_24', 'TOYS_REVISION_LOG'],
+        findingsCount: 24,
+        gapsRemaining: 6,
+        stoppedReason: 'quality_gate_passed',
+        elapsedMs: 1,
+      },
+    ],
+    iterationsRun: 2,
+  };
+}
+
+function buildToysReferenceInformationValue(
+  assassinationReport: ThesisAssassinationReportV4
+): InformationValuePlanV4 {
+  // Local VOI input summary reflecting Toys' genuinely unverified variables [EV-26]
+  // (used strictly to rank VOI diligence gaps; never attached as a synthetic compiledModel).
+  const now = '2026-12-02T12:00:00.000Z';
+  const makeUnknownInput = (
+    variableName: string,
+    label: string,
+    modelSection: CompiledModelInputV4['modelSection'],
+    unit: string
+  ): CompiledModelInputV4 => ({
+    variableName,
+    label,
+    modelSection,
+    formulaRole: 'primary_diligence_unknown',
+    numericValue: null,
+    rangeLow: null,
+    rangeHigh: null,
+    unit,
+    currency: 'INR',
+    period: '2026',
+    geography: 'India',
+    source: 'Unverified — Toys Reference Evidence Register [EV-26]',
+    epistemicClass: 'unknown_information',
+    confidence: 0,
+    assumptionStatus: 'unknown',
+    lastUpdated: now,
+    validationWarnings: ['Requires primary fieldwork or founder data room verification.'],
+  });
+
+  const voiInputs: CompiledModelInputV4[] = [
+    makeUnknownInput('orders_per_customer_12m', '12-Month Full-Price Cohort Repeat Rate', 'unit_economics', 'orders/yr'),
+    makeUnknownInput('entry_post_money', 'Live Round Entry Post-Money Valuation', 'venture_returns', 'INR_CR'),
+    makeUnknownInput('paid_cac', 'Verified India Paid & Blended CAC', 'unit_economics', 'INR'),
+    makeUnknownInput('gross_margin_pct', 'Audited Domestic Brand Gross Margin %', 'unit_economics', '%'),
+    makeUnknownInput('organic_share_pct', 'Organic / Branded-Search New Customer Share %', 'unit_economics', '%'),
+    makeUnknownInput('brand_net_realisation_pct', 'Channel-Weighted Brand Net Realisation %', 'market_sizing', '%'),
+  ];
+
+  const voiCompiledShadow: CompiledFinancialModelBundleV4 = {
+    compiledAt: now,
+    archetype: 'consumer_repeat_cpg',
+    currency: 'INR',
+    geography: 'India',
+    zeroLlmMathVerified: true,
+    zeroHardcodedFactualDefaults: true,
+    inputs: voiInputs,
+    unknownVariables: voiInputs.map((i) => i.variableName),
+    researchedVariablesCount: 0,
+    userProvidedVariablesCount: 0,
+    explicitScenarioVariablesCount: 0,
+    unknownVariablesCount: voiInputs.length,
+    sectionReadiness: {
+      marketSizing: { computable: true, missingVariables: ['brand_net_realisation_pct'] },
+      unitEconomics: { computable: false, missingVariables: ['orders_per_customer_12m', 'paid_cac', 'gross_margin_pct', 'organic_share_pct'] },
+      ventureReturns: { computable: true, missingVariables: ['entry_post_money'] },
+    },
+    validationChecks: [],
+    deterministicOutputs: {
+      marketSizingSummary: {
+        baseTamRetail: null,
+        horizonTamRetail: null,
+        horizonSamRetail: null,
+        baseLeaderSomNetRevenue: null,
+        shareSamLikeForLikePct: null,
+      },
+      unitEconomicsSummary: {
+        contributionBeforeMarketing: null,
+        contributionMarginPct: null,
+        blendedCac: null,
+        ltv12m: null,
+        ltvToPaidCac: null,
+        ltvToBlendedCac: null,
+        breakEvenOrdersPaid: null,
+        paybackMonthsBlended: null,
+      },
+      ventureReturnsSummary: {
+        initialOwnershipPct: null,
+        expectedMoic: null,
+        expectedProceeds: null,
+        probabilitySumPct: 100,
+        probabilityValid: true,
+      },
+    },
+  };
+
+  return computeInformationValuePlan({
+    industry: "Indian Kids' Toys",
+    geography: 'India',
+    compiledModel: voiCompiledShadow,
+    assassinationReport,
+  });
+}
+
 let cachedToysReferenceCase: ThesisDocument | null = null;
 
 export function getToysReferenceCase(): ThesisDocument {
@@ -1427,8 +1722,62 @@ export function getToysReferenceCase(): ThesisDocument {
     createdBy: 'imported-research-case',
     createdAt: '2026-12-02T09:00:00.000Z',
     updatedAt: '2026-12-02T12:00:00.000Z',
+    researchMode: 'ic_grade',
+    investabilityVerdict: 'investable_conditional',
   };
 
+  const v4Assassination = buildToysReferenceAssassination({
+    marketSizing,
+    unitEconomics,
+    ventureReturns,
+    falsificationConditions: baseDoc.centralThesis.falsificationConditions,
+  });
+  const v4InformationValue = buildToysReferenceInformationValue(v4Assassination);
+  const v5ResearchDepth = buildResearchDepthBriefV5({
+    industry: baseDoc.industry,
+    subSector: baseDoc.subSector,
+    geography: baseDoc.geography,
+    vertical: 'consumer_cpg',
+    archetype: baseDoc.businessModelArchetype,
+    fundParameters: rubric.fundParameters,
+    evidenceRegister: TOYS_EVIDENCE_REGISTER,
+    marketSizing,
+    unitEconomics,
+    ventureReturns,
+    assassination: v4Assassination,
+  });
+
+  const v5MandateAlignment = evaluateMandateAlignmentV5({
+    industry: baseDoc.industry,
+    geography: baseDoc.geography,
+    vertical: 'consumer_cpg',
+    archetype: baseDoc.businessModelArchetype,
+    fundParameters: rubric.fundParameters,
+    rubric,
+    unitEconomics,
+    ventureReturns,
+    companies: baseDoc.companies,
+  });
+  const v5DevilsAdvocate = buildDevilsAdvocateReviewV5({
+    industry: baseDoc.industry,
+    geography: baseDoc.geography,
+    researchMode: 'ic_grade',
+    priorConviction: baseDoc.executiveSummary.convictionLevel,
+    marketSizing,
+    unitEconomics,
+    ventureReturns,
+    fundParameters: rubric.fundParameters,
+    assassination: v4Assassination,
+    voiPlan: v4InformationValue,
+    companies: baseDoc.companies,
+    mandateAlignment: v5MandateAlignment,
+  });
+
+  baseDoc.v4Assassination = v4Assassination;
+  baseDoc.v4InformationValue = v4InformationValue;
+  baseDoc.v5ResearchDepth = v5ResearchDepth;
+  baseDoc.v5MandateAlignment = v5MandateAlignment;
+  baseDoc.v5DevilsAdvocate = v5DevilsAdvocate;
   baseDoc.analystIcPrepPack = buildAnalystIcPrepPack(baseDoc);
   cachedToysReferenceCase = baseDoc;
   return structuredClone(baseDoc);
@@ -1449,6 +1798,8 @@ export function getToysReferenceCaseSummary() {
     readOnlyReference: true,
     industry: ref.industry,
     geography: ref.geography,
+    researchMode: ref.researchMode,
+    investabilityVerdict: ref.investabilityVerdict,
     convictionLevel: ref.executiveSummary.convictionLevel,
     companiesCount: ref.companies.length,
     somBaseRevenue: ref.marketSizing.scenarios[1].somBrandNetRevenue,

@@ -8,8 +8,29 @@ import {
   reevaluateOrgThesis,
   type ReevaluateThesisPatch,
 } from '@/lib/radar/thesisGenerator';
+import { TOYS_REFERENCE_CASE_ID } from '@/lib/radar/toysReferenceCase';
+import type { ThesisDocument } from '@/lib/radar/v3Types';
 
 export const runtime = 'nodejs';
+
+function normalizeThesisId(raw: string | undefined): string | null {
+  const clean = (raw ?? '').trim();
+  if (!clean || clean.length > 180) return null;
+  return clean;
+}
+
+function preserveV5IntelligenceFields(
+  updated: ThesisDocument,
+  previous: ThesisDocument
+): ThesisDocument {
+  return {
+    ...updated,
+    v5ResearchDepth: updated.v5ResearchDepth ?? previous.v5ResearchDepth,
+    v5MandateAlignment: updated.v5MandateAlignment ?? previous.v5MandateAlignment,
+    v5DevilsAdvocate: updated.v5DevilsAdvocate ?? previous.v5DevilsAdvocate,
+    v5Telemetry: updated.v5Telemetry ?? previous.v5Telemetry,
+  };
+}
 
 export async function GET(
   req: NextRequest,
@@ -17,12 +38,30 @@ export async function GET(
 ) {
   ensureThesisHandlersRegistered();
   const { id } = await context.params;
-  const principal = await resolvePrincipal(req);
-  const thesis = await getOrgThesis(principal, id);
-  if (!thesis) {
-    return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
+  const cleanId = normalizeThesisId(id);
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
   }
-  return NextResponse.json({ thesis });
+
+  try {
+    const principal = await resolvePrincipal(req);
+    const thesis = await getOrgThesis(principal, cleanId);
+    if (!thesis) {
+      return NextResponse.json(
+        { error: 'Thesis not found or access denied.' },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json(
+      { thesis },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : 'Failed to load thesis.' },
+      { status: 500 }
+    );
+  }
 }
 
 export async function PATCH(
@@ -31,6 +70,11 @@ export async function PATCH(
 ) {
   ensureThesisHandlersRegistered();
   const { id } = await context.params;
+  const cleanId = normalizeThesisId(id);
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
@@ -41,17 +85,50 @@ export async function PATCH(
 
   let patch: ReevaluateThesisPatch;
   try {
-    patch = (await req.json()) as ReevaluateThesisPatch;
+    const parsed: unknown = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json(
+        { error: 'PATCH body must be a valid JSON object.' },
+        { status: 400 }
+      );
+    }
+    patch = parsed as ReevaluateThesisPatch;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
+  if (cleanId === TOYS_REFERENCE_CASE_ID) {
+    return NextResponse.json(
+      {
+        error:
+          'READ_ONLY_REFERENCE: Clone the Reference Case into your workspace before saving mutations.',
+      },
+      { status: 409 }
+    );
+  }
+
   try {
-    const updated = await reevaluateOrgThesis(principal, id, patch);
-    return NextResponse.json({ thesis: updated }, { status: 200 });
+    const existing = await getOrgThesis(principal, cleanId);
+    if (!existing) {
+      return NextResponse.json(
+        { error: 'Thesis not found or access denied.' },
+        { status: 404 }
+      );
+    }
+
+    const updated = await reevaluateOrgThesis(principal, cleanId, patch);
+    const preserved = preserveV5IntelligenceFields(updated, existing);
+    return NextResponse.json(
+      { thesis: preserved },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to re-evaluate thesis.';
-    const status = msg.includes('READ_ONLY_REFERENCE') ? 409 : msg.includes('not found') ? 404 : 400;
+    const status = msg.includes('READ_ONLY_REFERENCE')
+      ? 409
+      : msg.toLowerCase().includes('not found')
+        ? 404
+        : 400;
     return NextResponse.json({ error: msg }, { status });
   }
 }
@@ -62,6 +139,11 @@ export async function DELETE(
 ) {
   ensureThesisHandlersRegistered();
   const { id } = await context.params;
+  const cleanId = normalizeThesisId(id);
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
@@ -69,12 +151,16 @@ export async function DELETE(
       { status: 403 }
     );
   }
+
   try {
-    const deleted = await deleteOrgThesis(principal, id);
+    const deleted = await deleteOrgThesis(principal, cleanId);
     if (!deleted) {
-      return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'Thesis not found or access denied.' },
+        { status: 404 }
+      );
     }
-    return NextResponse.json({ deleted: true, id });
+    return NextResponse.json({ deleted: true, id: cleanId }, { status: 200 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to delete thesis.' },

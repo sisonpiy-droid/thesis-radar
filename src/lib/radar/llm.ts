@@ -1,13 +1,16 @@
-import {
-  VERIFIED_GEMINI_DIRECT_MODELS,
-  callGeminiDirect,
-  getGeminiDirectApiKeys,
-  isGeminiDirectConfigured,
-} from '@/lib/platform/geminiDirect';
+// ThesisRadar Sourcing LLM Adapter — Strictly Google-Only via OpenRouter (DEC-001)
+// Enforces:
+//   - Only Google models ("google/*") routed via OpenRouter (OPENROUTER_API_KEY)
+//   - Provider routing pinned to ["google-vertex", "google-ai-studio"] with allow_fallbacks: false
+//   - Zero direct Google AI Studio / Vertex AI, OpenAI, or Anthropic calls
+//   - Transparent deterministic fallback when OPENROUTER_API_KEY is absent
+
 import {
   VERIFIED_GOOGLE_MODELS,
   callGoogleViaOpenRouter,
+  estimateGoogleModelCostUsd,
   getOpenRouterApiKey,
+  isAllowedGoogleModel,
   normalizeGoogleModelId,
 } from '@/lib/platform/openrouter';
 import type { LlmConfig, LlmProvider } from './types';
@@ -47,16 +50,16 @@ export interface LlmSynthesisResult {
 
 function getEnvApiKey(provider: LlmProvider): string | undefined {
   if (provider === 'local') return undefined;
-  return getGeminiDirectApiKeys()[0] || getOpenRouterApiKey() || undefined;
+  return getOpenRouterApiKey() || undefined;
 }
 
 /**
- * Resolves effective LLM configuration in priority order:
- * (1) Per-request BYOK key, (2) GEMINI_API_KEY env var, (3) OPENROUTER_API_KEY env var, (4) local engine fallback.
+ * Resolves effective LLM configuration strictly via OpenRouter (Google-only):
+ * (1) Explicit per-request OpenRouter BYOK key, (2) OPENROUTER_API_KEY env var, (3) deterministic local engine.
  */
 export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
   const provider: LlmProvider =
-    input?.provider ?? (isGeminiDirectConfigured() || getOpenRouterApiKey() ? 'gemini' : 'local');
+    input?.provider ?? (getOpenRouterApiKey() ? 'gemini' : 'local');
 
   if (provider === 'local') {
     return {
@@ -81,11 +84,13 @@ export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
     model = input?.model?.trim() || VERIFIED_GOOGLE_MODELS.default;
   }
 
-  const inlineKey = input?.apiKey?.trim() || undefined;
+  const rawInline = input?.apiKey?.trim() || undefined;
+  // Reject direct Google AI Studio keys — OpenRouter is the sole gateway
+  const inlineKey = rawInline && !rawInline.startsWith('AIza') ? rawInline : undefined;
   const envKey = getEnvApiKey(provider);
   const apiKey = inlineKey ?? envKey;
 
-  if (!apiKey) {
+  if (!apiKey || !isAllowedGoogleModel(model)) {
     return {
       provider: 'local',
       model: DEFAULT_MODELS.local,
@@ -103,25 +108,34 @@ export function resolveLlmConfig(input?: LlmConfig): ResolvedLlmConfig {
 
 function mapProviderHttpError(provider: LlmProvider, status: number): string {
   if (status === 401 || status === 403) {
-    return `${provider} rejected the API key (HTTP ${status}). Verify your key or stay in Local Signal Engine mode.`;
+    return `OpenRouter (${provider}) rejected OPENROUTER_API_KEY (HTTP ${status}). Verify key or stay in Local Signal Engine mode.`;
   }
   if (status === 429) {
-    return `${provider} rate limit exceeded (HTTP 429). Retry shortly or use Local Signal Engine fallback.`;
+    return `OpenRouter (${provider}) rate limit exceeded (HTTP 429). Retry shortly or use Local Signal Engine fallback.`;
   }
   if (status === 404) {
-    return `Configured model was not found on ${provider} (HTTP 404).`;
+    return `Configured Google model was not found on OpenRouter (HTTP 404).`;
   }
   if (status >= 500) {
-    return `${provider} upstream service error (HTTP ${status}).`;
+    return `OpenRouter Google upstream error (HTTP ${status}).`;
   }
-  return `${provider} returned HTTP ${status}.`;
+  return `OpenRouter returned HTTP ${status}.`;
 }
 
 async function callProviderRaw(
   resolved: ResolvedLlmConfig,
   prompt: string,
   timeoutMs = 8000
-): Promise<{ ok: boolean; text?: string; error?: string }> {
+): Promise<{
+  ok: boolean;
+  text?: string;
+  modelUsed?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  estimatedCostUsd?: number;
+  error?: string;
+}> {
   if (resolved.provider === 'openai' || resolved.provider === 'anthropic') {
     return {
       ok: false,
@@ -129,40 +143,17 @@ async function callProviderRaw(
     };
   }
   if (!resolved.isLive || !resolved.apiKey) {
-    return { ok: false, error: 'Neither GEMINI_API_KEY nor OPENROUTER_API_KEY is configured.' };
-  }
-
-  const useDirectGemini =
-    isGeminiDirectConfigured() ||
-    resolved.apiKey.startsWith('AIza') ||
-    resolved.apiKey.startsWith('AQ.');
-
-  if (useDirectGemini) {
-    const direct = await callGeminiDirect({
-      apiKey: resolved.apiKey.startsWith('sk-or-') ? undefined : resolved.apiKey,
-      model: VERIFIED_GEMINI_DIRECT_MODELS.default,
-      systemPrompt:
-        'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2].',
-      userPrompt: prompt,
-      temperature: 0.2,
-      maxTokens: 320,
-      timeoutMs,
-    });
-    if (direct.ok && direct.text) {
-      return { ok: true, text: direct.text };
-    }
-    if (!getOpenRouterApiKey()) {
-      return { ok: false, error: direct.error || mapProviderHttpError('gemini', direct.httpStatus ?? 503) };
-    }
+    return { ok: false, error: 'OPENROUTER_API_KEY is not configured.' };
   }
 
   const res = await callGoogleViaOpenRouter({
     apiKey: resolved.apiKey,
     model: resolved.model,
+    tier: 'default',
     systemPrompt:
-      'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2].',
+      'You are a concise VC sourcing analyst. Never use buzzwords like synergy, disruptive, or loved what you are building. Cite signal IDs like [S1], [S2]. Never invent metrics.',
     userPrompt: prompt,
-    temperature: 0.2,
+    temperature: 0.15,
     maxTokens: 280,
     timeoutMs,
   });
@@ -173,11 +164,19 @@ async function callProviderRaw(
       error: res.error || mapProviderHttpError('gemini', res.httpStatus ?? 503),
     };
   }
-  return { ok: true, text: res.text };
+  return {
+    ok: true,
+    text: res.text,
+    modelUsed: res.modelUsed,
+    promptTokens: res.usage?.promptTokens,
+    completionTokens: res.usage?.completionTokens,
+    totalTokens: res.usage?.totalTokens,
+    estimatedCostUsd: res.estimatedCostUsd,
+  };
 }
 
 /**
- * Tests connectivity for Gemini, OpenAI, Anthropic, or Local Signal Engine.
+ * Tests connectivity strictly for Google models via OpenRouter or Local Signal Engine.
  */
 export async function testModelConnectivity(
   config: LlmConfig
@@ -197,6 +196,30 @@ export async function testModelConnectivity(
     };
   }
 
+  if (provider === 'openai' || provider === 'anthropic') {
+    return {
+      ok: false,
+      provider,
+      model: requestedModel,
+      mode: 'local-signal-engine',
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      message:
+        'POLICY_BLOCKED: Only Google models ("google/...") routed via OpenRouter (OPENROUTER_API_KEY) are permitted.',
+    };
+  }
+
+  if (config?.apiKey?.trim().startsWith('AIza')) {
+    return {
+      ok: false,
+      provider,
+      model: requestedModel,
+      mode: 'local-signal-engine',
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      message:
+        'POLICY_BLOCKED: Direct Google AI Studio keys are disabled. Provide an OpenRouter API key (OPENROUTER_API_KEY) or use Local Signal Engine.',
+    };
+  }
+
   const resolved = resolveLlmConfig(config);
   if (!resolved.isLive) {
     return {
@@ -205,7 +228,8 @@ export async function testModelConnectivity(
       model: requestedModel,
       mode: 'local-signal-engine',
       latencyMs: Math.max(1, Date.now() - startedAt),
-      message: `No API key supplied for ${provider}. Paste a BYOK key or switch to Local Signal Engine.`,
+      message:
+        'OPENROUTER_API_KEY is not configured. Supply an OpenRouter key (Google-only Vertex/AI Studio pinned) or switch to Local Signal Engine.',
     };
   }
 
@@ -226,15 +250,15 @@ export async function testModelConnectivity(
   return {
     ok: true,
     provider: resolved.provider,
-    model: resolved.model,
+    model: ping.modelUsed || resolved.model,
     mode: 'live-llm',
     latencyMs,
-    message: `Connected to ${resolved.provider} (${resolved.model}) in ${latencyMs}ms.`,
+    message: `Connected via OpenRouter Google-Only (${ping.modelUsed || resolved.model}) in ${latencyMs}ms.`,
   };
 }
 
 /**
- * Optional live LLM synthesis with strict graceful fallback to local mode.
+ * Optional live LLM synthesis strictly via OpenRouter Google-only with deterministic local fallback.
  */
 export async function generateLlmSynthesis(
   config: LlmConfig | undefined,
@@ -257,28 +281,27 @@ export async function generateLlmSynthesis(
   if (!res.ok || !res.text) {
     return {
       ok: false,
-      providerUsed: `${resolved.provider}:${resolved.model} (fallback->local)`,
+      providerUsed: `openrouter:${resolved.model} (fallback->local)`,
       mode: 'local-signal-engine',
       tokensEstimate: 0,
       costUsd: 0,
-      fallbackReason: res.error ?? 'Provider call failed; fell back to local synthesis.',
+      fallbackReason: res.error ?? 'OpenRouter Google call failed; fell back to local synthesis.',
     };
   }
 
-  const tokensEstimate = Math.max(40, Math.round((prompt.length + res.text.length) / 4));
-  const ratePer1k =
-    resolved.provider === 'gemini'
-      ? 0.00035
-      : resolved.provider === 'openai'
-        ? 0.0006
-        : 0.0012;
+  const modelUsed = res.modelUsed || resolved.model;
+  const promptTokens = res.promptTokens ?? Math.max(20, Math.round(prompt.length / 4));
+  const completionTokens = res.completionTokens ?? Math.max(20, Math.round(res.text.length / 4));
+  const totalTokens = res.totalTokens ?? promptTokens + completionTokens;
+  const costUsd =
+    res.estimatedCostUsd ?? estimateGoogleModelCostUsd(modelUsed, promptTokens, completionTokens);
 
   return {
     ok: true,
     text: res.text,
-    providerUsed: `${resolved.provider}:${resolved.model}`,
+    providerUsed: `openrouter:${modelUsed}`,
     mode: 'live-llm',
-    tokensEstimate,
-    costUsd: Number(((tokensEstimate / 1000) * ratePer1k).toFixed(6)),
+    tokensEstimate: totalTokens,
+    costUsd: Number(costUsd.toFixed(6)),
   };
 }

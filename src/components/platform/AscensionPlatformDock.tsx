@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Bot,
+  BookOpen,
   Brain,
   CheckCircle2,
   Database,
@@ -14,6 +14,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MessageSquare,
   Pause,
   Play,
   Plus,
@@ -23,7 +24,6 @@ import {
   Search,
   Send,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
   UserPlus,
   Users,
@@ -612,29 +612,30 @@ export function AscensionPlatformDock({
 
   return (
     <>
-      {/* Quiet Bottom-Right Archival Assistant Pill (Default Collapsed, Zero Clutter) */}
+      {/* Quiet Bottom-Right Institutional IC Copilot Control (Default Collapsed, Zero Clutter) */}
       {dockCollapsed ? (
         <button
           type="button"
           onClick={() => setDockCollapsed(false)}
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-[#E5E7EB] bg-white/95 px-3.5 py-2 text-xs font-medium text-[#0F172A] shadow-sm backdrop-blur-md transition hover:border-[#1D4ED8]/40 hover:text-[#1D4ED8] hover:shadow-md"
-          title="Open ThesisRadar Assistant & Platform Controls"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E2E8F0] bg-white/95 px-3.5 py-2 text-xs font-medium text-[#0F172A] shadow-sm backdrop-blur-md transition hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8]"
+          title="Open IC Copilot & Platform Controls"
+          aria-label="Open IC Copilot and Platform Controls"
         >
-          <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" />
-          <span>Assistant</span>
+          <BookOpen className="h-3.5 w-3.5 text-[#1D4ED8]" />
+          <span>IC Copilot</span>
           {pendingApprovals > 0 && (
-            <span className="rounded-full bg-[#B45309]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
+            <span className="rounded-full bg-[#B45309]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309] tabular-nums">
               {pendingApprovals}
             </span>
           )}
         </button>
       ) : (
       <div
-        className={`fixed bottom-4 right-3 sm:right-4 z-40 flex flex-wrap items-center gap-1.5 rounded-2xl border px-2.5 py-2 shadow-2xl backdrop-blur-md max-w-[calc(100vw-24px)] ${theme.panelBg} ${theme.borderColor}`}
+        className={`fixed bottom-4 right-3 sm:right-4 z-40 flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-2 shadow-lg backdrop-blur-md max-w-[calc(100vw-24px)] ${theme.panelBg} ${theme.borderColor}`}
       >
         {/* Progressive Disclosure UX Layer Switch */}
         <div
-          className={`hidden sm:flex items-center rounded-xl border p-0.5 text-[10px] font-mono ${theme.cardBg} ${theme.borderColor}`}
+          className={`hidden sm:flex items-center rounded-lg border p-0.5 text-[10px] font-mono ${theme.cardBg} ${theme.borderColor}`}
           title="Progressive Disclosure Depth"
         >
           {(['executive', 'operator', 'advanced'] as UxLayer[]).map((layer) => (
@@ -642,7 +643,7 @@ export function AscensionPlatformDock({
               key={layer}
               type="button"
               onClick={() => onUxLayerChange(layer)}
-              className={`rounded-lg px-2 py-1 uppercase tracking-wider transition ${
+              className={`rounded-md px-2 py-1 uppercase tracking-wider transition ${
                 uxLayer === layer
                   ? `${theme.accentBg} ${theme.accentText} font-semibold`
                   : `${theme.mutedText} hover:opacity-100`
@@ -656,14 +657,14 @@ export function AscensionPlatformDock({
         <button
           type="button"
           onClick={() => setDrawer(drawer === 'assistant' ? null : 'assistant')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
             drawer === 'assistant'
               ? `${theme.accentBg} ${theme.accentText}`
               : `${theme.cardBg} ${theme.primaryText} border ${theme.borderColor} hover:opacity-90`
           }`}
         >
-          <Bot className="h-3.5 w-3.5" />
-          <span>AI Workspace</span>
+          <MessageSquare className="h-3.5 w-3.5" />
+          <span>IC Copilot</span>
         </button>
 
         <button
@@ -735,9 +736,9 @@ export function AscensionPlatformDock({
             <div className={`flex items-center justify-between border-b px-5 py-4 ${theme.borderColor}`}>
               <div>
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 opacity-80" />
+                  <BookOpen className="h-4 w-4 text-[#1D4ED8]" />
                   <h2 className="text-sm font-bold tracking-tight">
-                    {drawer === 'assistant' && `${appName} Context-Aware AI Workspace`}
+                    {drawer === 'assistant' && `${appName} IC Copilot & Evidence Workspace`}
                     {drawer === 'evidence' && 'Evidence & Provenance Inspector'}
                     {drawer === 'ops' && 'Agent Control Plane, Org Memory & Impact Ledger'}
                     {drawer === 'org' && 'Organisation Auth, Multi-Tenancy & RBAC'}
@@ -801,7 +802,7 @@ export function AscensionPlatformDock({
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-50 ${theme.accentBg} ${theme.accentText}`}
                       >
                         <Send className="h-3.5 w-3.5" />
-                        {assistantLoading ? 'Retrieving...' : 'Ask Workspace Assistant'}
+                        {assistantLoading ? 'Retrieving...' : 'Ask IC Copilot'}
                       </button>
                     </div>
                   </form>

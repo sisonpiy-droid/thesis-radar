@@ -1,0 +1,263 @@
+{
+  "generatedAt": "2026-12-05T07:43:15.031Z",
+  "suite": "ThesisRadar Flagship V5 Multi-Industry & Dual-Mandate Living Benchmark",
+  "schemaVersion": "flagship-eval-1.0",
+  "mode": "quick_scan_deterministic_local",
+  "summary": {
+    "totalChecks": 9,
+    "passedChecks": 9,
+    "failedChecks": 0,
+    "passRatePct": 100,
+    "totalElapsedMs": 722.7,
+    "avgIndustryElapsedMs": 87.4,
+    "dualMandateFitScoreDelta": 79,
+    "gatewayMode": "deterministic_local",
+    "estimatedCostUsd": 0,
+    "perfCacheStats": {
+      "hits": 1,
+      "misses": 1,
+      "deduplicated": 2,
+      "size": 1
+    },
+    "gatewayUsage": {
+      "llmCallsCount": 0,
+      "llmFallbackCount": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "estimatedCostUsd": 0,
+      "gatewayMode": "deterministic_local",
+      "modelsUsed": []
+    }
+  },
+  "toysBenchmark": {
+    "passed": true,
+    "elapsedMs": 82.34,
+    "companiesCount": 32,
+    "evidenceCount": 26,
+    "redTeamQuestionsCount": 24,
+    "valueChainLayers": 5,
+    "nonObviousInsights": 4,
+    "devilsAdvocateQuestions": 7,
+    "voiQuestionsCount": 10,
+    "hasV4Assassination": true,
+    "mandateFitScore": 94,
+    "alignmentVerdict": "strong_mandate_fit",
+    "investabilityVerdict": "investable_conditional",
+    "expectedMoic": 1.66
+  },
+  "industries": [
+    {
+      "id": "indian-preventive-pet-nutrition",
+      "industry": "Indian Preventive Pet Nutrition",
+      "geography": "India",
+      "currency": "INR_CR",
+      "archetype": "consumer_repeat_cpg",
+      "researchMode": "quick_scan",
+      "elapsedMs": 90.2,
+      "timeToFirstInsightMs": 4,
+      "evidenceCount": 19,
+      "citationTraceabilityPct": 100,
+      "valueChainLayers": 5,
+      "nonObviousInsights": 4,
+      "devilsAdvocateQuestions": 7,
+      "voiQuestionsCount": 12,
+      "investabilityVerdict": "monitor_only",
+      "mandateFitScore": 83,
+      "alignmentVerdict": "strong_mandate_fit",
+      "estimatedCostUsd": 0,
+      "gatewayMode": "deterministic_local",
+      "passed": true
+    },
+    {
+      "id": "vertical-ai-healthcare-rcm",
+      "industry": "Vertical AI for Healthcare Revenue Cycle Management",
+      "geography": "United States",
+      "currency": "USD_M",
+      "archetype": "b2b_saas",
+      "researchMode": "quick_scan",
+      "elapsedMs": 104.4,
+      "timeToFirstInsightMs": 1,
+      "evidenceCount": 19,
+      "citationTraceabilityPct": 100,
+      "valueChainLayers": 5,
+      "nonObviousInsights": 4,
+      "devilsAdvocateQuestions": 7,
+      "voiQuestionsCount": 13,
+      "investabilityVerdict": "monitor_only",
+      "mandateFitScore": 90,
+      "alignmentVerdict": "strong_mandate_fit",
+      "estimatedCostUsd": 0,
+      "gatewayMode": "deterministic_local",
+      "passed": true
+    },
+    {
+      "id": "us-industrial-robotics-retrofit",
+      "industry": "US Industrial Robotics Retrofit",
+      "geography": "United States",
+      "currency": "USD_M",
+      "archetype": "deep_tech_hardware",
+      "researchMode": "quick_scan",
+      "elapsedMs": 67.5,
+      "timeToFirstInsightMs": 1,
+      "evidenceCount": 19,
+      "citationTraceabilityPct": 100,
+      "valueChainLayers": 5,
+      "nonObviousInsights": 4,
+      "devilsAdvocateQuestions": 7,
+      "voiQuestionsCount": 13,
+      "investabilityVerdict": "not_investable",
+      "mandateFitScore": 79,
+      "alignmentVerdict": "strong_mandate_fit",
+      "estimatedCostUsd": 0,
+      "gatewayMode": "deterministic_local",
+      "passed": true
+    }
+  ],
+  "dualMandateDivergence": {
+    "industry": "Indian Preventive Pet Nutrition",
+    "geography": "India",
+    "mandateA": {
+      "fundName": "India First-Cheque Consumer Brand VC",
+      "overallFitScore": 92,
+      "alignmentVerdict": "strong_mandate_fit",
+      "recommendedAction": "lead_deep_diligence",
+      "investabilityVerdict": "monitor_only",
+      "excludedByMandate": false,
+      "elapsedMs": 99.2
+    },
+    "mandateB": {
+      "fundName": "US Growth Enterprise SaaS Fund",
+      "overallFitScore": 13,
+      "alignmentVerdict": "outside_mandate",
+      "recommendedAction": "pass_outside_mandate",
+      "investabilityVerdict": "not_investable",
+      "excludedByMandate": true,
+      "elapsedMs": 63.3
+    },
+    "directEvaluateDelta": 77,
+    "fitScoreDelta": 79,
+    "divergedScoreGte50": true,
+    "divergedAlignmentVerdict": true,
+    "divergedRecommendedAction": true,
+    "divergedInvestabilityVerdict": true,
+    "passed": true
+  },
+  "discoveryAndScoring": {
+    "passed": true,
+    "elapsedMs": 34.18,
+    "discoveredProfilesCount": 1,
+    "verifiedSignalsCount": 1,
+    "unverifiedSignalsCount": 4,
+    "signalsCleanlySeparated": true,
+    "stealthOpportunityQuality": 67,
+    "stealthEvidenceConfidence": 14,
+    "stealthDisposition": "diligence_flag",
+    "stealthProtected": true,
+    "negatedExclusionFalsePositiveAvoided": true,
+    "verifiedExclusionRejected": true,
+    "overrideRequiresReason": true,
+    "overridePreservesOriginalScore": true
+  },
+  "sectionRefinement": {
+    "passed": true,
+    "elapsedMs": 14.11,
+    "section": "v5DevilsAdvocate",
+    "versionBefore": 1,
+    "versionAfter": 2,
+    "untouchedSectionPreserved": true,
+    "devilsAdvocateQuestions": 7,
+    "citedEvidenceCount": 6
+  },
+  "securityAndPolicy": {
+    "passed": true,
+    "directGeminiPolicyBlocked": true,
+    "nonGoogleModelRejected": true,
+    "openRouterGooglePinned": true,
+    "zeroConfidentialViolations": true,
+    "filesScanned": 146,
+    "violationsCount": 0
+  },
+  "checks": [
+    {
+      "id": "FLG-01",
+      "category": "benchmark-case",
+      "name": "Toys Reference Case V4/V5 Institutional Completeness",
+      "passed": true,
+      "expected": "32 companies, 26 evidence, 24 red-team Qs, 5 value-chain layers, 4 non-obvious insights, v4Assassination, 7 DA Qs, 10 VOI items, v5MandateAlignment",
+      "observed": "companies=32, evidence=26, redTeam=24, vcLayers=5, insights=4, daQs=7, voi=10, mandateFit=94",
+      "latencyMs": 82.44
+    },
+    {
+      "id": "FLG-02",
+      "category": "multi-industry",
+      "name": "Industry Thesis Pipeline: Indian Preventive Pet Nutrition (India, INR_CR)",
+      "passed": true,
+      "expected": "evidence>=10, citationTraceability>=95%, vcLayers>=4, insights>=3, DA=7, VOI>=5, valid verdict & mandate score",
+      "observed": "elapsed=90.2ms, ttfi=4ms, ev=19 (100%), vc=5, ins=4, da=7, voi=12, verdict=monitor_only, fit=83",
+      "latencyMs": 93.02
+    },
+    {
+      "id": "FLG-03",
+      "category": "multi-industry",
+      "name": "Industry Thesis Pipeline: Vertical AI for Healthcare Revenue Cycle Management (United States, USD_M)",
+      "passed": true,
+      "expected": "evidence>=10, citationTraceability>=95%, vcLayers>=4, insights>=3, DA=7, VOI>=5, valid verdict & mandate score",
+      "observed": "elapsed=104.4ms, ttfi=1ms, ev=19 (100%), vc=5, ins=4, da=7, voi=13, verdict=monitor_only, fit=90",
+      "latencyMs": 104.41
+    },
+    {
+      "id": "FLG-04",
+      "category": "multi-industry",
+      "name": "Industry Thesis Pipeline: US Industrial Robotics Retrofit (United States, USD_M)",
+      "passed": true,
+      "expected": "evidence>=10, citationTraceability>=95%, vcLayers>=4, insights>=3, DA=7, VOI>=5, valid verdict & mandate score",
+      "observed": "elapsed=67.5ms, ttfi=1ms, ev=19 (100%), vc=5, ins=4, da=7, voi=13, verdict=not_investable, fit=79",
+      "latencyMs": 67.52
+    },
+    {
+      "id": "FLG-05",
+      "category": "dual-mandate",
+      "name": "Dual-Mandate Divergence: Same Industry vs 2 Radically Different VC Mandates",
+      "passed": true,
+      "expected": "fitScoreDelta>=50, strong_mandate_fit vs outside_mandate, distinct recommendedAction & investabilityVerdict",
+      "observed": "MandateA(fit=92, strong_mandate_fit, lead_deep_diligence, verdict=monitor_only) vs MandateB(fit=13, outside_mandate, pass_outside_mandate, verdict=not_investable) | delta=79pts",
+      "latencyMs": 165.83
+    },
+    {
+      "id": "FLG-06",
+      "category": "discovery-scoring",
+      "name": "Startup Discovery signalsBreakdown + Stealth Fairness + Negation-Safe Exclusions + Audited Override",
+      "passed": true,
+      "expected": "verified/unverified split, stealth Q>=65 & disposition=diligence_flag, negation-safe pass, exclusion reject, override preserves original score",
+      "observed": "verified=1, unverified=4, stealthQ=67/C=14/diligence_flag, negSafe=true, exclRej=true, overrideOk=true",
+      "latencyMs": 34.24
+    },
+    {
+      "id": "FLG-07",
+      "category": "section-refinement",
+      "name": "Targeted V5 Section Refinement (v5DevilsAdvocate) Preserves Untouched Sections",
+      "passed": true,
+      "expected": "version+1, marketSizing untouched, 7 DA questions preserved, inline evidence citations >= 1",
+      "observed": "v1->v2, marketSizingUnchanged=true, daQs=7, cited=6 (14.11ms)",
+      "latencyMs": 14.22
+    },
+    {
+      "id": "FLG-08",
+      "category": "security-policy",
+      "name": "Strict Google-Only OpenRouter Policy + Direct Gemini Block + Confidentiality Scan",
+      "passed": true,
+      "expected": "callGeminiDirect=POLICY_BLOCKED, openai/gpt-4o rejected, google-vertex/ai-studio pinned, 0 confidential strings in src/",
+      "observed": "directBlocked=true, nonGoogleRej=true, googlePinned=true, scanned=146, violations=0",
+      "latencyMs": 63.92
+    },
+    {
+      "id": "FLG-09",
+      "category": "performance-cache",
+      "name": "PerfCache In-Flight Deduplication & TTL Cache Hit Verification",
+      "passed": true,
+      "expected": "3 concurrent calls execute compute once (deduplicated>=2), 4th hits TTL cache (hits>=1)",
+      "observed": "computeCount=1, hits=1, misses=1, deduplicated=2, size=1",
+      "latencyMs": 19.47
+    }
+  ]
+}

@@ -1,11 +1,9 @@
-// Project Ascension V4 — Provider-Independent AI, Research & VC Integration Registry
+// Project Ascension V4 — Provider-Independent Research, VC Stack & Google-Only OpenRouter AI Registry (DEC-001)
 // Implements Section 32 (API & Integration Readiness):
 //  - Never invents unsupported APIs
 //  - Never presents an integration as connected unless verified
-//  - Preserves Google-only OpenRouter pinning when using OpenRouter, while supporting live
-//    Google Gemini Direct API (with multi-key failover) and live Tavily research probes.
-
-import { callGeminiDirect, getGeminiDirectApiKeys } from './geminiDirect';
+//  - Enforces OpenRouter (Google-Only Vertex/AI Studio Pinned) via OPENROUTER_API_KEY as the SINGLE AI gateway
+//    (zero direct Google AI Studio / Vertex AI, OpenAI, Anthropic, xAI, or Meta providers).
 
 export type ProviderCategory = 'ai_provider' | 'research_provider' | 'vc_integration' | 'database';
 
@@ -63,67 +61,28 @@ export const PROVIDER_CATALOG: ProviderDescriptor[] = [
     rateLimitPolicy: { requestsPerMinute: 600, maxRetries: 3, backoffMs: 500 },
     verificationEndpointDescription: 'SELECT version() & ascension_schema_migrations check via pg.Pool',
   },
-  // AI Providers
+  // Single Authorized AI Gateway (Strict Google-Only OpenRouter Policy — DEC-001)
   {
     key: 'openrouter',
-    name: 'OpenRouter Gateway (Google-Only Pinned Default)',
+    name: 'OpenRouter (Google-Only Vertex/AI Studio Pinned)',
     category: 'ai_provider',
     essential: true,
     envVars: ['OPENROUTER_API_KEY'],
-    requiredPermissions: 'Chat completions access for google/* models via google-vertex / google-ai-studio',
+    requiredPermissions:
+      'Chat completions strictly for google/* models pinned to ["google-vertex", "google-ai-studio"] with allow_fallbacks: false',
     authMethod: 'Bearer API Key (OPENROUTER_API_KEY)',
     officialApiAvailable: true,
-    fallbackMode: 'Deterministic local research & financial engine (returns null tokens/cost, never fabricates LLM text)',
+    fallbackMode:
+      'Deterministic local research & financial engine (reports 0 live LLM calls/cost, never fabricates LLM text)',
     dependentFeatures: [
-      'Autonomous thesis synthesis',
-      'Adversarial red-team query & counterargument generation',
+      'Autonomous thesis synthesis (google/gemini-3.7-flash)',
+      'Fast structured extraction & JSON repair (google/gemini-3.5-flash-lite)',
+      'Deep IC reasoning & adversarial red-team critique (google/gemini-3.1-pro-preview)',
       'Contextual IC & Deal Room assistant',
-      'Document narrative extraction augmentation',
     ],
     rateLimitPolicy: { requestsPerMinute: 60, maxRetries: 3, backoffMs: 1000 },
-    verificationEndpointDescription: 'GET https://openrouter.ai/api/v1/key',
-  },
-  {
-    key: 'openai',
-    name: 'OpenAI API (Optional Provider Adapter)',
-    category: 'ai_provider',
-    essential: false,
-    envVars: ['OPENAI_API_KEY'],
-    requiredPermissions: 'Responses / Chat Completions API',
-    authMethod: 'Bearer API Key (OPENAI_API_KEY)',
-    officialApiAvailable: true,
-    fallbackMode: 'Unused unless explicitly selected by tenant administrator',
-    dependentFeatures: ['Alternative LLM synthesis provider'],
-    rateLimitPolicy: { requestsPerMinute: 60, maxRetries: 3, backoffMs: 1000 },
-    verificationEndpointDescription: 'GET https://api.openai.com/v1/models',
-  },
-  {
-    key: 'anthropic',
-    name: 'Anthropic API (Optional Provider Adapter)',
-    category: 'ai_provider',
-    essential: false,
-    envVars: ['ANTHROPIC_API_KEY'],
-    requiredPermissions: 'Messages API',
-    authMethod: 'x-api-key header (ANTHROPIC_API_KEY)',
-    officialApiAvailable: true,
-    fallbackMode: 'Unused unless explicitly selected by tenant administrator',
-    dependentFeatures: ['Alternative long-context analysis provider'],
-    rateLimitPolicy: { requestsPerMinute: 50, maxRetries: 3, backoffMs: 1000 },
-    verificationEndpointDescription: 'GET https://api.anthropic.com/v1/models',
-  },
-  {
-    key: 'gemini_direct',
-    name: 'Google Gemini API (Optional Direct Adapter)',
-    category: 'ai_provider',
-    essential: false,
-    envVars: ['GEMINI_API_KEY'],
-    requiredPermissions: 'Generative Language API',
-    authMethod: 'API Key (GEMINI_API_KEY)',
-    officialApiAvailable: true,
-    fallbackMode: 'Default workspace routes Google models via OpenRouter unless direct key configured',
-    dependentFeatures: ['Direct Gemini structured reasoning'],
-    rateLimitPolicy: { requestsPerMinute: 60, maxRetries: 3, backoffMs: 1000 },
-    verificationEndpointDescription: 'GET https://generativelanguage.googleapis.com/v1beta/models',
+    verificationEndpointDescription:
+      'GET https://openrouter.ai/api/v1/key (Google-only Vertex/AI Studio pinned)',
   },
   // Research Providers (Public + Credentialed)
   {
@@ -438,6 +397,16 @@ export function getProviderReadinessMatrix(): {
   };
 }
 
+const POLICY_BLOCKED_AI_PROVIDER_KEYS = new Set([
+  'gemini_direct',
+  'google_direct',
+  'vertex_direct',
+  'openai',
+  'anthropic',
+  'xai',
+  'meta',
+]);
+
 export async function testProviderConnection(providerKey: string): Promise<{
   providerKey: string;
   ok: boolean;
@@ -446,7 +415,21 @@ export async function testProviderConnection(providerKey: string): Promise<{
   message: string;
 }> {
   const started = Date.now();
-  const desc = PROVIDER_CATALOG.find((p) => p.key === providerKey);
+  const normalizedKey =
+    providerKey === 'openrouter_google' ? 'openrouter' : providerKey.trim();
+
+  if (POLICY_BLOCKED_AI_PROVIDER_KEYS.has(normalizedKey.toLowerCase())) {
+    return {
+      providerKey,
+      ok: false,
+      status: 'error',
+      latencyMs: Date.now() - started,
+      message:
+        'POLICY_BLOCKED: Direct Google AI Studio/Vertex and non-Google AI providers are disabled. Use OpenRouter (OPENROUTER_API_KEY) with Google models ("google/*") pinned to google-vertex and google-ai-studio.',
+    };
+  }
+
+  const desc = PROVIDER_CATALOG.find((p) => p.key === normalizedKey);
   if (!desc) {
     return {
       providerKey,
@@ -475,7 +458,7 @@ export async function testProviderConnection(providerKey: string): Promise<{
       message: `Missing required environment variable(s): ${missing.join(', ')}. Never fabricating connected state.`,
     };
   }
-  if (providerKey === 'openrouter') {
+  if (normalizedKey === 'openrouter') {
     try {
       const res = await fetch('https://openrouter.ai/api/v1/key', {
         headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` },
@@ -496,7 +479,8 @@ export async function testProviderConnection(providerKey: string): Promise<{
         ok: true,
         status: 'connected_verified',
         latencyMs: Date.now() - started,
-        message: 'OpenRouter API key verified live (Google-only provider routing active).',
+        message:
+          'OpenRouter API key verified live (Google-Only Vertex/AI Studio Pinned routing active).',
       };
     } catch (err) {
       return {
@@ -508,32 +492,7 @@ export async function testProviderConnection(providerKey: string): Promise<{
       };
     }
   }
-  if (providerKey === 'gemini_direct') {
-    const keys = getGeminiDirectApiKeys();
-    const res = await callGeminiDirect({
-      tier: 'fast',
-      userPrompt: 'Reply with exactly: OK',
-      maxTokens: 16,
-      timeoutMs: 12_000,
-    });
-    if (!res.ok) {
-      return {
-        providerKey,
-        ok: false,
-        status: 'error',
-        latencyMs: res.latencyMs,
-        message: res.error || 'Gemini direct API check failed.',
-      };
-    }
-    return {
-      providerKey,
-      ok: true,
-      status: 'connected_verified',
-      latencyMs: res.latencyMs,
-      message: `Google Gemini API verified live (${res.modelUsed}, ${keys.length} active key(s) configured, ${res.usage?.totalTokens ?? 0} tokens).`,
-    };
-  }
-  if (providerKey === 'tavily_search') {
+  if (normalizedKey === 'tavily_search') {
     try {
       const res = await fetch('https://api.tavily.com/search', {
         method: 'POST',
@@ -573,7 +532,7 @@ export async function testProviderConnection(providerKey: string): Promise<{
       };
     }
   }
-  if (providerKey === 'sec_edgar_openalex_public') {
+  if (normalizedKey === 'sec_edgar_openalex_public') {
     return {
       providerKey,
       ok: true,

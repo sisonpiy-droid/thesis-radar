@@ -69,28 +69,73 @@ function parseJson<T>(val: unknown, fallback: T): T {
   return val as T;
 }
 
-async function ensureGuestOrgExists(db: RelationalDb): Promise<void> {
+const ensuredOrgsByDb = new WeakMap<RelationalDb, Set<string>>();
+const ensuredGuestDbHandles = new WeakSet<RelationalDb>();
+
+/**
+ * Lightweight per-DB-handle org existence guard backed by WeakMap/WeakSet caching.
+ * Prevents SQLite/PostgreSQL FOREIGN KEY constraint failures for isolated test or sandbox orgs
+ * while avoiding redundant SELECT/INSERT round-trips after the first check per DB handle.
+ */
+export async function ensureOrgExists(db: RelationalDb, orgId: string): Promise<void> {
+  const cleanOrgId = orgId.trim();
+  if (!cleanOrgId) return;
+
+  let seen = ensuredOrgsByDb.get(db);
+  if (seen?.has(cleanOrgId)) return;
+
+  const res = await db.query<{ id: string }>(
+    'SELECT id FROM organisations WHERE id = $1 LIMIT 1',
+    [cleanOrgId]
+  );
+  if (res.rows.length > 0) {
+    if (!seen) {
+      seen = new Set<string>();
+      ensuredOrgsByDb.set(db, seen);
+    }
+    seen.add(cleanOrgId);
+    return;
+  }
+
   const cfg = APP_PLATFORM_CONFIG;
   const guestOrgId = `org_guest_${cfg.appSlug}`;
-  const res = await db.query<{ id: string }>('SELECT id FROM organisations WHERE id = $1', [guestOrgId]);
-  if (res.rows.length > 0) return;
-
+  const isGuest = cleanOrgId === guestOrgId;
   const now = new Date().toISOString();
+  const safeBase =
+    cleanOrgId
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'org';
+  const slugSuffix = crypto.createHash('sha256').update(cleanOrgId).digest('hex').slice(0, 8);
+  const slug = isGuest ? `${cfg.appSlug}-onboarding` : `${safeBase}-${slugSuffix}`;
+  const name = isGuest ? `${cfg.appName} — Getting Started` : `Workspace (${cleanOrgId})`;
+  const settingsJson = isGuest
+    ? JSON.stringify({ uxDefaultLayer: 'executive', strictEvidenceMode: true, emptyWorkspace: true })
+    : JSON.stringify({ autoProvisioned: true, emptyWorkspace: true });
+
   await db.query(
     `INSERT INTO organisations (id, slug, name, app_slug, retention_days, settings_json, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
-     ON CONFLICT (id) DO NOTHING`,
-    [
-      guestOrgId,
-      `${cfg.appSlug}-onboarding`,
-      `${cfg.appName} — Getting Started`,
-      cfg.appSlug,
-      365,
-      JSON.stringify({ uxDefaultLayer: 'executive', strictEvidenceMode: true, emptyWorkspace: true }),
-      now,
-      now,
-    ]
+     ON CONFLICT DO NOTHING`,
+    [cleanOrgId, slug, name, cfg.appSlug, 365, settingsJson, now, now]
   );
+
+  if (!seen) {
+    seen = new Set<string>();
+    ensuredOrgsByDb.set(db, seen);
+  }
+  seen.add(cleanOrgId);
+  if (isGuest) {
+    ensuredGuestDbHandles.add(db);
+  }
+}
+
+async function ensureGuestOrgExists(db: RelationalDb): Promise<void> {
+  if (ensuredGuestDbHandles.has(db)) return;
+  const guestOrgId = `org_guest_${APP_PLATFORM_CONFIG.appSlug}`;
+  await ensureOrgExists(db, guestOrgId);
+  ensuredGuestDbHandles.add(db);
 }
 
 async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformState> {
@@ -1001,7 +1046,7 @@ export async function upsertSingleAgentRun(
   onlyStepIndex?: number
 ): Promise<void> {
   const db = await getDb();
-  await ensureGuestOrgExists(db);
+  await ensureOrgExists(db, r.orgId);
   const now = new Date().toISOString();
   await db.transaction(async (tx) => {
     await tx.query(
@@ -1074,6 +1119,7 @@ export async function upsertSingleAgentRun(
 
 export async function insertSingleEvidenceRow(ev: EvidenceRecord): Promise<void> {
   const db = await getDb();
+  await ensureOrgExists(db, ev.orgId);
   await db.query(
     `INSERT INTO evidence_ledger (
       id, org_id, entity_id, restricted_room_id, claim, classification, source_url, document_ref,
@@ -1095,6 +1141,7 @@ export async function insertSingleEvidenceRow(ev: EvidenceRecord): Promise<void>
 
 export async function insertSingleMemoryRow(m: MemoryRecord): Promise<void> {
   const db = await getDb();
+  await ensureOrgExists(db, m.orgId);
   await db.query(
     `INSERT INTO memory_items (id, org_id, layer, entity_id, restricted_room_id, title, content, tags_json, source_ref, immutable_original, superseded_by, created_by, created_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)
@@ -1111,6 +1158,7 @@ export async function insertSingleAuditLogRow(
   entry: Omit<AuditLogEntry, 'id' | 'createdAt'>
 ): Promise<void> {
   const db = await getDb();
+  await ensureOrgExists(db, entry.orgId);
   const id = `aud_${crypto.randomBytes(6).toString('hex')}`;
   const createdAt = new Date().toISOString();
   await db.query(
@@ -1181,6 +1229,7 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
   restrictedRoomId?: string
 ): Promise<DomainRecordRow<T>> {
   const db = await getDb();
+  await ensureOrgExists(db, principal.orgId);
   const now = new Date().toISOString();
   const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
   await db.query(

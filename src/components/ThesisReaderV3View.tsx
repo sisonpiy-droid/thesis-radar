@@ -6,7 +6,11 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Copy,
+  Cpu,
   Download,
   FileSpreadsheet,
   FileText,
@@ -23,9 +27,10 @@ import {
   Scale,
   Send,
   ShieldAlert,
-  Sparkles,
+  SlidersHorizontal,
   Table2,
   Target,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -56,6 +61,20 @@ import type {
   ThesisEvolutionEventV4,
 } from '@/lib/radar/v4Types';
 import { ThesisRefineDrawer } from './ThesisRefineDrawer';
+import {
+  DevilsAdvocateScorecard,
+  DISPOSITION_META,
+  EPISTEMIC_V5_META,
+  EpistemicDistributionStrip,
+  MandateAlignmentRadarBar,
+  MarketSizingBridgeChart,
+  matchCompanyV4Score,
+  MoicSensitivityHeatmap,
+  OpportunityConfidenceQuadrantChart,
+  resolveCompanyDisposition,
+  ScreeningFunnelVisualizer,
+  ValueChainMarginMap,
+} from './ThesisVisualizationsV5';
 
 interface ThesisReaderV3ViewProps {
   thesis: ThesisDocument;
@@ -194,6 +213,8 @@ export function ThesisReaderV3View({
   const [selectedHandoffCompanyId, setSelectedHandoffCompanyId] = useState<string>(
     thesis.companies[0]?.id || ''
   );
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
+  const [expandedInsightIds, setExpandedInsightIds] = useState<Set<string>>(() => new Set());
   const [handoffResult, setHandoffResult] = useState<string | null>(null);
   const [sendingHandoff, setSendingHandoff] = useState(false);
 
@@ -212,6 +233,8 @@ export function ThesisReaderV3View({
     setAssassination(thesis.v4Assassination ?? null);
     setVoiPlan(thesis.v4InformationValue ?? null);
     setSelectedHandoffCompanyId(thesis.companies[0]?.id || '');
+    setSelectedCompanyId(null);
+    setExpandedInsightIds(new Set());
   }, [thesis]);
 
   const loadGraphAndEvolution = useCallback(async () => {
@@ -281,6 +304,15 @@ export function ThesisReaderV3View({
       })
       .sort((a, b) => b.centreScore - a.centreScore);
   }, [thesis.companies, liveCriteria]);
+
+  const selectedCompanyDetail = useMemo(() => {
+    if (!selectedCompanyId) return null;
+    const company = liveCompanies.find((c) => c.id === selectedCompanyId);
+    if (!company) return null;
+    const v4Score = matchCompanyV4Score(company, thesis.v4Scoring);
+    const disposition = resolveCompanyDisposition(company, v4Score);
+    return { company, v4Score, disposition };
+  }, [selectedCompanyId, liveCompanies, thesis.v4Scoring]);
 
   const liveRobustness = useMemo(
     () =>
@@ -689,7 +721,7 @@ export function ThesisReaderV3View({
               onClick={() => setRefineDrawerOpen(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold shadow-sm transition"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <SlidersHorizontal className="h-3.5 w-3.5" />
               Ask &amp; Refine Section
             </button>
             {thesis.readOnlyReference && (
@@ -735,6 +767,89 @@ export function ThesisReaderV3View({
             </a>
           </div>
         </div>
+
+        {/* Real Pipeline Telemetry Strip (v5Telemetry) */}
+        {thesis.v5Telemetry ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2 font-mono text-[10.5px] text-[#334155] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 text-[#0F172A] font-semibold">
+                <Cpu className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                Pipeline Telemetry
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3 text-[#64748B]" />
+                Elapsed:{' '}
+                <strong className="text-[#0F172A]">
+                  {thesis.v5Telemetry.totalElapsedMs >= 1000
+                    ? `${(thesis.v5Telemetry.totalElapsedMs / 1000).toFixed(1)}s`
+                    : `${thesis.v5Telemetry.totalElapsedMs}ms`}
+                </strong>
+                {thesis.v5Telemetry.timeToFirstInsightMs > 0 && (
+                  <span className="text-[#64748B]">
+                    {' '}
+                    (TTFI{' '}
+                    {thesis.v5Telemetry.timeToFirstInsightMs >= 1000
+                      ? `${(thesis.v5Telemetry.timeToFirstInsightMs / 1000).toFixed(1)}s`
+                      : `${thesis.v5Telemetry.timeToFirstInsightMs}ms`}
+                    )
+                  </span>
+                )}
+              </span>
+              <span>
+                Cache:{' '}
+                <strong className="text-[#0F766E]">{thesis.v5Telemetry.cacheHits} hits</strong>
+                <span className="text-[#64748B]"> / {thesis.v5Telemetry.cacheMisses} misses</span>
+              </span>
+              <span>
+                Gateway:{' '}
+                <strong className="text-[#1D4ED8]">
+                  {thesis.v5Telemetry.gatewayMode === 'openrouter_google_only'
+                    ? 'OpenRouter Google'
+                    : 'Deterministic Local'}
+                </strong>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span
+                title={
+                  thesis.v5Telemetry.modelsUsed.length > 0
+                    ? `Models: ${thesis.v5Telemetry.modelsUsed.join(', ')}`
+                    : 'Deterministic TypeScript pipeline'
+                }
+              >
+                LLM Cost:{' '}
+                <strong className="text-[#0F172A]">
+                  ${thesis.v5Telemetry.estimatedCostUsd.toFixed(4)}
+                </strong>
+                <span className="text-[#64748B]">
+                  {' '}
+                  ({thesis.v5Telemetry.llmCallsCount} calls)
+                </span>
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-1.5 font-mono text-[10px] text-[#64748B]">
+            <span className="inline-flex items-center gap-1.5">
+              <Cpu className="h-3 w-3 text-[#64748B]" />
+              Telemetry: Imported / deterministic snapshot (no live LLM pipeline run recorded)
+            </span>
+            {thesis.v5MandateAlignment && (
+              <span className="text-[#334155]">
+                Mandate Fit: <strong className="text-[#1D4ED8]">{thesis.v5MandateAlignment.overallFitScore}/100</strong>
+                {thesis.v5DevilsAdvocate && (
+                  <>
+                    {' '}
+                    · Skepticism:{' '}
+                    <strong className="text-[#B45309]">
+                      {thesis.v5DevilsAdvocate.overallSkepticismScore}/100
+                    </strong>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* 3 Institutional Reading Modes + Evidence Graph Side Panel Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E5E7EB]">
@@ -782,13 +897,13 @@ export function ThesisReaderV3View({
               [
                 { id: 'executive', label: '1. Executive & Thesis', icon: BookOpen },
                 { id: 'financials', label: '2. Financial Lab', icon: FlaskConical },
-                { id: 'companies', label: `3. Universe (${liveCompanies.length})`, icon: Scale },
-                { id: 'assassination', label: '4. Thesis Assassination', icon: Flame },
+                { id: 'companies', label: `3. Universe & Funnel (${liveCompanies.length})`, icon: Scale },
+                { id: 'assassination', label: "4. Devil's Advocate", icon: Flame },
                 { id: 'voi', label: '5. Information Value', icon: HelpCircle },
                 { id: 'redteam', label: `6. Red-Team (${thesis.redTeamReview.questions.length})`, icon: ShieldAlert },
                 { id: 'evidence', label: `7. Evidence (${thesis.evidenceRegister.length})`, icon: Layers },
                 { id: 'versions', label: '8. Evolution & Revisions', icon: GitCompare },
-                { id: 'icprep', label: '9. IC Prep & Assistant', icon: Sparkles },
+                { id: 'icprep', label: '9. IC Prep & Assistant', icon: MessageSquare },
                 { id: 'handoff', label: '10. Open in MeridianVC', icon: Send },
               ] as Array<{ id: ReaderTab; label: string; icon: React.ComponentType<{ className?: string }> }>
             ).map((t) => {
@@ -825,6 +940,58 @@ export function ThesisReaderV3View({
           {/* READING MODE: PARTNER BRIEF */}
           {readingMode === 'partner_brief' && (
             <div className="space-y-5">
+              {/* 30-Second Partner Brief (v5ResearchDepth.thirtySecondBrief) */}
+              {thesis.v5ResearchDepth?.thirtySecondBrief && (
+                <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-medium">
+                        30-Second Partner Executive Brief
+                      </div>
+                      <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] mt-0.5">
+                        Falsifiable Core Hypothesis &amp; Structural Catch
+                      </h2>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-md border font-mono text-[10px] font-semibold ${verdictMeta.cls}`}>
+                      {verdictMeta.label}
+                    </span>
+                  </div>
+
+                  <p className="text-sm font-medium text-[#0F172A] leading-relaxed bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4">
+                    {thesis.v5ResearchDepth.thirtySecondBrief.oneSentenceHypothesis}
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-[#B91C1C]/25 bg-[#B91C1C]/[0.04] p-3.5 space-y-1">
+                      <div className="font-mono text-[10px] uppercase font-semibold text-[#B91C1C]">
+                        Structural Catch
+                      </div>
+                      <p className="text-[#0F172A] leading-relaxed">
+                        {thesis.v5ResearchDepth.thirtySecondBrief.structuralCatch}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#0F766E]/25 bg-[#0F766E]/[0.04] p-3.5 space-y-1">
+                      <div className="font-mono text-[10px] uppercase font-semibold text-[#0F766E]">
+                        Recommended First Move
+                      </div>
+                      <p className="text-[#0F172A] leading-relaxed">
+                        {thesis.v5ResearchDepth.thirtySecondBrief.recommendedFirstMove}
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Compact Mandate Alignment + Epistemic Coverage Strip */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                <MandateAlignmentRadarBar alignment={thesis.v5MandateAlignment} compact />
+                <EpistemicDistributionStrip
+                  breakdown={thesis.v5ResearchDepth?.epistemicBreakdown}
+                  evidenceRegister={thesis.evidenceRegister}
+                  title="Evidence Rigor Snapshot"
+                />
+              </div>
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
                   <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
@@ -834,7 +1001,7 @@ export function ThesisReaderV3View({
                         [{m.tag}]
                       </span>
                     </div>
-                    <div className="font-mono text-lg font-bold text-[#0F172A]">{m.value}</div>
+                    <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
                   </div>
                 ))}
               </div>
@@ -858,17 +1025,23 @@ export function ThesisReaderV3View({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
                     <div className="font-mono text-[10px] uppercase text-[#0F766E]">Top Ranked Candidates</div>
-                    {liveCompanies.slice(0, 4).map((c, i) => (
-                      <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-1.5 last:border-0">
-                        <div>
-                          <span className="font-mono text-[#64748B] mr-1.5">#{i + 1}</span>
-                          <span className="font-semibold text-[#0F172A]">{c.companyName}</span>
-                        </div>
-                        <span className="font-mono text-[#0F766E]">
-                          {c.centreScore} [{c.minScore}–{c.maxScore}]
-                        </span>
+                    {liveCompanies.length === 0 ? (
+                      <div className="text-[11px] text-[#64748B] italic">
+                        No startups indexed yet — zero fabricated companies.
                       </div>
-                    ))}
+                    ) : (
+                      liveCompanies.slice(0, 4).map((c, i) => (
+                        <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-1.5 last:border-0">
+                          <div>
+                            <span className="font-mono text-[#64748B] mr-1.5">#{i + 1}</span>
+                            <span className="font-semibold text-[#0F172A]">{c.companyName}</span>
+                          </div>
+                          <span className="font-mono text-[#0F766E] tabular-nums">
+                            {c.centreScore} [{c.minScore}–{c.maxScore}]
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                   <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
                     <div className="font-mono text-[10px] uppercase text-[#B91C1C]">
@@ -888,7 +1061,7 @@ export function ThesisReaderV3View({
                     }}
                     className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#1D4ED8] font-medium"
                   >
-                    Open Thesis Assassination →
+                    Open Devil&apos;s Advocate Scorecard →
                   </button>
                   <button
                     type="button"
@@ -915,6 +1088,188 @@ export function ThesisReaderV3View({
           {/* TAB 1: EXECUTIVE SUMMARY, CENTRAL THESIS, GEOGRAPHY, VALUE CHAIN & PLAY/SECTOR FRAMEWORK */}
           {readingMode !== 'partner_brief' && activeTab === 'executive' && (
         <div className="space-y-5">
+          {/* 30-Second Partner Brief (v5ResearchDepth.thirtySecondBrief) */}
+          {thesis.v5ResearchDepth?.thirtySecondBrief && (
+            <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-medium">
+                    30-Second Partner Executive Brief
+                  </span>
+                  <h2 className="font-display text-xl font-bold text-[#0F172A] mt-0.5">
+                    Single-Sentence Hypothesis &amp; Why-Now Drivers
+                  </h2>
+                </div>
+                <span className={`px-2.5 py-1 rounded-md border font-mono text-[10px] font-semibold ${verdictMeta.cls}`}>
+                  {verdictMeta.label}
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-4 text-sm font-medium text-[#0F172A] leading-relaxed">
+                {thesis.v5ResearchDepth.thirtySecondBrief.oneSentenceHypothesis}
+              </div>
+
+              {thesis.v5ResearchDepth.thirtySecondBrief.whyNowDrivers.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {thesis.v5ResearchDepth.thirtySecondBrief.whyNowDrivers.map((drv, idx) => {
+                    const ep = EPISTEMIC_V5_META[drv.epistemicClass] ?? EPISTEMIC_V5_META.assumption;
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs space-y-1"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-[#0F172A]">{drv.label}</span>
+                          <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] shrink-0 ${ep.pillCls}`}>
+                            {ep.short}
+                          </span>
+                        </div>
+                        <p className="text-[#475569] leading-relaxed">{drv.detail}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl border border-[#B91C1C]/25 bg-[#B91C1C]/[0.04] p-3.5 space-y-1">
+                  <div className="font-mono text-[10px] uppercase font-semibold text-[#B91C1C]">
+                    Structural Catch
+                  </div>
+                  <p className="text-[#0F172A] leading-relaxed">
+                    {thesis.v5ResearchDepth.thirtySecondBrief.structuralCatch}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#0F766E]/25 bg-[#0F766E]/[0.04] p-3.5 space-y-1">
+                  <div className="font-mono text-[10px] uppercase font-semibold text-[#0F766E]">
+                    Recommended First Move
+                  </div>
+                  <p className="text-[#0F172A] leading-relaxed">
+                    {thesis.v5ResearchDepth.thirtySecondBrief.recommendedFirstMove}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Fund DNA Mandate Alignment Bar + Epistemic Distribution Strip */}
+          <MandateAlignmentRadarBar alignment={thesis.v5MandateAlignment} />
+
+          <EpistemicDistributionStrip
+            breakdown={thesis.v5ResearchDepth?.epistemicBreakdown}
+            evidenceRegister={thesis.evidenceRegister}
+          />
+
+          {/* Value Chain Margin Pool Map */}
+          <ValueChainMarginMap
+            key={`vc-${thesis.id}`}
+            layers={thesis.v5ResearchDepth?.valueChainLayers}
+            fallbackLayers={thesis.centralThesis.valueAccrualTable}
+            industry={thesis.industry}
+          />
+
+          {/* Non-Obvious Insights (Progressive Disclosure: Full Thesis click-to-expand, Analyst Workspace expanded) */}
+          {thesis.v5ResearchDepth && thesis.v5ResearchDepth.nonObviousInsights.length > 0 && (
+            <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-medium">
+                    Non-Consensus Structural Realities
+                  </span>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A] mt-0.5">
+                    Non-Obvious Insights ({thesis.v5ResearchDepth.nonObviousInsights.length})
+                  </h2>
+                </div>
+                <span className="font-mono text-[10px] text-[#64748B]">
+                  {readingMode === 'analyst_workspace'
+                    ? 'Analyst Workspace: All diligence drill-downs expanded'
+                    : 'Click any insight to inspect startup selection implication'}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {thesis.v5ResearchDepth.nonObviousInsights.map((ins) => {
+                  const ep = EPISTEMIC_V5_META[ins.epistemicClass] ?? EPISTEMIC_V5_META.investment_opinion;
+                  const isOpen =
+                    readingMode === 'analyst_workspace' || expandedInsightIds.has(ins.id);
+                  return (
+                    <div
+                      key={ins.id}
+                      className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setExpandedInsightIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(ins.id)) next.delete(ins.id);
+                            else next.add(ins.id);
+                            return next;
+                          })
+                        }
+                        className="w-full px-4 py-3 text-left flex items-start justify-between gap-3 hover:bg-white/80 transition"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold ${ep.pillCls}`}>
+                              {ep.label}
+                            </span>
+                            <span className="text-xs sm:text-sm font-semibold text-[#0F172A]">
+                              {ins.headline}
+                            </span>
+                          </div>
+                        </div>
+                        {isOpen ? (
+                          <ChevronUp className="h-4 w-4 text-[#64748B] shrink-0 mt-0.5" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-[#64748B] shrink-0 mt-0.5" />
+                        )}
+                      </button>
+
+                      <div className="px-4 pb-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                        <div className="rounded-lg bg-white border border-[#E2E8F0] p-3 space-y-1">
+                          <div className="font-mono text-[9.5px] uppercase text-[#64748B]">
+                            Conventional Wisdom
+                          </div>
+                          <p className="text-[#475569] leading-relaxed">{ins.conventionalWisdom}</p>
+                        </div>
+                        <div className="rounded-lg bg-white border border-[#1D4ED8]/25 p-3 space-y-1">
+                          <div className="font-mono text-[9.5px] uppercase text-[#1D4ED8] font-semibold">
+                            Non-Obvious Reality
+                          </div>
+                          <p className="text-[#0F172A] leading-relaxed">{ins.nonObviousReality}</p>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="px-4 py-3 border-t border-[#E2E8F0] bg-white text-xs space-y-2">
+                          <div className="text-[#0F766E]">
+                            <strong>Implication for Startup Selection:</strong>{' '}
+                            <span className="text-[#334155]">{ins.implicationForSelection}</span>
+                          </div>
+                          {ins.supportingEvidenceIds.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                              <span className="text-[#64748B]">Evidence Refs:</span>
+                              {ins.supportingEvidenceIds.map((evId) => (
+                                <span
+                                  key={evId}
+                                  className="px-1.5 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#1D4ED8]"
+                                >
+                                  {evId}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
               <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
@@ -924,7 +1279,7 @@ export function ThesisReaderV3View({
                     [{m.tag}]
                   </span>
                 </div>
-                <div className="font-mono text-lg font-bold text-[#0F172A]">{m.value}</div>
+                <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
               </div>
             ))}
           </div>
@@ -1035,6 +1390,19 @@ export function ThesisReaderV3View({
       {/* TAB 2: INTERACTIVE DETERMINISTIC FINANCIAL, UNIT ECON & VENTURE RETURN LAB */}
       {readingMode !== 'partner_brief' && activeTab === 'financials' && (
         <div className="space-y-5">
+          {/* Live Interactive Charts directly synced to deterministic TypeScript models */}
+          <MarketSizingBridgeChart
+            marketSizing={liveMarket}
+            currencySymbol={sym}
+            unitLabel={unit}
+            compiledModel={thesis.v4CompiledModel}
+          />
+
+          <MoicSensitivityHeatmap
+            ventureReturns={liveVenture}
+            compiledModel={thesis.v4CompiledModel}
+          />
+
           <div className="espresso-card rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1042,7 +1410,7 @@ export function ThesisReaderV3View({
                   Interactive Deterministic Financial &amp; Robustness Laboratory
                 </h2>
                 <p className="text-xs text-[#475569]">
-                  Edit TAM base, AOV/CAC/GM/Repeat, or Entry Post-Money below — every calculation runs deterministically in TypeScript (zero LLM arithmetic).
+                  Edit TAM base, AOV/CAC/GM/Repeat, or Entry Post-Money below — both charts above and every table recalculate live in deterministic TypeScript (zero LLM arithmetic).
                 </p>
               </div>
               <button
@@ -1258,16 +1626,153 @@ export function ThesisReaderV3View({
       {/* TAB 3: COMPANY UNIVERSE, SCREENING FUNNEL & LIVE RUBRIC RE-RANKER */}
       {readingMode !== 'partner_brief' && activeTab === 'companies' && (
         <div className="space-y-5">
-          {/* Funnel Stages */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {thesis.screeningFunnel.stages.map((s) => (
-              <div key={s.stage} className="espresso-card rounded-xl p-4 space-y-1">
-                <div className="font-mono text-[10px] uppercase text-[#64748B]">{s.stage}</div>
-                <div className="font-mono text-2xl font-bold text-[#1D4ED8]">{s.count}</div>
-                <div className="text-[11px] text-[#475569]">{s.rule}</div>
+          {/* Interactive Multi-Gate Screening Funnel Visualizer */}
+          <ScreeningFunnelVisualizer
+            screeningFunnel={thesis.screeningFunnel}
+            companies={liveCompanies}
+            safeBucket={thesis.rankingAnalysis.safeBucket}
+            v4Scoring={thesis.v4Scoring}
+            onSelectCompany={(id) => setSelectedCompanyId(id)}
+          />
+
+          {/* Interactive Opportunity vs. Data Confidence Quadrant Scatter */}
+          <OpportunityConfidenceQuadrantChart
+            companies={liveCompanies}
+            v4Scoring={thesis.v4Scoring}
+            selectedCompanyId={selectedCompanyId}
+            onSelectCompany={(id) => setSelectedCompanyId(id)}
+          />
+
+          {/* Click-to-Inspect Company Decision Rationale Drawer */}
+          {selectedCompanyDetail && (
+            <section className="espresso-card rounded-2xl p-5 border-[#1D4ED8]/40 bg-[#F8FAFC] space-y-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                      Company Decision Rationale Inspector
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${
+                        DISPOSITION_META[selectedCompanyDetail.disposition].badgeCls
+                      }`}
+                    >
+                      {DISPOSITION_META[selectedCompanyDetail.disposition].label}
+                    </span>
+                    {(selectedCompanyDetail.v4Score?.stealthProtected ||
+                      selectedCompanyDetail.company.sparseDataProtected) && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#1D4ED8]/10 border border-[#1D4ED8]/25 font-mono text-[10px] text-[#1D4ED8]">
+                        Stealth-Protected
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-display text-lg font-bold text-[#0F172A]">
+                    {selectedCompanyDetail.company.companyName}
+                  </h3>
+                  <p className="text-xs text-[#64748B]">
+                    {selectedCompanyDetail.company.subCategory} · {selectedCompanyDetail.company.stage} ·{' '}
+                    {selectedCompanyDetail.company.geography} · Centre Score{' '}
+                    <strong className="font-mono text-[#0F766E] tabular-nums">
+                      {selectedCompanyDetail.company.centreScore}
+                    </strong>{' '}
+                    <span className="font-mono tabular-nums">
+                      [{selectedCompanyDetail.company.minScore}–{selectedCompanyDetail.company.maxScore}]
+                    </span>{' '}
+                    ({selectedCompanyDetail.company.knownWeightPct}% rubric known)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCompanyId(null)}
+                  className="p-1.5 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
+                  aria-label="Close company inspector"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            ))}
-          </div>
+
+              {selectedCompanyDetail.v4Score?.decisionRationaleV5 ? (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1.5">
+                    <div className="font-semibold text-[#0F172A]">
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.headlineReason}
+                    </div>
+                    <p className="text-[#1D4ED8] text-[11.5px]">
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.attractivenessVsConfidenceNote}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                      <div className="font-mono text-[10px] uppercase text-[#0F766E] font-semibold">
+                        Strength Factors
+                      </div>
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.strengthFactors.length === 0 ? (
+                        <div className="text-[#64748B]">None recorded yet.</div>
+                      ) : (
+                        selectedCompanyDetail.v4Score.decisionRationaleV5.strengthFactors.map((s, i) => (
+                          <div key={i} className="text-[#334155]">• {s}</div>
+                        ))
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                      <div className="font-mono text-[10px] uppercase text-[#B91C1C] font-semibold">
+                        Risk &amp; Evidence Gaps
+                      </div>
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.riskOrGapFactors.length === 0 ? (
+                        <div className="text-[#64748B]">No critical gaps logged.</div>
+                      ) : (
+                        selectedCompanyDetail.v4Score.decisionRationaleV5.riskOrGapFactors.map((r, i) => (
+                          <div key={i} className="text-[#334155]">• {r}</div>
+                        ))
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                      <div className="font-mono text-[10px] uppercase text-[#1D4ED8] font-semibold">
+                        Next Diligence Actions
+                      </div>
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.nextDiligenceActions.map((a, i) => (
+                        <div key={i} className="text-[#334155]">• {a}</div>
+                      ))}
+                      {selectedCompanyDetail.v4Score.decisionRationaleV5.bringBackTrigger && (
+                        <div className="pt-1.5 mt-1.5 border-t border-[#E2E8F0] text-[#B45309]">
+                          <strong>Bring-Back Trigger:</strong>{' '}
+                          {selectedCompanyDetail.v4Score.decisionRationaleV5.bringBackTrigger}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-[#64748B]">
+                      Observed Revenue &amp; Funding
+                    </div>
+                    <div className="text-[#0F172A]">{selectedCompanyDetail.company.revenueSummary}</div>
+                    <div className="text-[#475569]">{selectedCompanyDetail.company.fundingSummary}</div>
+                    {selectedCompanyDetail.company.bringBackTrigger && (
+                      <div className="text-[#B45309] pt-1">
+                        <strong>Bring-Back Trigger:</strong> {selectedCompanyDetail.company.bringBackTrigger}
+                      </div>
+                    )}
+                  </div>
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-[#B45309]">
+                      Known Unknowns ({selectedCompanyDetail.company.knownUnknowns.length})
+                    </div>
+                    {selectedCompanyDetail.company.knownUnknowns.length === 0 ? (
+                      <div className="text-[#64748B]">No open unknowns logged.</div>
+                    ) : (
+                      selectedCompanyDetail.company.knownUnknowns.slice(0, 5).map((u, i) => (
+                        <div key={i} className="text-[#334155]">• {u}</div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Live Weight Sliders */}
           <section className="espresso-card rounded-2xl p-5 space-y-3">
@@ -1308,40 +1813,81 @@ export function ThesisReaderV3View({
           </section>
 
           {/* Ranked Universe Table */}
-          <section className="espresso-card rounded-2xl p-5 overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F3F4F6] text-[#64748B] font-mono text-[10px] uppercase">
-                <tr>
-                  <th className="px-3 py-2">#</th>
-                  <th className="px-3 py-2">Company</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Centre Score</th>
-                  <th className="px-3 py-2">Uncertainty Band</th>
-                  <th className="px-3 py-2">Evidence Cov %</th>
-                  <th className="px-3 py-2">Revenue / Funding</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E7EB]">
-                {liveCompanies.map((c, idx) => (
-                  <tr key={c.id} className="hover:bg-[#F3F4F6]">
-                    <td className="px-3 py-2 font-mono text-[#64748B]">{idx + 1}</td>
-                    <td className="px-3 py-2">
-                      <div className="font-semibold text-[#0F172A]">{c.companyName}</div>
-                      <div className="text-[10px] text-[#64748B]">{c.subCategory} · {c.stage}</div>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-[10px] uppercase text-[#B45309]">
-                      {c.funnelStatus.replace(/_/g, ' ')}
-                    </td>
-                    <td className="px-3 py-2 font-mono font-bold text-[#0F766E]">{c.centreScore}</td>
-                    <td className="px-3 py-2 font-mono text-[#475569]">
-                      [{c.minScore} – {c.maxScore}]
-                    </td>
-                    <td className="px-3 py-2 font-mono text-[#475569]">{c.knownWeightPct}%</td>
-                    <td className="px-3 py-2 text-[#353A38] max-w-xs truncate">{c.revenueSummary}</td>
+          <section className="espresso-card rounded-2xl p-5 overflow-x-auto space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-display text-sm font-semibold text-[#0F172A]">
+                Uncertainty-Bounded Ranked Universe ({liveCompanies.length})
+              </div>
+              <span className="font-mono text-[10px] text-[#64748B]">
+                Click any row to highlight in Quadrant &amp; inspect decision rationale
+              </span>
+            </div>
+
+            {liveCompanies.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs text-[#64748B]">
+                No real startups indexed for this thesis yet — zero synthetic rows fabricated.
+              </div>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F3F4F6] text-[#64748B] font-mono text-[10px] uppercase">
+                  <tr>
+                    <th className="px-3 py-2">#</th>
+                    <th className="px-3 py-2">Company</th>
+                    <th className="px-3 py-2">Disposition &amp; Funnel</th>
+                    <th className="px-3 py-2">Centre Score</th>
+                    <th className="px-3 py-2">Uncertainty Band</th>
+                    <th className="px-3 py-2">Evidence Cov %</th>
+                    <th className="px-3 py-2">Revenue / Funding</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {liveCompanies.map((c, idx) => {
+                    const v4 = matchCompanyV4Score(c, thesis.v4Scoring);
+                    const disp = resolveCompanyDisposition(c, v4);
+                    const dispMeta = DISPOSITION_META[disp];
+                    const isSelected = c.id === selectedCompanyId;
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelectedCompanyId(isSelected ? null : c.id)}
+                        className={`cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-[#1D4ED8]/[0.07] ring-1 ring-inset ring-[#1D4ED8]/35'
+                            : 'hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <td className="px-3 py-2 font-mono text-[#64748B] tabular-nums">{idx + 1}</td>
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-[#0F172A]">{c.companyName}</div>
+                          <div className="text-[10px] text-[#64748B]">{c.subCategory} · {c.stage}</div>
+                        </td>
+                        <td className="px-3 py-2 space-y-1">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-semibold ${dispMeta.badgeCls}`}
+                          >
+                            {dispMeta.shortLabel}
+                          </span>
+                          <div className="font-mono text-[9.5px] uppercase text-[#64748B]">
+                            {c.funnelStatus.replace(/_/g, ' ')}
+                            {(v4?.stealthProtected || c.sparseDataProtected) && ' · Stealth'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 font-mono font-bold text-[#0F766E] tabular-nums">
+                          {c.centreScore}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[#475569] tabular-nums">
+                          [{c.minScore} – {c.maxScore}]
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[#475569] tabular-nums">
+                          {c.knownWeightPct}%
+                        </td>
+                        <td className="px-3 py-2 text-[#353A38] max-w-xs truncate">{c.revenueSummary}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </section>
 
           {/* Deep Investment Memos */}
@@ -1378,9 +1924,18 @@ export function ThesisReaderV3View({
         </div>
       )}
 
-      {/* TAB 4 (V4): THESIS ASSASSINATION ENGINE (/api/assassinate) */}
+      {/* TAB 4 (V4/V5): DEVIL'S ADVOCATE 7-POINT SCORECARD + THESIS ASSASSINATION ENGINE (/api/assassinate) */}
       {readingMode !== 'partner_brief' && activeTab === 'assassination' && (
-        <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="space-y-5">
+          {/* Mandatory 7-Question Devil's Advocate Pre-IC Scorecard */}
+          <DevilsAdvocateScorecard
+            key={`da-${thesis.id}`}
+            review={thesis.v5DevilsAdvocate}
+            onRunAssassination={() => void handleRunAssassination()}
+            runningAssassination={runningAssassination}
+          />
+
+          <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <span className="font-mono text-[10px] uppercase tracking-wider text-[#B91C1C]">
@@ -1523,6 +2078,7 @@ export function ThesisReaderV3View({
             </div>
           )}
         </section>
+        </div>
       )}
 
       {/* TAB 5 (V4): INFORMATION VALUE (VOI) ENGINE (/api/info-value) */}

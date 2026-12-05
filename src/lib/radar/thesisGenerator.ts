@@ -27,8 +27,14 @@ import {
   listDomainRecords,
   upsertDomainRecord,
 } from '../platform/store';
+import * as modelGateway from '../platform/modelGateway';
+import { isOpenRouterConfigured } from '../platform/openrouter';
+import { getPerfCacheStats } from '../platform/perfCache';
 import type { RequestPrincipal } from '../platform/types';
-import { runThesisAssassination } from './assassinationEngine';
+import {
+  buildDevilsAdvocateReviewV5,
+  runThesisAssassination,
+} from './assassinationEngine';
 import {
   compileEvidenceToModel,
   persistCompiledModel,
@@ -44,8 +50,11 @@ import {
   computeVentureReturnModel,
   runRobustnessLaboratory,
 } from './financialLab';
+import { getActiveFundDnaMandate } from './fundDnaStore';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { computeInformationValuePlan } from './informationValueEngine';
+import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
+import { buildResearchDepthBriefV5 } from './researchDepthV5';
 import {
   buildDynamicResearchPlan,
   executeResearchLoopV4,
@@ -92,9 +101,14 @@ import type {
 } from './v3Types';
 import type {
   CompiledFinancialModelBundleV4,
+  DevilsAdvocateReviewV5,
   DynamicResearchPlanV4,
   FundDnaMandateV4,
   InformationValuePlanV4,
+  InvestabilityVerdictV4,
+  MandateAlignmentReportV5,
+  PipelineTelemetryV5,
+  ResearchDepthBriefV5,
   ResearchExecutionResultV4,
   ResearchModeV4,
   ThesisAssassinationReportV4,
@@ -222,6 +236,7 @@ export interface GenerateThesisInput {
   researchMode?: ResearchModeV4;
   fundParameters?: Partial<FundParameters>;
   fundDna?: FundDnaMandateV4;
+  fundDnaMandate?: FundDnaMandateV4;
   rubric?: InvestmentRubric;
   targetUrls?: string[];
   rssFeedUrls?: string[];
@@ -593,31 +608,349 @@ function buildStepPrincipal(ctx: StepExecutionContext): RequestPrincipal {
   };
 }
 
+interface GatewayUsageSnapshotLike {
+  llmCallsCount?: number;
+  totalCalls?: number;
+  llmFallbackCount?: number;
+  fallbackCount?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  estimatedCostUsd?: number;
+  gatewayMode?: 'openrouter_google_only' | 'deterministic_local';
+  modelsUsed?: string[];
+}
+
+interface TelemetryBaselineSnapshot {
+  startedAtMs: number;
+  cacheHits: number;
+  cacheMisses: number;
+  deduplicated: number;
+  gatewayCalls: number;
+  gatewayFallbacks: number;
+  gatewayPromptTokens: number;
+  gatewayCompletionTokens: number;
+  gatewayCostUsd: number;
+}
+
+function readGatewayUsageSnapshotSafely(): GatewayUsageSnapshotLike | null {
+  const fn = (modelGateway as { getGatewayUsageSnapshot?: () => unknown }).getGatewayUsageSnapshot;
+  if (typeof fn !== 'function') return null;
+  try {
+    const raw = fn();
+    if (raw && typeof raw === 'object') {
+      return raw as GatewayUsageSnapshotLike;
+    }
+  } catch {
+    // Non-fatal telemetry guard
+  }
+  return null;
+}
+
+function captureTelemetryBaseline(): TelemetryBaselineSnapshot {
+  let cacheHits = 0;
+  let cacheMisses = 0;
+  let deduplicated = 0;
+  try {
+    const stats = getPerfCacheStats();
+    cacheHits = stats.hits;
+    cacheMisses = stats.misses;
+    deduplicated = stats.deduplicated;
+  } catch {
+    // Non-fatal cache telemetry guard
+  }
+
+  const gw = readGatewayUsageSnapshotSafely();
+  return {
+    startedAtMs: Date.now(),
+    cacheHits,
+    cacheMisses,
+    deduplicated,
+    gatewayCalls: Number(gw?.llmCallsCount ?? gw?.totalCalls ?? 0) || 0,
+    gatewayFallbacks: Number(gw?.llmFallbackCount ?? gw?.fallbackCount ?? 0) || 0,
+    gatewayPromptTokens: Number(gw?.promptTokens ?? 0) || 0,
+    gatewayCompletionTokens: Number(gw?.completionTokens ?? 0) || 0,
+    gatewayCostUsd: Number(gw?.estimatedCostUsd ?? 0) || 0,
+  };
+}
+
+function resolveFundParametersWithMandate(
+  input: GenerateThesisInput,
+  targetGeography: string,
+  activeFundDna: FundDnaMandateV4 | null
+): { currency: CurrencyCode; fundParameters: FundParameters } {
+  const dna = activeFundDna?.parameters;
+  const dnaCurrency: CurrencyCode | undefined = dna
+    ? dna.currency === 'INR'
+      ? 'INR_CR'
+      : 'USD_M'
+    : undefined;
+
+  const currency: CurrencyCode =
+    input.currency ??
+    input.fundParameters?.currency ??
+    dnaCurrency ??
+    input.rubric?.fundParameters.currency ??
+    (/\bindia\b/i.test(targetGeography) ? 'INR_CR' : 'USD_M');
+
+  const dnaCheckSize =
+    dna && (dna.targetCheckMin > 0 || dna.targetCheckMax > 0)
+      ? dna.targetCheckMin > 0 && dna.targetCheckMax > 0
+        ? Number(((dna.targetCheckMin + dna.targetCheckMax) / 2).toFixed(2))
+        : dna.targetCheckMax || dna.targetCheckMin
+      : undefined;
+
+  // Preserve the fund's own geographic mandate instead of overwriting it with targetGeography
+  const fundGeoFocus =
+    input.fundParameters?.geographyFocus ??
+    (dna?.geographyFocus?.length ? dna.geographyFocus.join(', ') : undefined) ??
+    input.rubric?.fundParameters.geographyFocus ??
+    targetGeography;
+
+  const dnaOverrides: Partial<FundParameters> = dna
+    ? {
+        fundName: dna.fundName || activeFundDna?.name,
+        fundSize: dna.fundSize,
+        checkSize: dnaCheckSize,
+        entryPostMoney: dna.entryValuationCap > 0 ? dna.entryValuationCap : undefined,
+        horizonYears: dna.fundHorizonYears > 0 ? dna.fundHorizonYears : undefined,
+        stageFocus: dna.stageFocus.length > 0 ? dna.stageFocus.join(' / ') : undefined,
+        geographyFocus: dna.geographyFocus.length > 0 ? dna.geographyFocus.join(', ') : undefined,
+      }
+    : {};
+
+  const fundParameters = createDefaultFundParameters({
+    ...(input.rubric?.fundParameters ?? {}),
+    ...dnaOverrides,
+    ...(input.fundParameters ?? {}),
+    currency,
+    geographyFocus: fundGeoFocus,
+  });
+
+  return { currency, fundParameters };
+}
+
+const VERDICT_SEVERITY_RANK: Record<InvestabilityVerdictV4, number> = {
+  not_investable: 0,
+  monitor_only: 1,
+  investable_conditional: 2,
+  investable_high_conviction: 3,
+};
+
+const RANK_TO_INVESTABILITY_VERDICT: InvestabilityVerdictV4[] = [
+  'not_investable',
+  'monitor_only',
+  'investable_conditional',
+  'investable_high_conviction',
+];
+
+function applyMandateAndDevilsAdvocateVerdictGate(params: {
+  assassination: ThesisAssassinationReportV4;
+  mandateAlignment: MandateAlignmentReportV5;
+  devilsAdvocate: DevilsAdvocateReviewV5;
+}): {
+  effectiveVerdict: InvestabilityVerdictV4;
+  effectiveAssassination: ThesisAssassinationReportV4;
+  downgradedByMandate: boolean;
+} {
+  const { assassination, mandateAlignment, devilsAdvocate } = params;
+  const baseRank = VERDICT_SEVERITY_RANK[assassination.investabilityVerdict];
+  let cappedRank = baseRank;
+
+  // Devil's Advocate pre-finalization gate
+  if (devilsAdvocate.verdictImpact === 'downgraded_to_not_investable') {
+    cappedRank = Math.min(cappedRank, 0);
+  } else if (devilsAdvocate.verdictImpact === 'capped_at_monitor_only') {
+    cappedRank = Math.min(cappedRank, 1);
+  } else if (devilsAdvocate.verdictImpact === 'conditional_with_gates') {
+    cappedRank = Math.min(cappedRank, 2);
+  }
+
+  // Mandate Alignment hard veto / cap gate
+  if (mandateAlignment.excludedByMandate || mandateAlignment.alignmentVerdict === 'outside_mandate') {
+    cappedRank = 0;
+  } else if (mandateAlignment.alignmentVerdict === 'weak_mandate_fit') {
+    cappedRank = Math.min(cappedRank, 1);
+  } else if (mandateAlignment.alignmentVerdict === 'conditional_mandate_fit') {
+    cappedRank = Math.min(cappedRank, 2);
+  }
+
+  const effectiveVerdict = RANK_TO_INVESTABILITY_VERDICT[cappedRank];
+  const downgradedByMandate =
+    cappedRank < baseRank ||
+    mandateAlignment.excludedByMandate ||
+    mandateAlignment.alignmentVerdict === 'outside_mandate';
+
+  if (!downgradedByMandate) {
+    return { effectiveVerdict, effectiveAssassination: assassination, downgradedByMandate: false };
+  }
+
+  const overrideNote =
+    mandateAlignment.verdictOverrideReason ||
+    `Mandate alignment (${mandateAlignment.alignmentVerdict}, ${mandateAlignment.overallFitScore}/100) for ${mandateAlignment.fundName} caps investability verdict at ${effectiveVerdict}.`;
+
+  const updatedFatalFlaws =
+    mandateAlignment.excludedByMandate
+      ? Array.from(
+          new Set([
+            ...mandateAlignment.exclusionReasons.map((r) => `[mandate_exclusion] ${r}`),
+            ...assassination.fatalFlaws,
+          ])
+        )
+      : mandateAlignment.alignmentVerdict === 'outside_mandate'
+        ? Array.from(new Set([`[outside_mandate] ${overrideNote}`, ...assassination.fatalFlaws]))
+        : assassination.fatalFlaws;
+
+  const effectiveAssassination: ThesisAssassinationReportV4 = {
+    ...assassination,
+    investabilityVerdict: effectiveVerdict,
+    doNotInvest: effectiveVerdict === 'not_investable',
+    convictionDowngraded: true,
+    revisedConviction:
+      effectiveVerdict === 'not_investable'
+        ? `DO NOT INVEST (Pass — ${mandateAlignment.excludedByMandate ? 'Excluded by Fund Mandate' : 'Outside Fund Mandate'} for ${mandateAlignment.fundName})`
+        : effectiveVerdict === 'monitor_only'
+          ? `Monitor Only (Capped by Weak Mandate Fit — ${mandateAlignment.overallFitScore}/100 for ${mandateAlignment.fundName})`
+          : assassination.revisedConviction,
+    verdictRationale: `${overrideNote} Prior sector assassination rationale: ${assassination.verdictRationale}`,
+    fatalFlaws: updatedFatalFlaws,
+  };
+
+  return { effectiveVerdict, effectiveAssassination, downgradedByMandate: true };
+}
+
+function collectPipelineTelemetryV5(params: {
+  ctx: StepExecutionContext;
+  synthStartPerfMs: number;
+  disableLiveLlm: boolean;
+  baseline?: TelemetryBaselineSnapshot;
+}): PipelineTelemetryV5 {
+  const { ctx, synthStartPerfMs, disableLiveLlm, baseline } = params;
+  const stepDurationsMs: Record<string, number> = {};
+  let stepsPromptTokens = 0;
+  let stepsCompletionTokens = 0;
+  let stepsCostUsd = 0;
+  const modelsSet = new Set<string>();
+
+  for (const s of ctx.run.steps) {
+    if (s.stepId === ctx.step.stepId) continue;
+    stepDurationsMs[s.stepId] = Math.max(0, Math.round(s.durationMs || 0));
+    if (typeof s.telemetry?.tokensInput === 'number') stepsPromptTokens += s.telemetry.tokensInput;
+    if (typeof s.telemetry?.tokensOutput === 'number') stepsCompletionTokens += s.telemetry.tokensOutput;
+    if (typeof s.telemetry?.costUsd === 'number') stepsCostUsd += s.telemetry.costUsd;
+    if (typeof s.telemetry?.modelUsed === 'string' && s.telemetry.modelUsed.trim()) {
+      modelsSet.add(s.telemetry.modelUsed.trim());
+    }
+  }
+
+  const synthDurationMs = Math.max(1, Math.round(performance.now() - synthStartPerfMs));
+  stepDurationsMs[ctx.step.stepId] = synthDurationMs;
+
+  const sumStepMs = Object.values(stepDurationsMs).reduce((acc, d) => acc + d, 0);
+  const wallElapsedMs = baseline
+    ? Math.max(1, Math.round(Date.now() - baseline.startedAtMs))
+    : Math.max(1, Math.round(Date.now() - Date.parse(ctx.run.createdAt)));
+  const totalElapsedMs = Math.max(1, sumStepMs, wallElapsedMs);
+
+  const planStep = ctx.run.steps.find((s) => s.stepId === 'tr_plan');
+  const firstInsightRaw =
+    planStep?.completedAt && baseline
+      ? Math.round(Date.parse(planStep.completedAt) - baseline.startedAtMs)
+      : stepDurationsMs['tr_plan'] ?? 1;
+  const timeToFirstInsightMs = Math.max(1, Math.min(totalElapsedMs, firstInsightRaw > 0 ? firstInsightRaw : 1));
+
+  let cacheHits = 0;
+  let cacheMisses = 0;
+  let deduplicatedRequests = 0;
+  try {
+    const current = getPerfCacheStats();
+    cacheHits = Math.max(0, current.hits - (baseline?.cacheHits ?? 0));
+    cacheMisses = Math.max(0, current.misses - (baseline?.cacheMisses ?? 0));
+    deduplicatedRequests = Math.max(0, current.deduplicated - (baseline?.deduplicated ?? 0));
+  } catch {
+    // Non-fatal cache telemetry guard
+  }
+
+  const gw = readGatewayUsageSnapshotSafely();
+  const llmCallsCount = Math.max(
+    0,
+    (Number(gw?.llmCallsCount ?? gw?.totalCalls ?? 0) || 0) - (baseline?.gatewayCalls ?? 0)
+  );
+  const llmFallbackCount = Math.max(
+    0,
+    (Number(gw?.llmFallbackCount ?? gw?.fallbackCount ?? 0) || 0) - (baseline?.gatewayFallbacks ?? 0)
+  );
+  const gwPromptDelta = Math.max(
+    0,
+    (Number(gw?.promptTokens ?? 0) || 0) - (baseline?.gatewayPromptTokens ?? 0)
+  );
+  const gwCompletionDelta = Math.max(
+    0,
+    (Number(gw?.completionTokens ?? 0) || 0) - (baseline?.gatewayCompletionTokens ?? 0)
+  );
+  const gwCostDelta = Math.max(
+    0,
+    (Number(gw?.estimatedCostUsd ?? 0) || 0) - (baseline?.gatewayCostUsd ?? 0)
+  );
+
+  if (Array.isArray(gw?.modelsUsed)) {
+    for (const m of gw.modelsUsed) {
+      if (typeof m === 'string' && m.trim()) modelsSet.add(m.trim());
+    }
+  }
+  const modelsUsed = modelsSet.size > 0 ? [...modelsSet] : ['deterministic-local-v5'];
+
+  const gatewayMode: PipelineTelemetryV5['gatewayMode'] =
+    gw?.gatewayMode === 'openrouter_google_only' || (!disableLiveLlm && isOpenRouterConfigured())
+      ? 'openrouter_google_only'
+      : 'deterministic_local';
+
+  return {
+    totalElapsedMs,
+    timeToFirstInsightMs,
+    stepDurationsMs,
+    cacheHits,
+    cacheMisses,
+    deduplicatedRequests,
+    llmCallsCount,
+    llmFallbackCount,
+    promptTokens: Math.max(stepsPromptTokens, gwPromptDelta),
+    completionTokens: Math.max(stepsCompletionTokens, gwCompletionDelta),
+    estimatedCostUsd: Number(Math.max(stepsCostUsd, gwCostDelta).toFixed(6)),
+    gatewayMode,
+    modelsUsed,
+  };
+}
+
 async function handlePlanResearch(ctx: StepExecutionContext): Promise<StepExecutionResult> {
+  const telemetryBaseline = captureTelemetryBaseline();
   const input = ctx.run.inputRefs as unknown as GenerateThesisInput;
   const industry = (input.industry || ctx.run.objective || 'General Venture').trim();
   const subSector = (input.subSector || '').trim();
   const geography = (input.geography || input.rubric?.fundParameters.geographyFocus || 'India').trim();
   const researchMode = normalizeResearchModeV4(input.researchMode);
   const archetype = detectBusinessModelArchetype(industry, subSector, input.businessModelArchetype);
-  const currency: CurrencyCode =
-    input.currency ??
-    input.rubric?.fundParameters.currency ??
-    (/\bindia\b/i.test(geography) ? 'INR_CR' : 'USD_M');
 
-  const fp = createDefaultFundParameters({
-    ...(input.rubric?.fundParameters ?? {}),
-    ...(input.fundParameters ?? {}),
-    currency,
-    geographyFocus: geography,
-  });
+  let activeFundDna: FundDnaMandateV4 | null = input.fundDnaMandate ?? input.fundDna ?? null;
+  if (!activeFundDna) {
+    try {
+      activeFundDna = await getActiveFundDnaMandate(buildStepPrincipal(ctx));
+    } catch {
+      activeFundDna = null;
+    }
+  }
+
+  const { currency, fundParameters: fp } = resolveFundParametersWithMandate(
+    input,
+    geography,
+    activeFundDna
+  );
 
   const v4Plan = buildDynamicResearchPlan({
     industry,
     subSector,
     geography,
     researchMode,
-    fundDna: input.fundDna,
+    fundDna: activeFundDna ?? undefined,
   });
 
   const allQueries = [
@@ -628,7 +961,7 @@ async function handlePlanResearch(ctx: StepExecutionContext): Promise<StepExecut
 
   return {
     status: 'completed',
-    summary: `Planned ${researchMode} (${v4Plan.vertical}) research strategy for "${industry}" (${geography}, ${currency}): ${v4Plan.sourcePlan.primaryCategories.length + v4Plan.sourcePlan.secondaryCategories.length} categories, ${v4Plan.researchQuestions.length} research questions, GitHub/HN=${v4Plan.sourcePlan.isTechVertical ? 'permitted (tech vertical)' : 'BLOCKED (non-tech guard)'}.`,
+    summary: `Planned ${researchMode} (${v4Plan.vertical}) research strategy for "${industry}" (${geography}, ${currency}) under ${fp.fundName}: ${v4Plan.sourcePlan.primaryCategories.length + v4Plan.sourcePlan.secondaryCategories.length} categories, ${v4Plan.researchQuestions.length} research questions, GitHub/HN=${v4Plan.sourcePlan.isTechVertical ? 'permitted (tech vertical)' : 'BLOCKED (non-tech guard)'}.`,
     output: {
       industry,
       subSector,
@@ -637,6 +970,8 @@ async function handlePlanResearch(ctx: StepExecutionContext): Promise<StepExecut
       currency,
       researchMode,
       fundParameters: fp,
+      activeFundDna,
+      telemetryBaseline,
       v4Plan,
       searchQueries: allQueries,
       targetUrls: input.targetUrls ?? [],
@@ -749,16 +1084,30 @@ async function handleDiscoverStartups(ctx: StepExecutionContext): Promise<StepEx
   const geography = String(planOut.geography || input.geography || 'Global');
   const enableLive = input.enableLivePublicDiscovery !== false;
   const fp = (planOut.fundParameters as FundParameters) || createDefaultFundParameters();
+  const activeFundDna =
+    (planOut.activeFundDna as FundDnaMandateV4 | null | undefined) ??
+    input.fundDnaMandate ??
+    input.fundDna ??
+    null;
   const rubric: InvestmentRubric = input.rubric
     ? { ...input.rubric, criteria: normalizeRubricCriteria(input.rubric.criteria), fundParameters: fp }
-    : createDefaultRubric({ orgId: ctx.run.orgId, name: `${industry} Investment Rubric`, fundParameters: fp });
+    : createDefaultRubric({
+        orgId: ctx.run.orgId,
+        name: activeFundDna ? `${activeFundDna.name} Rubric` : `${industry} Investment Rubric`,
+        fundParameters: fp,
+        criteria: activeFundDna?.weightedCriteria,
+        mandatoryGates: activeFundDna?.mandatoryGates,
+        softPreferences: activeFundDna?.softPreferences,
+        exclusions: activeFundDna?.exclusions,
+        exploratoryHypotheses: activeFundDna?.exploratoryHypotheses,
+      });
 
   const discovery = await discoverStartupsV4(buildStepPrincipal(ctx), {
     industry,
     subSector: String(planOut.subSector || ''),
     geography,
     rubric,
-    fundDna: input.fundDna,
+    fundDna: activeFundDna ?? undefined,
     enableLivePublicDiscovery: enableLive,
     seedCompaniesCsv: input.seedCompaniesCsv,
     seedCompaniesJson: input.seedCompaniesJson,
@@ -876,10 +1225,24 @@ async function handleScoreAndRank(ctx: StepExecutionContext): Promise<StepExecut
   const industry = String(planOut.industry || 'General Sector');
   const fp = (planOut.fundParameters as FundParameters) || createDefaultFundParameters();
   const v4Plan = planOut.v4Plan as DynamicResearchPlanV4;
+  const activeFundDna =
+    (planOut.activeFundDna as FundDnaMandateV4 | null | undefined) ??
+    input.fundDnaMandate ??
+    input.fundDna ??
+    null;
 
   const rubric: InvestmentRubric = input.rubric
     ? { ...input.rubric, criteria: normalizeRubricCriteria(input.rubric.criteria), fundParameters: fp }
-    : createDefaultRubric({ orgId: ctx.run.orgId, name: `${industry} Investment Rubric`, fundParameters: fp });
+    : createDefaultRubric({
+        orgId: ctx.run.orgId,
+        name: activeFundDna ? `${activeFundDna.name} Rubric` : `${industry} Investment Rubric`,
+        fundParameters: fp,
+        criteria: activeFundDna?.weightedCriteria,
+        mandatoryGates: activeFundDna?.mandatoryGates,
+        softPreferences: activeFundDna?.softPreferences,
+        exclusions: activeFundDna?.exclusions,
+        exploratoryHypotheses: activeFundDna?.exploratoryHypotheses,
+      });
 
   const profiles = (discOut.profiles as CompanyIntelligenceProfileV4[] | undefined) ?? [];
   const subjects = profiles.map((p) => buildScoringSubjectFromProfile(p, industry));
@@ -888,7 +1251,7 @@ async function handleScoreAndRank(ctx: StepExecutionContext): Promise<StepExecut
   const v4Scoring = evaluateCompanyUniverseV4({
     subjects,
     rubric,
-    fundDna: input.fundDna,
+    fundDna: activeFundDna ?? undefined,
   });
 
   // Persist rankings into startup_rankings table
@@ -945,6 +1308,7 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
 
   const industry = String(planOut.industry || 'General Sector');
   const geography = String(planOut.geography || 'Global');
+  const archetype = (planOut.archetype as BusinessModelArchetype) || 'general_venture';
   const fp = (planOut.fundParameters as FundParameters) || createDefaultFundParameters();
   const v4Plan = planOut.v4Plan as DynamicResearchPlanV4;
   const v4Execution = harvestOut.v4Execution as ResearchExecutionResultV4 | undefined;
@@ -952,11 +1316,39 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
   const msCompiled = (finOut.marketSizingModelCompiled as MarketSizingModel | null | undefined) ?? null;
   const ueCompiled = (finOut.unitEconomicsModelCompiled as UnitEconomicsModel | null | undefined) ?? null;
   const v4Scoring = scoreOut.v4Scoring as UniverseScoringReportV4 | undefined;
+  const rubric = scoreOut.rubric as InvestmentRubric | undefined;
   const companies = (scoreOut.companies as ScoredCompanyRecord[] | undefined) ?? [];
   const vr = finOut.ventureReturns as VentureReturnModel;
 
-  // Run full Thesis Assassination Engine (explicitly able to conclude 'not_investable' / DO NOT INVEST!)
-  const assassination = await runThesisAssassination({
+  let activeFundDna: FundDnaMandateV4 | null =
+    (planOut.activeFundDna as FundDnaMandateV4 | null | undefined) ??
+    input.fundDnaMandate ??
+    input.fundDna ??
+    null;
+  if (!activeFundDna) {
+    try {
+      activeFundDna = await getActiveFundDnaMandate(buildStepPrincipal(ctx));
+    } catch {
+      activeFundDna = null;
+    }
+  }
+
+  // 1. Evaluate Quantitative VC Fund Mandate Alignment (6 weighted dimensions + hard veto guard)
+  const mandateAlignment = evaluateMandateAlignmentV5({
+    industry,
+    geography,
+    vertical: v4Plan.vertical,
+    archetype,
+    fundParameters: fp,
+    fundDnaMandate: activeFundDna,
+    rubric: rubric ?? input.rubric ?? null,
+    unitEconomics: ueCompiled,
+    ventureReturns: vr,
+    companies,
+  });
+
+  // 2. Run full Thesis Assassination Engine (explicitly able to conclude 'not_investable' / DO NOT INVEST!)
+  const rawAssassination = await runThesisAssassination({
     industry,
     geography,
     researchMode: v4Plan.researchMode,
@@ -973,14 +1365,42 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
     entityScopeId: ctx.run.id,
   });
 
-  // Compute Value-of-Information (VOI) Prioritization Plan
-  const infoValue = computeInformationValuePlan({
+  // 3. Compute Value-of-Information (VOI) Prioritization Plan (always guaranteed populated & non-empty)
+  let infoValue = computeInformationValuePlan({
     industry,
     geography,
     researchPlan: v4Plan,
     compiledModel,
     scoringReport: v4Scoring,
-    assassinationReport: assassination,
+    assassinationReport: rawAssassination,
+  });
+  if (infoValue.prioritizedQuestions.length === 0) {
+    infoValue = computeInformationValuePlan({ industry, geography });
+  }
+
+  // 4. Execute Mandatory 7-Point Devil's Advocate Review BEFORE finalizing investabilityVerdict!
+  const devilsAdvocate = buildDevilsAdvocateReviewV5({
+    industry,
+    geography,
+    researchMode: v4Plan.researchMode,
+    researchPlan: v4Plan,
+    compiledModel,
+    marketSizing: msCompiled,
+    unitEconomics: ueCompiled,
+    ventureReturns: vr,
+    fundParameters: fp,
+    retrievedSources: v4Execution?.deduplication.canonicalItems ?? [],
+    assassination: rawAssassination,
+    voiPlan: infoValue,
+    companies,
+    mandateAlignment,
+  });
+
+  // 5. Apply Mandate Alignment & Devil's Advocate Verdict Gate BEFORE finalizing investabilityVerdict
+  const { effectiveVerdict, effectiveAssassination } = applyMandateAndDevilsAdvocateVerdictGate({
+    assassination: rawAssassination,
+    mandateAlignment,
+    devilsAdvocate,
   });
 
   const somBase = compiledModel.deterministicOutputs.marketSizingSummary.baseLeaderSomNetRevenue;
@@ -990,7 +1410,7 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
     geography,
     plan: v4Plan,
     compiledModel,
-    assassination,
+    assassination: effectiveAssassination,
     somBase,
     targetRev: fp.targetRevenueScale,
     expectedMoic: vr.expectedMoic,
@@ -1002,10 +1422,15 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
   });
 
   const convictionDowngrades = [
-    `Investability Verdict: ${assassination.investabilityVerdict.toUpperCase()}${assassination.doNotInvest ? ' (DO NOT INVEST)' : ''} — ${assassination.verdictRationale}`,
-    `Conviction Shift: ${assassination.priorConviction} -> ${assassination.revisedConviction}`,
-    ...assassination.fatalFlaws.map((f) => `FATAL FLAW: ${f}`),
-    ...assassination.challenges
+    `Investability Verdict: ${effectiveVerdict.toUpperCase()}${effectiveAssassination.doNotInvest ? ' (DO NOT INVEST)' : ''} — ${effectiveAssassination.verdictRationale}`,
+    `Fund Mandate Fit (${mandateAlignment.fundName}): ${mandateAlignment.overallFitScore}/100 (${mandateAlignment.alignmentVerdict.replace(/_/g, ' ')}) -> ${mandateAlignment.recommendedAction}`,
+    ...(mandateAlignment.verdictOverrideReason
+      ? [`MANDATE VERDICT OVERRIDE: ${mandateAlignment.verdictOverrideReason}`]
+      : []),
+    `Devil's Advocate 7-Point Review: Skepticism ${devilsAdvocate.overallSkepticismScore}/100 (${devilsAdvocate.verdictImpact.replace(/_/g, ' ')}) — ${devilsAdvocate.executiveBearSummary}`,
+    `Conviction Shift: ${effectiveAssassination.priorConviction} -> ${effectiveAssassination.revisedConviction}`,
+    ...effectiveAssassination.fatalFlaws.map((f) => `FATAL FLAW: ${f}`),
+    ...effectiveAssassination.challenges
       .filter((c) => c.severity === 'fatal' || c.severity === 'severe')
       .slice(0, 4)
       .map((c) => `[${c.severity.toUpperCase()} · ${c.pillar}] ${c.strongestCounterargument}`),
@@ -1013,17 +1438,20 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
 
   return {
     status: 'completed',
-    summary: `Assassination Engine (${v4Plan.researchMode}): verdict="${assassination.investabilityVerdict}", ${assassination.challenges.length} pillar challenge(s), convictionDowngraded=${assassination.convictionDowngraded}, ${infoValue.prioritizedQuestions.length} VOI-prioritized diligence question(s).`,
+    summary: `Assassination & Devil's Advocate (${v4Plan.researchMode}): verdict="${effectiveVerdict}", mandateFit=${mandateAlignment.overallFitScore}/100 (${mandateAlignment.alignmentVerdict}), skepticism=${devilsAdvocate.overallSkepticismScore}/100, ${effectiveAssassination.challenges.length} pillar challenge(s), ${infoValue.prioritizedQuestions.length} VOI-prioritized diligence question(s).`,
     output: {
-      v4Assassination: assassination,
+      v4Assassination: effectiveAssassination,
       v4InformationValue: infoValue,
+      v5MandateAlignment: mandateAlignment,
+      v5DevilsAdvocate: devilsAdvocate,
+      effectiveInvestabilityVerdict: effectiveVerdict,
       questions,
       convictionDowngrades,
-      llmAdversarialNote: assassination.llmCounterAnalysis,
+      llmAdversarialNote: effectiveAssassination.llmCounterAnalysis,
     },
-    claimsProduced: questions.length + assassination.challenges.length,
+    claimsProduced: questions.length + effectiveAssassination.challenges.length + devilsAdvocate.sevenPointChallenge.length,
     claimsSupported: Math.max(1, v4Execution?.independentSourceCount ?? 0),
-    toolCallsExecuted: Math.max(1, assassination.iterationsRun),
+    toolCallsExecuted: Math.max(1, effectiveAssassination.iterationsRun),
     telemetry: { source: 'deterministic_local', tokensInput: null, tokensOutput: null, costUsd: null },
   };
 }
@@ -1071,22 +1499,32 @@ function buildMemoForCompany(
 }
 
 async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepExecutionResult> {
+  const synthStartPerfMs = performance.now();
   const planOut = ctx.dependencyOutputs['tr_plan'] ?? {};
   const harvestOut = ctx.dependencyOutputs['tr_harvest'] ?? {};
   const discOut = ctx.dependencyOutputs['tr_discover'] ?? {};
   const finOut = ctx.dependencyOutputs['tr_finance'] ?? {};
   const scoreOut = ctx.dependencyOutputs['tr_score'] ?? {};
   const redOut = ctx.dependencyOutputs['tr_redteam'] ?? {};
+  const input = ctx.run.inputRefs as unknown as GenerateThesisInput;
 
   const industry = String(planOut.industry || 'General Sector');
   const subSector = String(planOut.subSector || industry);
   const geography = String(planOut.geography || 'Global');
   const archetype = (planOut.archetype as BusinessModelArchetype) || 'general_venture';
   const fp = (planOut.fundParameters as FundParameters) || createDefaultFundParameters();
+  const activeFundDna =
+    (planOut.activeFundDna as FundDnaMandateV4 | null | undefined) ??
+    input.fundDnaMandate ??
+    input.fundDna ??
+    null;
+  const telemetryBaseline = planOut.telemetryBaseline as TelemetryBaselineSnapshot | undefined;
   const v4Plan = planOut.v4Plan as DynamicResearchPlanV4;
   const v4Execution = harvestOut.v4Execution as ResearchExecutionResultV4;
   const compiledModel = finOut.compiledModel as CompiledFinancialModelBundleV4;
   const structuralTemplate = finOut.structuralTemplate as SectorStructuralTemplate;
+  const msCompiled = (finOut.marketSizingModelCompiled as MarketSizingModel | null | undefined) ?? null;
+  const ueCompiled = (finOut.unitEconomicsModelCompiled as UnitEconomicsModel | null | undefined) ?? null;
   const marketSizing = finOut.marketSizing as MarketSizingModel;
   const unitEconomics = finOut.unitEconomics as UnitEconomicsModel;
   const ventureReturns = finOut.ventureReturns as VentureReturnModel;
@@ -1097,8 +1535,60 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   const robustnessLab = scoreOut.robustnessLab as ThesisDocument['robustnessLab'];
   const harvestedEvidence = (harvestOut.evidenceItems as EvidenceRegisterItem[] | undefined) ?? [];
   const sourceLogs = (harvestOut.sourceLogs as Array<{ source: string; status: string; items: number; note: string }> | undefined) ?? [];
-  const v4Assassination = redOut.v4Assassination as ThesisAssassinationReportV4;
-  const v4InformationValue = redOut.v4InformationValue as InformationValuePlanV4;
+  const rawV4Assassination = redOut.v4Assassination as ThesisAssassinationReportV4;
+  let v4InformationValue = redOut.v4InformationValue as InformationValuePlanV4;
+  if (!v4InformationValue || v4InformationValue.prioritizedQuestions.length === 0) {
+    v4InformationValue = computeInformationValuePlan({
+      industry,
+      geography,
+      researchPlan: v4Plan,
+      compiledModel,
+      scoringReport: v4Scoring,
+      assassinationReport: rawV4Assassination,
+    });
+  }
+  const v5MandateAlignment: MandateAlignmentReportV5 =
+    (redOut.v5MandateAlignment as MandateAlignmentReportV5 | undefined) ??
+    evaluateMandateAlignmentV5({
+      industry,
+      geography,
+      vertical: v4Plan.vertical,
+      archetype,
+      fundParameters: fp,
+      fundDnaMandate: activeFundDna,
+      rubric,
+      unitEconomics: ueCompiled,
+      ventureReturns,
+      companies,
+    });
+  const v5DevilsAdvocate: DevilsAdvocateReviewV5 =
+    (redOut.v5DevilsAdvocate as DevilsAdvocateReviewV5 | undefined) ??
+    buildDevilsAdvocateReviewV5({
+      industry,
+      geography,
+      researchMode: v4Plan.researchMode,
+      researchPlan: v4Plan,
+      compiledModel,
+      marketSizing: msCompiled,
+      unitEconomics: ueCompiled,
+      ventureReturns,
+      fundParameters: fp,
+      retrievedSources: v4Execution?.deduplication.canonicalItems ?? [],
+      assassination: rawV4Assassination,
+      voiPlan: v4InformationValue,
+      companies,
+      mandateAlignment: v5MandateAlignment,
+    });
+  const verdictGate = applyMandateAndDevilsAdvocateVerdictGate({
+    assassination: rawV4Assassination,
+    mandateAlignment: v5MandateAlignment,
+    devilsAdvocate: v5DevilsAdvocate,
+  });
+  const effectiveInvestabilityVerdict: InvestabilityVerdictV4 =
+    (redOut.effectiveInvestabilityVerdict as InvestabilityVerdictV4 | undefined) ??
+    verdictGate.effectiveVerdict;
+  const v4Assassination: ThesisAssassinationReportV4 =
+    redOut.effectiveInvestabilityVerdict ? rawV4Assassination : verdictGate.effectiveAssassination;
   const questions = (redOut.questions as RedTeamQuestion[] | undefined) ?? [];
   const convictionDowngrades = (redOut.convictionDowngrades as string[] | undefined) ?? [];
   const llmAdversarialNote = typeof redOut.llmAdversarialNote === 'string' ? redOut.llmAdversarialNote : undefined;
@@ -1227,6 +1717,9 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
 
   const explicitKillConditions = Array.from(
     new Set([
+      ...(v5MandateAlignment.verdictOverrideReason
+        ? [`MANDATE GATE OVERRIDE: ${v5MandateAlignment.verdictOverrideReason}`]
+        : []),
       ...v4Assassination.falsificationConditions,
       `NO-GO KILL CONDITION (Unit Economics): Audited gross margin or post-channel contribution in ${industry} fails Fund DNA floor after accounting for all intermediary take-rates, ad wallets, and returns/churn.`,
       `NO-GO KILL CONDITION (Retention / Repeat): Audited 12-month full-price cohort repeat / NRR falls below sustainable LTV:CAC threshold without perpetual discounting.`,
@@ -1283,17 +1776,77 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     `Compliance Kill Gate: Any unresolved licensing, safety, recall, or statutory filing deficiency triggers immediate NO-GO regardless of top-line growth.`,
   ].join(' ');
 
+  // Build Flagship V5 Institutional Research Depth Brief & Pipeline Telemetry
+  const v5ResearchDepth: ResearchDepthBriefV5 = buildResearchDepthBriefV5({
+    industry,
+    subSector: subSector || undefined,
+    geography,
+    vertical: v4Plan.vertical,
+    archetype,
+    fundParameters: fp,
+    evidenceRegister,
+    researchPlan: v4Plan,
+    compiledModel,
+    marketSizing: msCompiled,
+    unitEconomics: ueCompiled,
+    ventureReturns,
+    assassination: v4Assassination,
+  });
+
+  const v5Telemetry: PipelineTelemetryV5 = collectPipelineTelemetryV5({
+    ctx,
+    synthStartPerfMs,
+    disableLiveLlm: input.disableLiveLlm === true,
+    baseline: telemetryBaseline,
+  });
+
+  const mandateRestricted =
+    v5MandateAlignment.excludedByMandate ||
+    v5MandateAlignment.alignmentVerdict === 'outside_mandate' ||
+    v5MandateAlignment.alignmentVerdict === 'weak_mandate_fit';
+
+  const headlineVerdict = `[${effectiveInvestabilityVerdict.toUpperCase()} · ${v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ').toUpperCase()} (${v5MandateAlignment.overallFitScore}/100)] ${v5MandateAlignment.partnerHeadline}`;
+
+  const executiveSummary: ThesisDocument['executiveSummary'] & { headlineVerdict: string } = {
+    headlineVerdict,
+    revisedAnswer:
+      `[${effectiveInvestabilityVerdict.toUpperCase()}${effectiveInvestabilityVerdict === 'not_investable' ? ' — DO NOT INVEST' : ''}] ${v5MandateAlignment.partnerHeadline}${v5MandateAlignment.verdictOverrideReason ? ` ${v5MandateAlignment.verdictOverrideReason}` : ''} Ascension V4/V5 (${v4Plan.researchMode}) analysis for ${industry} (${geography}) under ${v5MandateAlignment.fundName} collected ${v4Execution.independentSourceCount} independent source(s) and discovered ${companies.length} real company profile(s) with ZERO hardcoded market sizes or unit economics. Base Leader SOM: ${somDisplay}. Pre-Marketing Contribution: ${cmDisplay}. On a ${sym}${fp.checkSize} ${unit} cheque at ${sym}${fp.entryPostMoney} ${unit} post-money, deterministic expected MOIC is ${ventureReturns.expectedMoic.toFixed(2)}x (stressed downside: ${v4Assassination.financialDownsideStress.stressedExpectedMoic ?? 'n/a'}x). ${v5DevilsAdvocate.executiveBearSummary}${llmAdversarialNote ? ` Adversarial Partner Note: ${llmAdversarialNote}` : ''}`,
+    convictionLevel: `${effectiveInvestabilityVerdict.replace(/_/g, ' ')} · Mandate Fit: ${v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ')} (${v5MandateAlignment.overallFitScore}/100, ${v5MandateAlignment.recommendedAction.replace(/_/g, ' ')}) · Devil's Advocate Skepticism: ${v5DevilsAdvocate.overallSkepticismScore}/100`,
+    headlineMetricSummary: [
+      { label: `${marketSizing.input.horizonYear} Base Leader SOM`, value: somDisplay, tag: hasCompiledMarket ? 'I' : 'U' },
+      { label: `Share of SAM for ${sym}${fp.targetRevenueScale.toLocaleString()} ${unit}`, value: samShareDisplay, tag: hasCompiledMarket ? 'I' : 'U' },
+      { label: 'Pre-Marketing Contribution', value: cmDisplay, tag: hasCompiledUe ? 'I' : 'U' },
+      {
+        label: `Verdict · Mandate Fit · MOIC`,
+        value: `${effectiveInvestabilityVerdict} · Fit ${v5MandateAlignment.overallFitScore}/100 · ${ventureReturns.expectedMoic.toFixed(2)}x`,
+        tag: effectiveInvestabilityVerdict === 'not_investable' ? 'V' : 'A',
+      },
+    ],
+    recommendations: [
+      mandateRestricted
+        ? `[${v5MandateAlignment.recommendedAction.toUpperCase()} · ${v5MandateAlignment.fundName}] ${v5MandateAlignment.verdictOverrideReason || v5MandateAlignment.partnerHeadline}`
+        : `[${v5MandateAlignment.recommendedAction.toUpperCase()} · ${v5MandateAlignment.fundName} Fit ${v5MandateAlignment.overallFitScore}/100] ${v5MandateAlignment.tailoredIcFocusPoints[0]}`,
+      ...v4InformationValue.prioritizedQuestions.slice(0, 2).map(
+        (q) => `[VOI ${q.voiScore}] Resolve "${q.question}" via ${q.recommendedChannel} (${q.decisionImpactExplanation}).`
+      ),
+      companies.length > 0
+        ? `Prioritize structured founder data requests for ${companies.slice(0, 2).map((c) => c.companyName).join(' and ')} (Evidence Scoring 2.0 rank overlap flags: ${v4Scoring.rankOverlapGuards.length}).`
+        : `Zero startups verified from active public adapters for "${industry}". Supply candidate URLs/CSV or connect licensed databases (${v4Plan.sourcePlan.unconnectedLicensedProviders.map((u) => u.providerKey).slice(0, 4).join(', ')}).`,
+      `Enforce Devil's Advocate walk-away discipline (Skepticism ${v5DevilsAdvocate.overallSkepticismScore}/100): ${fatalChallengesCount} fatal and ${severeChallengesCount} severe challenge(s) across ${v4Assassination.falsificationConditions.length} explicit falsification gates.`,
+    ],
+  };
+
   const thesis: ThesisDocument = {
     id: thesisId,
     slug: `${slugBase}-thesis-${today}`,
     orgId: ctx.run.orgId,
     title: `${industry} (${geography}) — Autonomous Investment Thesis`,
-    subtitle: `Project Ascension V4 (${v4Plan.researchMode}) · Verdict: ${v4Assassination.investabilityVerdict.replace(/_/g, ' ')} · ${subSector || industry}`,
+    subtitle: `ThesisRadar V5 (${v4Plan.researchMode}) · ${v5MandateAlignment.fundName} (${v5MandateAlignment.overallFitScore}/100 ${v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ')}) · Verdict: ${effectiveInvestabilityVerdict.replace(/_/g, ' ')}`,
     preparedDate: today,
     version: 1,
     provenance: 'Autonomous research run',
     provenanceDisclaimer:
-      `Generated via ThesisRadar Ascension V4 (${v4Plan.researchMode} mode, ${v4Execution.iterationsRun} bounded research iteration(s), ${v4Execution.independentSourceCount} independent source(s), ${v4Execution.deduplication.collapsedDuplicateCount} syndicated press duplicate(s) collapsed). Zero hardcoded market sizes, zero hardcoded unit economics, zero fabricated startups, and zero GitHub-star scoring shortcuts.`,
+      `Generated via ThesisRadar Ascension V4/V5 (${v4Plan.researchMode} mode, ${v4Execution.iterationsRun} bounded research iteration(s), ${v4Execution.independentSourceCount} independent source(s), ${v4Execution.deduplication.collapsedDuplicateCount} syndicated press duplicate(s) collapsed). Evaluated quantitatively against ${v5MandateAlignment.fundName} (Fit ${v5MandateAlignment.overallFitScore}/100) with mandatory 7-point Devil's Advocate review. Zero hardcoded market sizes, zero hardcoded unit economics, zero fabricated startups, and zero GitHub-star scoring shortcuts.`,
     isReferenceCase: false,
     readOnlyReference: false,
     industry,
@@ -1308,7 +1861,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
 
     // V4 Extensions
     researchMode: v4Plan.researchMode,
-    investabilityVerdict: v4Assassination.investabilityVerdict,
+    investabilityVerdict: effectiveInvestabilityVerdict,
     v4ResearchPlan: v4Plan,
     v4ResearchExecution: v4Execution,
     v4CompiledModel: compiledModel,
@@ -1316,37 +1869,36 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     v4Assassination,
     v4InformationValue,
 
-    executiveSummary: {
-      revisedAnswer:
-        `[${v4Assassination.investabilityVerdict.toUpperCase()}${v4Assassination.doNotInvest ? ' — DO NOT INVEST' : ''}] Ascension V4 (${v4Plan.researchMode}) analysis for ${industry} (${geography}) collected ${v4Execution.independentSourceCount} independent source(s) and discovered ${companies.length} real company profile(s) with ZERO hardcoded market sizes or unit economics. Base Leader SOM: ${somDisplay}. Pre-Marketing Contribution: ${cmDisplay}. On a ${sym}${fp.checkSize} ${unit} cheque at ${sym}${fp.entryPostMoney} ${unit} post-money, deterministic expected MOIC is ${ventureReturns.expectedMoic.toFixed(2)}x (stressed downside: ${v4Assassination.financialDownsideStress.stressedExpectedMoic ?? 'n/a'}x). ${v4Assassination.verdictRationale}${llmAdversarialNote ? ` Adversarial Partner Note: ${llmAdversarialNote}` : ''}`,
-      convictionLevel: `${v4Assassination.investabilityVerdict.replace(/_/g, ' ')} (${compiledModel.unknownVariables.length} model input(s) unknown; ${v4Execution.independentSourceCount} independent source(s))`,
-      headlineMetricSummary: [
-        { label: `${marketSizing.input.horizonYear} Base Leader SOM`, value: somDisplay, tag: hasCompiledMarket ? 'I' : 'U' },
-        { label: `Share of SAM for ${sym}${fp.targetRevenueScale.toLocaleString()} ${unit}`, value: samShareDisplay, tag: hasCompiledMarket ? 'I' : 'U' },
-        { label: 'Pre-Marketing Contribution', value: cmDisplay, tag: hasCompiledUe ? 'I' : 'U' },
-        { label: `Investability Verdict / MOIC`, value: `${v4Assassination.investabilityVerdict} · ${ventureReturns.expectedMoic.toFixed(2)}x`, tag: v4Assassination.doNotInvest ? 'V' : 'A' },
-      ],
-      recommendations: [
-        ...v4InformationValue.prioritizedQuestions.slice(0, 2).map(
-          (q) => `[VOI ${q.voiScore}] Resolve "${q.question}" via ${q.recommendedChannel} (${q.decisionImpactExplanation}).`
-        ),
-        companies.length > 0
-          ? `Prioritize structured founder data requests for ${companies.slice(0, 2).map((c) => c.companyName).join(' and ')} (Evidence Scoring 2.0 rank overlap flags: ${v4Scoring.rankOverlapGuards.length}).`
-          : `Zero startups verified from active public adapters for "${industry}". Supply candidate URLs/CSV or connect licensed databases (${v4Plan.sourcePlan.unconnectedLicensedProviders.map((u) => u.providerKey).slice(0, 4).join(', ')}).`,
-        `Enforce walk-away discipline: Assassination Engine identified ${fatalChallengesCount} fatal and ${severeChallengesCount} severe challenge(s) across ${v4Assassination.falsificationConditions.length} explicit falsification gates.`,
-      ],
-    },
+    // Flagship V5 Institutional Extensions
+    v5ResearchDepth,
+    v5MandateAlignment,
+    v5DevilsAdvocate,
+    v5Telemetry,
+
+    executiveSummary,
 
     centralThesis: {
       whatIsChanging: [
+        {
+          shift: `Fund Mandate Alignment (${v5MandateAlignment.fundName}: ${v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ')}, ${v5MandateAlignment.overallFitScore}/100)`,
+          evidence:
+            v5MandateAlignment.verdictOverrideReason ||
+            v5MandateAlignment.partnerHeadline,
+          evidenceClass: 'Mandate Alignment Engine V5 (6-dimension quantitative audit)',
+          tag: mandateRestricted ? 'V' : 'I',
+        },
         { shift: `Industry-specific structural shifts in ${industry} (${geography})`, evidence: `${v4Execution.independentSourceCount} deduplicated independent source(s) across ${v4Execution.adapterLogs.length} source adapter checks (${v4Execution.deduplication.collapsedDuplicateCount} syndicated duplicate(s) collapsed)`, evidenceClass: 'Research Engine 2.0 live harvest', tag: v4Execution.independentSourceCount > 0 ? 'S' : 'U' },
         { shift: `Regulatory & compliance regime (${v4Plan.regulatoryMap.title})`, evidence: v4Plan.regulatoryMap.moatVsCostAssessment.slice(0, 220), evidenceClass: 'Dynamic Research Planner', tag: 'I' },
         { shift: `Evidence-to-Model verification boundary`, evidence: `${compiledModel.unknownVariables.length} financial model input(s) remain explicitly unknown pending primary data or explicit scenario input`, evidenceClass: 'Evidence-to-Model Compiler', tag: 'U' },
       ],
-      whyNowAndHistory: `Historical entrants in ${industry} (${geography}) frequently failed due to negative unit contribution, paid-ad dependency, or under-estimated regulatory/working-capital friction. Ascension V4 strips all fabricated market defaults and requires audited cohort retention before upgrading conviction.`,
+      whyNowAndHistory: `${mandateRestricted ? `MANDATE VERDICT IMPACT (${v5MandateAlignment.fundName}): ${v5MandateAlignment.verdictOverrideReason || v5MandateAlignment.partnerHeadline} ` : `Mandate Context (${v5MandateAlignment.fundName}, Fit ${v5MandateAlignment.overallFitScore}/100): ${v5MandateAlignment.partnerHeadline} `}Historical entrants in ${industry} (${geography}) frequently failed due to negative unit contribution, paid-ad dependency, or under-estimated regulatory/working-capital friction. ThesisRadar strips all fabricated market defaults and requires audited cohort retention before upgrading conviction.`,
       nonConsensusView: {
-        headline: structuralTemplate.nonConsensusHeadline,
-        explanation: structuralTemplate.nonConsensusBody,
+        headline: mandateRestricted
+          ? `${v5MandateAlignment.fundName} should ${v5MandateAlignment.recommendedAction.replace(/_/g, ' ')} on ${industry}: ${v5MandateAlignment.verdictOverrideReason || structuralTemplate.nonConsensusHeadline}`
+          : structuralTemplate.nonConsensusHeadline,
+        explanation: mandateRestricted
+          ? `${v5MandateAlignment.partnerHeadline} Sector-level reality: ${structuralTemplate.nonConsensusBody}`
+          : structuralTemplate.nonConsensusBody,
         tag: 'H',
       },
       valueAccrualTable,
@@ -1553,20 +2105,23 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
 
   await ctx.recordMemory({
     layer: 'episodic',
-    title: `Generated V4 Thesis v1: ${thesis.title} [${v4Assassination.investabilityVerdict}]`,
+    title: `Generated V5 Thesis v1: ${thesis.title} [${effectiveInvestabilityVerdict} · Fit ${v5MandateAlignment.overallFitScore}/100]`,
     content: thesis.executiveSummary.revisedAnswer.slice(0, 350),
-    tags: ['investment-thesis', 'ascension-v4', v4Plan.researchMode, v4Plan.vertical, industry.toLowerCase()],
+    tags: ['investment-thesis', 'ascension-v4', 'flagship-v5', v4Plan.researchMode, v4Plan.vertical, industry.toLowerCase()],
     sourceRef: `thesis:${thesis.id}`,
   });
 
   return {
     status: 'completed',
-    summary: `Synthesised & persisted V4 thesis "${thesis.title}" (${thesis.id}) · Mode=${v4Plan.researchMode} · Verdict=${v4Assassination.investabilityVerdict}.`,
+    summary: `Synthesised & persisted V5 thesis "${thesis.title}" (${thesis.id}) · Mode=${v4Plan.researchMode} · Verdict=${effectiveInvestabilityVerdict} · MandateFit=${v5MandateAlignment.overallFitScore}/100 (${v5MandateAlignment.alignmentVerdict}).`,
     output: {
       thesisId: thesis.id,
       title: thesis.title,
       researchMode: v4Plan.researchMode,
-      investabilityVerdict: v4Assassination.investabilityVerdict,
+      investabilityVerdict: effectiveInvestabilityVerdict,
+      mandateFitScore: v5MandateAlignment.overallFitScore,
+      mandateVerdict: v5MandateAlignment.alignmentVerdict,
+      skepticismScore: v5DevilsAdvocate.overallSkepticismScore,
       companiesCount: companies.length,
       evidenceCount: evidenceRegister.length,
       independentSourceCount: v4Execution.independentSourceCount,
@@ -1660,9 +2215,17 @@ function extractStepMetricsForStream(
     case 'tr_redteam': {
       const assas = out.v4Assassination as ThesisAssassinationReportV4 | undefined;
       const voi = out.v4InformationValue as InformationValuePlanV4 | undefined;
+      const mandate = out.v5MandateAlignment as MandateAlignmentReportV5 | undefined;
+      const da = out.v5DevilsAdvocate as DevilsAdvocateReviewV5 | undefined;
       return {
-        investabilityVerdict: assas?.investabilityVerdict ?? null,
+        investabilityVerdict:
+          (typeof out.effectiveInvestabilityVerdict === 'string'
+            ? out.effectiveInvestabilityVerdict
+            : assas?.investabilityVerdict) ?? null,
         doNotInvest: assas?.doNotInvest ?? false,
+        mandateFitScore: mandate?.overallFitScore ?? null,
+        mandateVerdict: mandate?.alignmentVerdict ?? null,
+        skepticismScore: da?.overallSkepticismScore ?? null,
         challengesCount: assas?.challenges.length ?? 0,
         redTeamQuestionsCount: Array.isArray(out.questions) ? out.questions.length : 0,
         voiQuestionsCount: voi?.prioritizedQuestions.length ?? 0,
@@ -1673,6 +2236,9 @@ function extractStepMetricsForStream(
         thesisId: typeof out.thesisId === 'string' ? out.thesisId : null,
         investabilityVerdict:
           typeof out.investabilityVerdict === 'string' ? out.investabilityVerdict : null,
+        mandateFitScore: typeof out.mandateFitScore === 'number' ? out.mandateFitScore : null,
+        mandateVerdict: typeof out.mandateVerdict === 'string' ? out.mandateVerdict : null,
+        skepticismScore: typeof out.skepticismScore === 'number' ? out.skepticismScore : null,
         companiesCount: typeof out.companiesCount === 'number' ? out.companiesCount : 0,
         evidenceCount: typeof out.evidenceCount === 'number' ? out.evidenceCount : 0,
         expectedMoic: typeof out.expectedMoic === 'number' ? out.expectedMoic : null,

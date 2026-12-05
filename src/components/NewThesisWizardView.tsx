@@ -1,17 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Compass,
   Cpu,
   Globe,
+  Layers,
   Loader2,
+  Play,
+  RotateCcw,
   Scale,
+  ShieldCheck,
   Sliders,
-  Sparkles,
 } from 'lucide-react';
 import {
   DEFAULT_SEVEN_CRITERIA,
@@ -22,13 +27,50 @@ import {
 } from '@/lib/radar/v3Types';
 import type {
   DynamicResearchPlanV4,
+  FundDnaMandateV4,
+  PipelineTelemetryV5,
   ResearchModeV4,
   UserModelInputOverrideV4,
 } from '@/lib/radar/v4Types';
 
+const ACTIVE_MANDATE_LAUNCH_STORAGE_KEY = 'thesisradar:activeFundDnaLaunchContext';
+const DEFAULT_SHORTLIST_THRESHOLD = 68;
+const DEFAULT_SAFE_BUCKET_FLOOR = 45;
+
+interface FundDnaLaunchContext {
+  mandate?: FundDnaMandateV4;
+  shortlistThreshold?: number;
+  safeBucketFloor?: number;
+}
+
 interface NewThesisWizardViewProps {
   onThesisGenerated: (thesis: ThesisDocument) => void;
   onCancel: () => void;
+}
+
+interface LivePipelineStepState {
+  stepIndex: number;
+  stepId: string;
+  handlerKey: string;
+  label: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  detail?: string;
+  summary?: string;
+  startedAtMs?: number;
+  durationMs?: number;
+  metrics?: Record<string, string | number | boolean | null>;
+}
+
+interface InterruptedRunState {
+  errorMessage: string;
+  code?: string;
+  runId?: string;
+  stepIndexReached: number;
+  stepIdReached?: string;
+  stepLabelReached: string;
+  completedStepsCount: number;
+  elapsedMs: number;
+  recoverable: boolean;
 }
 
 const RESEARCH_MODES: Array<{
@@ -108,15 +150,33 @@ const SECTOR_QUICK_PICKS: Array<{
   },
 ];
 
-const PIPELINE_STEPS = [
-  { key: 'tr.plan_research', label: '1. Plan Sector Taxonomy & Framework' },
-  { key: 'tr.harvest_industry_sources', label: '2. Harvest Live Public Evidence (Web/HN/GitHub/Wikipedia)' },
-  { key: 'tr.discover_startups', label: '3. Discover & Deduplicate Canonical Startups' },
-  { key: 'tr.build_financial_models', label: '4. Build Deterministic Financial Models' },
-  { key: 'tr.score_and_rank', label: '5. Uncertainty-Bounded Scoring & Mulberry32 Monte Carlo' },
-  { key: 'tr.red_team_adversarial', label: '6. 24-Question Adversarial IC Red-Team' },
-  { key: 'tr.synthesize_thesis', label: '7. Synthesise 25-Section Thesis & Analyst IC Prep Pack' },
+const INITIAL_PIPELINE_STEPS: ReadonlyArray<{
+  stepIndex: number;
+  stepId: string;
+  handlerKey: string;
+  label: string;
+}> = [
+  { stepIndex: 0, stepId: 'tr_plan', handlerKey: 'tr.plan_research', label: '1. Research Planner' },
+  { stepIndex: 1, stepId: 'tr_harvest', handlerKey: 'tr.harvest_industry_sources', label: '2. Multi-Source Harvester' },
+  { stepIndex: 2, stepId: 'tr_discover', handlerKey: 'tr.discover_startups', label: '3. Startup Discovery' },
+  { stepIndex: 3, stepId: 'tr_finance', handlerKey: 'tr.build_financial_models', label: '4. Deterministic Financial Compiler' },
+  { stepIndex: 4, stepId: 'tr_score', handlerKey: 'tr.score_and_rank', label: '5. Evidence Scoring & Robustness' },
+  { stepIndex: 5, stepId: 'tr_redteam', handlerKey: 'tr.red_team_adversarial', label: '6. Independent Thesis Critic & Devil’s Advocate' },
+  { stepIndex: 6, stepId: 'tr_synth', handlerKey: 'tr.synthesize_thesis', label: '7. IC Thesis Synthesis' },
 ];
+
+function createPendingPipelineSteps(): LivePipelineStepState[] {
+  return INITIAL_PIPELINE_STEPS.map((s) => ({
+    ...s,
+    status: 'pending',
+  }));
+}
+
+function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
 
 export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWizardViewProps) {
   const [step, setStep] = useState(1);
@@ -126,6 +186,14 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
   const [archetype, setArchetype] = useState<BusinessModelArchetype>('consumer_repeat_cpg');
   const [currency, setCurrency] = useState<CurrencyCode>('INR_CR');
   const [researchMode, setResearchMode] = useState<ResearchModeV4>('deep_research');
+
+  // Active Fund DNA Mandate Context
+  const [availableMandates, setAvailableMandates] = useState<FundDnaMandateV4[]>([]);
+  const [selectedMandateId, setSelectedMandateId] = useState<string>('none');
+  const [loadingMandates, setLoadingMandates] = useState(true);
+  const [mandateHandoffBanner, setMandateHandoffBanner] = useState<string | null>(null);
+  const [shortlistThreshold, setShortlistThreshold] = useState<number>(DEFAULT_SHORTLIST_THRESHOLD);
+  const [safeBucketFloor, setSafeBucketFloor] = useState<number>(DEFAULT_SAFE_BUCKET_FLOOR);
 
   const [checkSize, setCheckSize] = useState(5);
   const [entryPostMoney, setEntryPostMoney] = useState(60);
@@ -155,8 +223,144 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
   const [planPreview, setPlanPreview] = useState<DynamicResearchPlanV4 | null>(null);
   const [loadingPlan, setLoadingPlan] = useState(false);
 
+  // Streaming execution, live timing & interrupted-run recovery state
   const [isRunning, setIsRunning] = useState(false);
+  const [executionMode, setExecutionMode] = useState<'stream' | 'sync' | null>(null);
+  const [liveSteps, setLiveSteps] = useState<LivePipelineStepState[]>(() => createPendingPipelineSteps());
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [runElapsedMs, setRunElapsedMs] = useState(0);
+  const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now());
+  const [lastHeartbeatAt, setLastHeartbeatAt] = useState<string | null>(null);
+  const [finalTelemetry, setFinalTelemetry] = useState<PipelineTelemetryV5 | null>(null);
+  const [interruptedRun, setInterruptedRun] = useState<InterruptedRunState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const runStartedAtRef = useRef<number>(0);
+
+  const selectedMandate = useMemo(
+    () =>
+      selectedMandateId === 'none'
+        ? null
+        : availableMandates.find((m) => m.id === selectedMandateId) ?? null,
+    [availableMandates, selectedMandateId]
+  );
+
+  const applyMandateToWizard = useCallback((mandate: FundDnaMandateV4) => {
+    const p = mandate.parameters;
+    const isInr = p.currency === 'INR';
+    setCurrency(isInr ? 'INR_CR' : 'USD_M');
+    const avgCheck = Math.round(((p.targetCheckMin + p.targetCheckMax) / 2) * 10) / 10;
+    setCheckSize(Math.max(0.5, avgCheck));
+    setEntryPostMoney(Math.max(1, p.entryValuationCap));
+    setFundSize(Math.max(10, p.fundSize));
+    setTargetRevenueScale(isInr ? 1000 : 100);
+    setHorizonYears(Math.max(6, Math.min(10, p.fundHorizonYears || 8)));
+    if (p.geographyFocus.length > 0) {
+      setGeography(p.geographyFocus.join(', '));
+    }
+    if (Array.isArray(mandate.weightedCriteria) && mandate.weightedCriteria.length > 0) {
+      setCriteria(mandate.weightedCriteria.map((c) => ({ ...c })));
+    }
+  }, []);
+
+  const loadActiveMandates = useCallback(async () => {
+    setLoadingMandates(true);
+    try {
+      let launchContext: FundDnaLaunchContext | null = null;
+      if (typeof window !== 'undefined') {
+        try {
+          const raw = window.sessionStorage.getItem(ACTIVE_MANDATE_LAUNCH_STORAGE_KEY);
+          if (raw) {
+            launchContext = JSON.parse(raw) as FundDnaLaunchContext;
+          }
+        } catch {
+          launchContext = null;
+        }
+      }
+
+      const [dnaRes, rubRes] = await Promise.all([
+        fetch('/api/fund-dna', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/rubrics', { cache: 'no-store' }).catch(() => null),
+      ]);
+
+      let fetchedMandates: FundDnaMandateV4[] = [];
+      let activeFromApi: FundDnaMandateV4 | null = null;
+      if (dnaRes && dnaRes.ok) {
+        const data = await dnaRes.json();
+        fetchedMandates = Array.isArray(data.mandates) ? (data.mandates as FundDnaMandateV4[]) : [];
+        activeFromApi = (data.activeMandate as FundDnaMandateV4 | null) ?? null;
+      }
+
+      if (launchContext?.mandate && !fetchedMandates.some((m) => m.id === launchContext!.mandate!.id)) {
+        fetchedMandates = [launchContext.mandate, ...fetchedMandates];
+      }
+      setAvailableMandates(fetchedMandates);
+
+      const chosenMandate =
+        (launchContext?.mandate
+          ? fetchedMandates.find((m) => m.id === launchContext!.mandate!.id) ?? launchContext.mandate
+          : null) ??
+        activeFromApi ??
+        fetchedMandates[0] ??
+        null;
+
+      let sl = launchContext?.shortlistThreshold ?? DEFAULT_SHORTLIST_THRESHOLD;
+      let sf = launchContext?.safeBucketFloor ?? DEFAULT_SAFE_BUCKET_FLOOR;
+      if (rubRes && rubRes.ok) {
+        const rubData = await rubRes.json();
+        const rubList = Array.isArray(rubData.rubrics)
+          ? (rubData.rubrics as Array<{ id: string; shortlistThreshold?: number; safeBucketFloor?: number }>)
+          : [];
+        const matched =
+          (chosenMandate ? rubList.find((r) => r.id === chosenMandate.rubricId) : undefined) ??
+          rubList[0];
+        if (matched && !launchContext?.shortlistThreshold) {
+          sl = matched.shortlistThreshold ?? DEFAULT_SHORTLIST_THRESHOLD;
+          sf = matched.safeBucketFloor ?? DEFAULT_SAFE_BUCKET_FLOOR;
+        }
+      }
+      setShortlistThreshold(sl);
+      setSafeBucketFloor(sf);
+
+      if (chosenMandate) {
+        setSelectedMandateId(chosenMandate.id);
+        applyMandateToWizard(chosenMandate);
+        if (launchContext?.mandate) {
+          setMandateHandoffBanner(
+            `Loaded from Fund DNA Studio: "${chosenMandate.name}" (v${chosenMandate.version}) · Shortlist >= ${sl}, Safe Bucket >= ${sf}`
+          );
+        }
+      }
+    } finally {
+      setLoadingMandates(false);
+    }
+  }, [applyMandateToWizard]);
+
+  useEffect(() => {
+    void loadActiveMandates();
+    const onFundDnaUpdated = () => {
+      void loadActiveMandates();
+    };
+    window.addEventListener('thesisradar-fund-dna-updated', onFundDnaUpdated);
+    return () => {
+      window.removeEventListener('thesisradar-fund-dna-updated', onFundDnaUpdated);
+      abortRef.current?.abort();
+    };
+  }, [loadActiveMandates]);
+
+  // Live per-step elapsed duration ticker during active runs
+  useEffect(() => {
+    if (!isRunning) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setTickNowMs(now);
+      if (runStartedAtRef.current > 0) {
+        setRunElapsedMs(Math.max(0, now - runStartedAtRef.current));
+      }
+    }, 150);
+    return () => window.clearInterval(id);
+  }, [isRunning]);
 
   const weightTotal = criteria.reduce((acc, c) => acc + c.weightPct, 0);
   const enteredAssumptionsCount = Object.values(assumptionDraft).filter((v) => v.trim().length > 0).length;
@@ -196,6 +400,74 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
     return assumptionTag === 'user_provided'
       ? { userAssumptions: entries }
       : { explicitScenarioAssumptions: entries };
+  }
+
+  function buildGenerationPayload() {
+    const targetUrls = targetUrlsText
+      .split(/\r?\n/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+
+    const assumptionPayload = buildExplicitAssumptionOverrides();
+
+    return {
+      industry: industry.trim(),
+      subSector: subSector.trim(),
+      geography: geography.trim() || 'India',
+      businessModelArchetype: archetype,
+      currency,
+      researchMode,
+      ...assumptionPayload,
+      fundDna: selectedMandate ?? undefined,
+      fundDnaMandate: selectedMandate ?? undefined,
+      fundParameters: {
+        fundName: selectedMandate?.parameters.fundName || 'Active Investment Workspace',
+        currency,
+        checkSize,
+        entryPostMoney,
+        fundSize,
+        targetRevenueScale,
+        horizonYears,
+        stageFocus: selectedMandate?.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed',
+        geographyFocus: geography.trim() || 'India',
+      },
+      rubric: {
+        id: selectedMandate?.rubricId || `rub_wiz_${Date.now().toString(36)}`,
+        orgId: 'active',
+        name: selectedMandate ? `${selectedMandate.name} Rubric` : `${industry.trim()} Custom Rubric`,
+        version: selectedMandate?.version ?? 1,
+        description: selectedMandate?.philosophy || `Custom rubric created for ${industry.trim()}`,
+        shortlistThreshold,
+        safeBucketFloor,
+        fundParameters: {
+          fundName: selectedMandate?.parameters.fundName || 'Active Investment Workspace',
+          currency,
+          currencySymbol: currency === 'INR_CR' ? '₹' : '$',
+          unitLabel: currency === 'INR_CR' ? 'cr' : 'M',
+          fxInrPerUsd: 94,
+          checkSize,
+          entryPostMoney,
+          fundSize,
+          targetRevenueScale,
+          horizonYears,
+          stageFocus: selectedMandate?.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed',
+          geographyFocus: geography.trim() || 'India',
+        },
+        criteria,
+        mandatoryGates: selectedMandate?.mandatoryGates ?? [],
+        softPreferences: selectedMandate?.softPreferences ?? [],
+        exclusions: selectedMandate?.exclusions ?? [],
+        unknownCriteria: [],
+        exploratoryHypotheses: selectedMandate?.exploratoryHypotheses ?? [],
+        createdBy: 'workspace-user',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      targetUrls,
+      seedCompaniesCsv: seedCsvText.trim() || undefined,
+      enableLivePublicDiscovery,
+      primaryContextNotes: primaryNotes.trim() || undefined,
+    };
   }
 
   async function handlePreviewResearchPlan() {
@@ -247,101 +519,327 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
     setGeography(pick.geography);
     setArchetype(pick.archetype);
     setCurrency(pick.currency);
-    if (pick.currency === 'USD_M') {
-      setCheckSize(2);
-      setEntryPostMoney(18);
-      setFundSize(100);
-      setTargetRevenueScale(100);
-    } else {
-      setCheckSize(5);
-      setEntryPostMoney(60);
-      setFundSize(300);
-      setTargetRevenueScale(1000);
+    if (!selectedMandate) {
+      if (pick.currency === 'USD_M') {
+        setCheckSize(2);
+        setEntryPostMoney(18);
+        setFundSize(100);
+        setTargetRevenueScale(100);
+      } else {
+        setCheckSize(5);
+        setEntryPostMoney(60);
+        setFundSize(300);
+        setTargetRevenueScale(1000);
+      }
     }
   }
 
-  async function handleGenerate() {
+  async function handleStreamGenerate() {
     if (!industry.trim()) {
       setErrorMsg('Please specify an industry or sector name in Step 1.');
       setStep(1);
       return;
     }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const startMs = Date.now();
+    runStartedAtRef.current = startMs;
+    setTickNowMs(startMs);
+    setRunElapsedMs(0);
     setIsRunning(true);
+    setExecutionMode('stream');
     setErrorMsg(null);
+    setInterruptedRun(null);
+    setFinalTelemetry(null);
+    setLastHeartbeatAt(null);
+    setActiveRunId(null);
+    setLiveSteps(createPendingPipelineSteps());
+
+    let latestRunId: string | undefined;
+    let lastStepIndexReached = 0;
+    let lastStepIdReached: string | undefined = INITIAL_PIPELINE_STEPS[0].stepId;
+    let lastStepLabelReached = INITIAL_PIPELINE_STEPS[0].label;
+    let completedCount = 0;
+    let receivedComplete = false;
+
+    const markInterrupted = (
+      message: string,
+      opts?: { code?: string; runId?: string; stepIdx?: number; stepId?: string; stepLabel?: string }
+    ) => {
+      const idx = opts?.stepIdx !== undefined && opts.stepIdx >= 0 ? opts.stepIdx : lastStepIndexReached;
+      const lbl =
+        opts?.stepLabel ||
+        INITIAL_PIPELINE_STEPS[idx]?.label ||
+        lastStepLabelReached;
+      setLiveSteps((prev) =>
+        prev.map((s) => (s.status === 'running' ? { ...s, status: 'failed' } : s))
+      );
+      setInterruptedRun({
+        errorMessage: message,
+        code: opts?.code,
+        runId: opts?.runId ?? latestRunId,
+        stepIndexReached: idx,
+        stepIdReached: opts?.stepId ?? lastStepIdReached,
+        stepLabelReached: lbl,
+        completedStepsCount: completedCount,
+        elapsedMs: Math.max(0, Date.now() - startMs),
+        recoverable: true,
+      });
+      setErrorMsg(message);
+    };
+
     try {
-      const targetUrls = targetUrlsText
-        .split(/\r?\n/)
-        .map((u) => u.trim())
-        .filter(Boolean);
+      const payload = buildGenerationPayload();
+      const res = await fetch('/api/theses/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-      const assumptionPayload = buildExplicitAssumptionOverrides();
+      if (!res.ok) {
+        let serverErr = `Stream request failed (HTTP ${res.status}).`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) serverErr = String(errJson.error);
+        } catch {
+          // Non-JSON error body
+        }
+        markInterrupted(serverErr, { code: `HTTP_${res.status}` });
+        return;
+      }
 
+      if (!res.body) {
+        markInterrupted('Streaming response body unavailable in this browser; use Fallback Sync Generate.', {
+          code: 'NO_STREAM_BODY',
+        });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      const processLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return;
+        let ev: Record<string, unknown>;
+        try {
+          ev = JSON.parse(trimmed) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (typeof ev.runId === 'string' && ev.runId) {
+          latestRunId = ev.runId;
+          setActiveRunId(ev.runId);
+        }
+
+        if (ev.type === 'start' && Array.isArray(ev.steps)) {
+          const startSteps = ev.steps as Array<{
+            stepIndex: number;
+            stepId: string;
+            label: string;
+            detail?: string;
+          }>;
+          setLiveSteps((prev) =>
+            prev.map((st, idx) => {
+              const match = startSteps.find((x) => x.stepId === st.stepId || x.stepIndex === idx);
+              return match ? { ...st, label: match.label, detail: match.detail } : st;
+            })
+          );
+          return;
+        }
+
+        if (ev.type === 'step_started') {
+          const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
+          const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
+          const label = typeof ev.label === 'string' ? ev.label : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
+          lastStepIndexReached = stepIndex;
+          lastStepIdReached = stepId;
+          lastStepLabelReached = label;
+          const now = Date.now();
+          setLiveSteps((prev) =>
+            prev.map((st) =>
+              st.stepId === stepId || st.stepIndex === stepIndex
+                ? {
+                    ...st,
+                    label,
+                    detail: typeof ev.detail === 'string' ? ev.detail : st.detail,
+                    status: 'running',
+                    startedAtMs: now,
+                  }
+                : st
+            )
+          );
+          return;
+        }
+
+        if (ev.type === 'step_completed') {
+          const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
+          const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
+          const label = typeof ev.label === 'string' ? ev.label : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
+          const status = ev.status === 'failed' ? 'failed' : 'completed';
+          const durationMs = typeof ev.durationMs === 'number' ? ev.durationMs : undefined;
+          if (status === 'completed') {
+            completedCount += 1;
+          }
+          lastStepIndexReached = stepIndex;
+          lastStepIdReached = stepId;
+          lastStepLabelReached = label;
+          setLiveSteps((prev) =>
+            prev.map((st) =>
+              st.stepId === stepId || st.stepIndex === stepIndex
+                ? {
+                    ...st,
+                    label,
+                    status,
+                    summary: typeof ev.summary === 'string' ? ev.summary : st.summary,
+                    durationMs:
+                      durationMs !== undefined
+                        ? durationMs
+                        : st.startedAtMs
+                          ? Math.max(0, Date.now() - st.startedAtMs)
+                          : 0,
+                    metrics:
+                      ev.metrics && typeof ev.metrics === 'object'
+                        ? (ev.metrics as Record<string, string | number | boolean | null>)
+                        : undefined,
+                  }
+                : st
+            )
+          );
+          return;
+        }
+
+        if (ev.type === 'heartbeat') {
+          setLastHeartbeatAt(typeof ev.timestamp === 'string' ? ev.timestamp : new Date().toISOString());
+          if (typeof ev.elapsedMs === 'number') {
+            setRunElapsedMs(ev.elapsedMs);
+          }
+          return;
+        }
+
+        if (ev.type === 'complete' && ev.thesis) {
+          receivedComplete = true;
+          const doc = ev.thesis as ThesisDocument;
+          const tel = (ev.v5Telemetry as PipelineTelemetryV5 | undefined) ?? doc.v5Telemetry ?? null;
+          if (tel) setFinalTelemetry(tel);
+          setRunElapsedMs(tel?.totalElapsedMs ?? Math.max(0, Date.now() - startMs));
+          onThesisGenerated(doc);
+          return;
+        }
+
+        if (ev.type === 'error') {
+          receivedComplete = true;
+          markInterrupted(
+            typeof ev.error === 'string' ? ev.error : 'Streaming research pipeline interrupted.',
+            {
+              code: typeof ev.code === 'string' ? ev.code : 'STREAM_ERROR',
+              runId: typeof ev.runId === 'string' ? ev.runId : latestRunId,
+              stepIdx: typeof ev.lastStepIndex === 'number' ? ev.lastStepIndex : undefined,
+              stepId: typeof ev.lastStepId === 'string' ? ev.lastStepId : undefined,
+              stepLabel: typeof ev.lastStepLabel === 'string' ? ev.lastStepLabel : undefined,
+            }
+          );
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+
+      if (!receivedComplete) {
+        markInterrupted(
+          'Research stream disconnected before final synthesis completed. All inputs are preserved — retry the stream or run Fallback Sync Generate.',
+          { code: 'STREAM_DISCONNECTED_EARLY' }
+        );
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        markInterrupted('Research stream was cancelled mid-run. All inputs are preserved.', {
+          code: 'STREAM_ABORTED',
+        });
+      } else {
+        markInterrupted(
+          err instanceof Error
+            ? `Stream interrupted: ${err.message}`
+            : 'Network interruption during streaming thesis run.',
+          { code: 'NETWORK_INTERRUPTED' }
+        );
+      }
+    } finally {
+      setIsRunning(false);
+      setExecutionMode(null);
+      abortRef.current = null;
+    }
+  }
+
+  async function handleFallbackSyncGenerate() {
+    if (!industry.trim()) {
+      setErrorMsg('Please specify an industry or sector name in Step 1.');
+      setStep(1);
+      return;
+    }
+    const startMs = Date.now();
+    runStartedAtRef.current = startMs;
+    setIsRunning(true);
+    setExecutionMode('sync');
+    setErrorMsg(null);
+    setInterruptedRun(null);
+    try {
+      const payload = buildGenerationPayload();
       const res = await fetch('/api/theses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'generate',
-          industry: industry.trim(),
-          subSector: subSector.trim(),
-          geography: geography.trim() || 'India',
-          businessModelArchetype: archetype,
-          currency,
-          researchMode,
-          ...assumptionPayload,
-          fundParameters: {
-            currency,
-            checkSize,
-            entryPostMoney,
-            fundSize,
-            targetRevenueScale,
-            horizonYears,
-            geographyFocus: geography.trim() || 'India',
-          },
-          rubric: {
-            id: `rub_wiz_${Date.now().toString(36)}`,
-            orgId: 'active',
-            name: `${industry.trim()} Custom Rubric`,
-            version: 1,
-            description: `Custom rubric created for ${industry.trim()}`,
-            fundParameters: {
-              fundName: 'Active Investment Workspace',
-              currency,
-              currencySymbol: currency === 'INR_CR' ? '₹' : '$',
-              unitLabel: currency === 'INR_CR' ? 'cr' : 'M',
-              fxInrPerUsd: 94,
-              checkSize,
-              entryPostMoney,
-              fundSize,
-              targetRevenueScale,
-              horizonYears,
-              stageFocus: 'Pre-Seed to Seed',
-              geographyFocus: geography.trim() || 'India',
-            },
-            criteria,
-            mandatoryGates: [],
-            softPreferences: [],
-            exclusions: [],
-            unknownCriteria: [],
-            exploratoryHypotheses: [],
-            createdBy: 'workspace-user',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-          targetUrls,
-          seedCompaniesCsv: seedCsvText.trim() || undefined,
-          enableLivePublicDiscovery,
-          primaryContextNotes: primaryNotes.trim() || undefined,
+          ...payload,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.thesis) {
-        throw new Error(data.error || 'Autonomous thesis generation failed.');
+        throw new Error(data.error || 'Fallback synchronous thesis generation failed.');
       }
-      onThesisGenerated(data.thesis as ThesisDocument);
+      const doc = data.thesis as ThesisDocument;
+      if (doc.v5Telemetry) setFinalTelemetry(doc.v5Telemetry);
+      setLiveSteps((prev) =>
+        prev.map((st) => ({
+          ...st,
+          status: 'completed',
+          durationMs: doc.v5Telemetry?.stepDurationsMs?.[st.stepId] ?? st.durationMs,
+        }))
+      );
+      onThesisGenerated(doc);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Generation error.');
+      const msg = err instanceof Error ? err.message : 'Fallback sync generation error.';
+      setErrorMsg(msg);
+      setInterruptedRun({
+        errorMessage: msg,
+        code: 'SYNC_FALLBACK_ERROR',
+        runId: activeRunId ?? undefined,
+        stepIndexReached: 0,
+        stepLabelReached: 'Synchronous Generation Fallback',
+        completedStepsCount: 0,
+        elapsedMs: Math.max(0, Date.now() - startMs),
+        recoverable: true,
+      });
     } finally {
       setIsRunning(false);
+      setExecutionMode(null);
     }
   }
 
@@ -350,23 +848,102 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F]">
-            5-Step Autonomous Research Control Plane
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+            5-Step Autonomous Research Control Plane · Live NDJSON Streaming
           </span>
-          <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
+          <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-0.5">
             Create New Investment Thesis
           </h1>
         </div>
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 rounded-xl bg-[#DFE6E2] border border-[#B3C6BC] text-xs text-[#3F4542] hover:text-[#14171A]"
+          className="px-3 py-1.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-xs text-[#334155] hover:text-[#0F172A] transition"
         >
           Back to Home
         </button>
       </div>
+
+      {/* Active Fund DNA Mandate Governance Badge & Inline Mandate Switcher */}
+      <section className="espresso-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold text-[#1D4ED8]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Governing Fund DNA Mandate
+              </span>
+              {selectedMandate ? (
+                <>
+                  <span className="px-2 py-0.5 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] font-semibold text-[#0F766E]">
+                    {selectedMandate.name} · v{selectedMandate.version}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] tabular-nums text-[#334155]">
+                    Shortlist &ge; {shortlistThreshold} · Safe Bucket &ge; {safeBucketFloor}
+                  </span>
+                </>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-[#B45309]/10 border border-[#B45309]/30 font-mono text-[10px] text-[#B45309]">
+                  {loadingMandates ? 'Loading Fund DNA...' : 'Custom Wizard Parameters (No Saved Mandate)'}
+                </span>
+              )}
+            </div>
+            {selectedMandate ? (
+              <div className="font-mono text-[11px] text-[#475569] tabular-nums">
+                {selectedMandate.parameters.fundName} · {selectedMandate.parameters.currency}{' '}
+                {selectedMandate.parameters.fundSize}
+                {selectedMandate.parameters.unitLabel} · Cheque {selectedMandate.parameters.targetCheckMin}–
+                {selectedMandate.parameters.targetCheckMax}
+                {selectedMandate.parameters.unitLabel} · Entry Cap &le;{' '}
+                {selectedMandate.parameters.entryValuationCap}
+                {selectedMandate.parameters.unitLabel} · GM Floor &ge;{' '}
+                {selectedMandate.parameters.grossMarginFloorPct}% ·{' '}
+                {selectedMandate.exclusions.length} exclusion(s)
+              </div>
+            ) : (
+              <div className="text-[11px] text-[#64748B]">
+                Thesis mandate alignment and scoring thresholds will use the fund math and rubric weights configured below.
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <label htmlFor="wizard-mandate-switcher" className="sr-only">
+              Switch governing Fund DNA mandate
+            </label>
+            <select
+              id="wizard-mandate-switcher"
+              disabled={isRunning || loadingMandates}
+              value={selectedMandateId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedMandateId(nextId);
+                setMandateHandoffBanner(null);
+                if (nextId !== 'none') {
+                  const found = availableMandates.find((m) => m.id === nextId);
+                  if (found) applyMandateToWizard(found);
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-white border border-[#CBD5E1] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#1D4ED8] max-w-[240px]"
+            >
+              <option value="none">Custom Wizard Parameters Only</option>
+              {availableMandates.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} (v{m.version} · {m.status})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {mandateHandoffBanner && (
+          <div className="rounded-lg bg-[#1D4ED8]/[0.06] border border-[#1D4ED8]/25 px-3 py-1.5 text-[11px] text-[#1D4ED8] font-medium">
+            {mandateHandoffBanner}
+          </div>
+        )}
+      </section>
 
       {/* Stepper Indicator */}
       <div className="grid grid-cols-5 gap-2">
@@ -384,10 +961,10 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             onClick={() => setStep(item.n)}
             className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition ${
               step === item.n
-                ? 'bg-[#D93A0F] text-[#E4EAE7] border-[#D93A0F] font-semibold'
+                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-semibold'
                 : step > item.n
-                  ? 'bg-[#17694A]/10 text-[#17694A] border-[#17694A]/40'
-                  : 'bg-[#FBFAF6] text-[#626A66] border-[#BECEC6]'
+                  ? 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35'
+                  : 'bg-white text-[#64748B] border-[#E2E8F0] hover:border-[#CBD5E1]'
             }`}
           >
             {item.label}
@@ -398,11 +975,11 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
       <div className="espresso-card rounded-2xl p-6 space-y-5">
         {step === 1 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#14171A]">
+            <h2 className="font-display text-lg font-semibold text-[#0F172A]">
               Step 1: Define Target Industry &amp; Business Model Archetype
             </h2>
-            <p className="text-xs text-[#3F4542]">
-              Every industry generates its own tailored taxonomy, regulatory audit, unit economics waterfall, sector gate framework, and 24-question red-team — never inheriting toy figures.
+            <p className="text-xs text-[#475569]">
+              Every industry generates its own tailored taxonomy, regulatory audit, unit economics waterfall, sector gate framework, Mandate Alignment score, and 7-Point Devil&apos;s Advocate review.
             </p>
 
             <div className="flex flex-wrap gap-2">
@@ -411,7 +988,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   key={p.label}
                   type="button"
                   onClick={() => applyQuickPick(p)}
-                  className="px-3 py-1.5 rounded-lg bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#8A5A12] transition"
+                  className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs text-[#1D4ED8] font-medium transition"
                 >
                   {p.label}
                 </button>
@@ -420,7 +997,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                   Industry / Sector *
                 </label>
                 <input
@@ -428,11 +1005,11 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
                   placeholder="e.g., Pet Nutrition, Healthy Snacks, Vertical Fintech..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                   Geography Focus
                 </label>
                 <input
@@ -440,14 +1017,14 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={geography}
                   onChange={(e) => setGeography(e.target.value)}
                   placeholder="e.g., India, US & India, Europe..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A] focus:outline-none focus:border-[#D93A0F]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                   Sub-Sector / Wedge Description
                 </label>
                 <input
@@ -455,17 +1032,17 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   value={subSector}
                   onChange={(e) => setSubSector(e.target.value)}
                   placeholder="e.g., Clean-label consumable refills, regulated EHR workflows..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                   Business Model Archetype
                 </label>
                 <select
                   value={archetype}
                   onChange={(e) => setArchetype(e.target.value as BusinessModelArchetype)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="consumer_repeat_cpg">Consumer Brand / Repeat CPG</option>
                   <option value="b2b_saas">B2B SaaS / Vertical Software</option>
@@ -478,8 +1055,8 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-[#BECEC6]">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
+            <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E] font-semibold">
                 Research Execution Mode (Controls Real Loop Depth, Counter-Evidence &amp; Monte Carlo Budget)
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -495,16 +1072,16 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                       }}
                       className={`p-3.5 rounded-xl border text-left transition space-y-1.5 ${
                         active
-                          ? 'bg-[#D7E1DC] border-[#D93A0F] shadow-[0_4px_16px_rgba(224,122,95,0.18)]'
-                          : 'bg-[#F6F4EE] border-[#D7E1DC] hover:border-[#A5B9AF]'
+                          ? 'bg-[#1D4ED8]/[0.05] border-[#1D4ED8]'
+                          : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold text-[#14171A]">{m.label}</span>
-                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#D93A0F] shrink-0" />}
+                        <span className="font-display text-sm font-bold text-[#0F172A]">{m.label}</span>
+                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0" />}
                       </div>
-                      <div className="font-mono text-[10px] text-[#8A5A12]">{m.badge}</div>
-                      <p className="text-[11px] text-[#3F4542] leading-relaxed">{m.details}</p>
+                      <div className="font-mono text-[10px] text-[#B45309]">{m.badge}</div>
+                      <p className="text-[11px] text-[#475569] leading-relaxed">{m.details}</p>
                     </button>
                   );
                 })}
@@ -515,90 +1092,90 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 2 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#14171A]">
+            <h2 className="font-display text-lg font-semibold text-[#0F172A]">
               Step 2: Fund Economics &amp; Optional Explicit Model Assumptions
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Reporting Currency</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Reporting Currency</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A]"
                 >
                   <option value="INR_CR">INR Crore (₹ cr)</option>
                   <option value="USD_M">USD Millions ($M)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Initial Cheque ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Initial Cheque ({sym} {unit})</label>
                 <input
                   type="number"
                   min={0.5}
                   step={0.5}
                   value={checkSize}
                   onChange={(e) => setCheckSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Entry Post-Money ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Entry Post-Money ({sym} {unit})</label>
                 <input
                   type="number"
                   min={1}
                   value={entryPostMoney}
                   onChange={(e) => setEntryPostMoney(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Fund Size ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Fund Size ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={fundSize}
                   onChange={(e) => setFundSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Breakout Scale Target ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Breakout Scale Target ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={targetRevenueScale}
                   onChange={(e) => setTargetRevenueScale(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">Model Horizon (Years)</label>
+                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Model Horizon (Years)</label>
                 <input
                   type="number"
                   min={6}
                   max={10}
                   value={horizonYears}
                   onChange={(e) => setHorizonYears(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-sm font-mono text-[#14171A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
                 />
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] space-y-3">
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-[#14171A] flex items-center gap-1.5">
-                    <Sliders className="h-3.5 w-3.5 text-[#8A5A12]" />
+                  <div className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
+                    <Sliders className="h-3.5 w-3.5 text-[#B45309]" />
                     Optional Explicit Model Assumptions ({enteredAssumptionsCount} entered)
                   </div>
-                  <p className="text-[11px] text-[#626A66]">
-                    Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#D93A0F]">unknown</code> until researched — never fabricated.
+                  <p className="text-[11px] text-[#64748B]">
+                    Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#B91C1C]">unknown</code> until researched — never fabricated.
                   </p>
                 </div>
                 <select
                   value={assumptionTag}
                   onChange={(e) => setAssumptionTag(e.target.value as 'user_provided' | 'explicit_scenario_assumption')}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#E3EAE6] border border-[#B3C6BC] font-mono text-[10px] text-[#8A5A12]"
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] font-mono text-[10px] text-[#B45309]"
                 >
                   <option value="user_provided">Tag: User-Provided Assumption (UPA)</option>
                   <option value="explicit_scenario_assumption">Tag: Explicit Scenario Assumption (HYP)</option>
@@ -616,14 +1193,14 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                   ] as Array<{ key: keyof OptionalAssumptionDraft; label: string }>
                 ).map((f) => (
                   <label key={f.key} className="space-y-1">
-                    <span className="block text-[10px] text-[#626A66]">{f.label}</span>
+                    <span className="block text-[10px] text-[#64748B]">{f.label}</span>
                     <input
                       type="number"
                       step="any"
                       value={assumptionDraft[f.key]}
                       onChange={(e) => setAssumptionDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
                       placeholder="Blank (unknown)"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#BECEC6] text-[#14171A] placeholder:text-[#4B5E55]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[#0F172A] placeholder:text-[#94A3B8]"
                     />
                   </label>
                 ))}
@@ -634,16 +1211,16 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 3 && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
-                <Scale className="h-4 w-4 text-[#8A5A12]" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
+                <Scale className="h-4 w-4 text-[#1D4ED8]" />
                 Step 3: 7-Criterion Scoring Rubric Weights
               </h2>
               <span
-                className={`px-2.5 py-1 rounded-lg font-mono text-xs font-semibold ${
+                className={`px-2.5 py-1 rounded-lg font-mono text-xs font-semibold tabular-nums ${
                   Math.abs(weightTotal - 100) < 0.5
-                    ? 'bg-[#17694A]/15 text-[#17694A]'
-                    : 'bg-[#8A5A12]/15 text-[#8A5A12]'
+                    ? 'bg-[#0F766E]/10 text-[#0F766E]'
+                    : 'bg-[#B45309]/10 text-[#B45309]'
                 }`}
               >
                 Sum: {weightTotal}% (auto-normalizes to 100%)
@@ -651,13 +1228,13 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             </div>
             <div className="space-y-3">
               {criteria.map((c, idx) => (
-                <div key={c.key} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div key={c.key} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-[#14171A]">
-                      <span className="font-mono text-[#D93A0F] mr-1.5">{c.key}</span>
+                    <div className="text-xs font-semibold text-[#0F172A]">
+                      <span className="font-mono text-[#1D4ED8] mr-1.5">{c.key}</span>
                       {c.label}
                     </div>
-                    <div className="text-[11px] text-[#626A66]">{c.description}</div>
+                    <div className="text-[11px] text-[#64748B]">{c.description}</div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <input
@@ -672,9 +1249,9 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                           prev.map((item, i) => (i === idx ? { ...item, weightPct: val } : item))
                         );
                       }}
-                      className="w-32 accent-[#D93A0F]"
+                      className="w-32 cobalt-slider"
                     />
-                    <span className="w-10 text-right font-mono text-xs font-bold text-[#14171A]">
+                    <span className="w-10 text-right font-mono text-xs font-bold tabular-nums text-[#0F172A]">
                       {c.weightPct}%
                     </span>
                   </div>
@@ -687,15 +1264,15 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
         {step === 4 && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
-                <Globe className="h-4 w-4 text-[#17694A]" />
+              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#0F766E]" />
                 Step 4: Live Dynamic Research Plan Preview &amp; Sources
               </h2>
               <button
                 type="button"
                 disabled={loadingPlan || !industry.trim()}
                 onClick={() => void handlePreviewResearchPlan()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition"
               >
                 {loadingPlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Compass className="h-3.5 w-3.5" />}
                 Preview Dynamic Plan (/api/research/plan)
@@ -703,65 +1280,65 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             </div>
 
             {planPreview && (
-              <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#17694A]/40 space-y-3 text-xs">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#0F766E]/35 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-[#14171A]">
-                    Vertical: <span className="text-[#17694A]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
-                    <span className="text-[#8A5A12]">{planPreview.modeBudget.label}</span>
+                  <div className="font-semibold text-[#0F172A]">
+                    Vertical: <span className="text-[#0F766E]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
+                    <span className="text-[#B45309]">{planPreview.modeBudget.label}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#17694A]">
+                  <span className="font-mono text-[10px] text-[#0F766E] tabular-nums">
                     {planPreview.modeBudget.maxIterations} iters · {planPreview.modeBudget.maxQueries} queries · 0 hardcoded facts
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <div className="font-mono text-[10px] uppercase text-[#626A66] mb-1">
+                    <div className="font-mono text-[10px] uppercase text-[#64748B] mb-1">
                       Primary Source Categories ({planPreview.sourcePlan.primaryCategories.length})
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {planPreview.sourcePlan.primaryCategories.map((c) => (
-                        <span key={c} className="px-1.5 py-0.5 rounded bg-[#17694A]/10 border border-[#17694A]/30 font-mono text-[9.5px] text-[#17694A]">
+                        <span key={c} className="px-1.5 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/25 font-mono text-[9.5px] text-[#0F766E]">
                           {c.replace(/_/g, ' ')}
                         </span>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <div className="font-mono text-[10px] uppercase text-[#B3122A] mb-1">
+                    <div className="font-mono text-[10px] uppercase text-[#B91C1C] mb-1">
                       Excluded Sources ({planPreview.sourcePlan.excludedCategories.length})
                     </div>
                     {planPreview.sourcePlan.excludedCategories.slice(0, 3).map((ex) => (
-                      <div key={ex.category} className="text-[11px] text-[#3F4542]">
-                        <span className="font-mono text-[#B3122A]">{ex.category}:</span> {ex.reason}
+                      <div key={ex.category} className="text-[11px] text-[#475569]">
+                        <span className="font-mono text-[#B91C1C]">{ex.category}:</span> {ex.reason}
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="text-[11px] text-[#3F4542]">
-                  <strong className="text-[#8A5A12]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
+                <div className="text-[11px] text-[#475569]">
+                  <strong className="text-[#B45309]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
                 </div>
               </div>
             )}
 
-            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] cursor-pointer">
+            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] cursor-pointer">
               <input
                 type="checkbox"
                 checked={enableLivePublicDiscovery}
                 onChange={(e) => setEnableLivePublicDiscovery(e.target.checked)}
-                className="accent-[#17694A] h-4 w-4"
+                className="accent-[#1D4ED8] h-4 w-4"
               />
               <div>
-                <div className="text-xs font-semibold text-[#14171A]">
+                <div className="text-xs font-semibold text-[#0F172A]">
                   Enable Live Vertical-Aware Source Harvesting
                 </div>
-                <div className="text-[11px] text-[#626A66]">
+                <div className="text-[11px] text-[#64748B]">
                   Executes SSRF-guarded live fetches across industry-appropriate registries (OpenAlex, CrossRef, SEC EDGAR, RSS, Tavily/Exa when configured; GitHub/HN strictly restricted to tech verticals).
                 </div>
               </div>
             </label>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                 Optional Target Public URLs (one per line)
               </label>
               <textarea
@@ -769,12 +1346,12 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={targetUrlsText}
                 onChange={(e) => setTargetUrlsText(e.target.value)}
                 placeholder="https://example-company.com"
-                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs font-mono text-[#0F172A]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                 Optional Seed Startup CSV (companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote)
               </label>
               <textarea
@@ -782,12 +1359,12 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={seedCsvText}
                 onChange={(e) => setSeedCsvText(e.target.value)}
                 placeholder={'companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
-                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs font-mono text-[#14171A]"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs font-mono text-[#0F172A]"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#626A66] mb-1">
+              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
                 Optional Analyst Hypothesis / Primary Context Notes
               </label>
               <textarea
@@ -795,7 +1372,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
                 value={primaryNotes}
                 onChange={(e) => setPrimaryNotes(e.target.value)}
                 placeholder="Paste any partner hypotheses, survey targets, or diligence context..."
-                className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-xs text-[#14171A]"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs text-[#0F172A]"
               />
             </div>
           </div>
@@ -803,93 +1380,225 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
 
         {step === 5 && (
           <div className="space-y-4">
-            <h2 className="font-display text-lg font-semibold text-[#14171A] flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#D93A0F]" />
-              Step 5: Execute Durable 7-Step Autonomous Thesis Pipeline
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-[#1D4ED8]" />
+                Step 5: Execute Live Streaming 7-Agent Thesis Pipeline
+              </h2>
+              {(isRunning || runElapsedMs > 0) && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] tabular-nums text-[#0F172A]">
+                  <Clock className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                  Elapsed: {formatDurationMs(runElapsedMs)}
+                  {lastHeartbeatAt && isRunning && (
+                    <span className="text-[#0F766E] ml-1">· keepalive ok</span>
+                  )}
+                </span>
+              )}
+            </div>
 
-            <div className="p-4 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
+            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs tabular-nums">
               <div>
-                <div className="text-[10px] text-[#626A66] uppercase">Industry</div>
-                <div className="text-[#14171A] font-semibold mt-0.5">{industry || 'Not set'}</div>
+                <div className="text-[10px] text-[#64748B] uppercase">Industry</div>
+                <div className="text-[#0F172A] font-semibold mt-0.5 truncate">{industry || 'Not set'}</div>
               </div>
               <div>
-                <div className="text-[10px] text-[#626A66] uppercase">Research Mode</div>
-                <div className="text-[#D93A0F] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#64748B] uppercase">Research Mode</div>
+                <div className="text-[#1D4ED8] font-semibold mt-0.5">
                   {RESEARCH_MODES.find((m) => m.mode === researchMode)?.label}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#626A66] uppercase">Geography</div>
-                <div className="text-[#14171A] font-semibold mt-0.5">{geography}</div>
+                <div className="text-[10px] text-[#64748B] uppercase">Fund Mandate</div>
+                <div className="text-[#0F766E] font-semibold mt-0.5 truncate">
+                  {selectedMandate ? selectedMandate.name : 'Custom Wizard'}
+                </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#626A66] uppercase">Cheque / Entry</div>
-                <div className="text-[#17694A] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#64748B] uppercase">Cheque / Entry</div>
+                <div className="text-[#0F172A] font-semibold mt-0.5">
                   {sym}{checkSize}{unit} @ {sym}{entryPostMoney}{unit}
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-[#626A66] uppercase">Explicit Inputs</div>
-                <div className="text-[#8A5A12] font-semibold mt-0.5">
+                <div className="text-[10px] text-[#64748B] uppercase">Explicit Inputs</div>
+                <div className="text-[#B45309] font-semibold mt-0.5">
                   {enteredAssumptionsCount === 0 ? 'None (0 fabricated)' : `${enteredAssumptionsCount} tagged`}
                 </div>
               </div>
             </div>
 
+            {/* Live Per-Step Progress & Duration Telemetry */}
             <div className="space-y-1.5">
-              {PIPELINE_STEPS.map((st) => (
-                <div
-                  key={st.key}
-                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC] text-xs"
-                >
-                  <span className="text-[#14171A] flex items-center gap-2">
-                    {isRunning ? (
-                      <Loader2 className="h-3.5 w-3.5 text-[#17694A] animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#626A66]" />
+              {liveSteps.map((st) => {
+                const liveMs =
+                  st.status === 'running' && st.startedAtMs
+                    ? Math.max(0, tickNowMs - st.startedAtMs)
+                    : st.durationMs;
+                return (
+                  <div
+                    key={st.stepId}
+                    className={`px-3.5 py-2.5 rounded-xl border text-xs transition ${
+                      st.status === 'running'
+                        ? 'bg-[#1D4ED8]/[0.05] border-[#1D4ED8]/40'
+                        : st.status === 'completed'
+                          ? 'bg-[#0F766E]/[0.04] border-[#0F766E]/30'
+                          : st.status === 'failed'
+                            ? 'bg-[#B91C1C]/[0.05] border-[#B91C1C]/35'
+                            : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[#0F172A] font-medium flex items-center gap-2">
+                        {st.status === 'running' ? (
+                          <Loader2 className="h-3.5 w-3.5 text-[#1D4ED8] animate-spin shrink-0" />
+                        ) : st.status === 'completed' ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0" />
+                        ) : st.status === 'failed' ? (
+                          <AlertTriangle className="h-3.5 w-3.5 text-[#B91C1C] shrink-0" />
+                        ) : (
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#CBD5E1] inline-block shrink-0" />
+                        )}
+                        <span>{st.label}</span>
+                      </span>
+                      <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
+                        {typeof liveMs === 'number' && (
+                          <span
+                            className={`px-2 py-0.5 rounded border font-semibold ${
+                              st.status === 'running'
+                                ? 'bg-white border-[#1D4ED8]/30 text-[#1D4ED8]'
+                                : st.status === 'completed'
+                                  ? 'bg-white border-[#0F766E]/30 text-[#0F766E]'
+                                  : 'bg-white border-[#E2E8F0] text-[#64748B]'
+                            }`}
+                          >
+                            {formatDurationMs(liveMs)}
+                          </span>
+                        )}
+                        <span className="text-[#64748B] hidden sm:inline">{st.handlerKey}</span>
+                      </div>
+                    </div>
+                    {(st.summary || (st.status === 'running' && st.detail)) && (
+                      <div className="text-[11px] text-[#475569] mt-1 pl-5 leading-snug">
+                        {st.summary || st.detail}
+                      </div>
                     )}
-                    {st.label}
-                  </span>
-                  <span className="font-mono text-[10px] text-[#626A66]">{st.key}</span>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-[#B3122A]/15 border border-[#B3122A]/40 text-xs text-[#14171A]">
+            {/* Final V5 Pipeline Telemetry Summary */}
+            {finalTelemetry && (
+              <div className="rounded-xl bg-[#0F766E]/[0.05] border border-[#0F766E]/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#0F172A]">
+                <span className="text-[#0F766E] font-semibold">
+                  Pipeline Complete · {formatDurationMs(finalTelemetry.totalElapsedMs)}
+                </span>
+                <span>
+                  Mode: {finalTelemetry.gatewayMode} · Cache Hits: {finalTelemetry.cacheHits} · Est. Cost: $
+                  {finalTelemetry.estimatedCostUsd.toFixed(4)}
+                </span>
+              </div>
+            )}
+
+            {/* Interrupted-Run Recovery Banner */}
+            {interruptedRun && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#B91C1C]/40 bg-[#B91C1C]/[0.05] p-4 space-y-3 text-xs"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Interrupted-Run Recovery · All Wizard Inputs Preserved
+                    </div>
+                    <div className="text-xs font-semibold text-[#0F172A]">
+                      Stopped at Step {interruptedRun.stepIndexReached + 1} of 7 — {interruptedRun.stepLabelReached}
+                    </div>
+                  </div>
+                  <div className="font-mono text-[10px] tabular-nums text-[#64748B]">
+                    {interruptedRun.completedStepsCount}/7 completed · {formatDurationMs(interruptedRun.elapsedMs)}
+                    {interruptedRun.runId ? ` · ${interruptedRun.runId}` : ''}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#334155] leading-relaxed">
+                  {interruptedRun.errorMessage}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => void handleStreamGenerate()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Retry Stream
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => void handleFallbackSyncGenerate()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-semibold text-xs disabled:opacity-50 transition"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
+                    Fallback Sync Generate
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {errorMsg && !interruptedRun && (
+              <div className="p-3 rounded-xl bg-[#B91C1C]/10 border border-[#B91C1C]/35 text-xs text-[#0F172A]">
                 {errorMsg}
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={() => void handleGenerate()}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] disabled:opacity-60 text-[#E4EAE7] font-semibold text-sm transition shadow-[0_8px_24px_rgba(224,122,95,0.28)]"
-            >
-              {isRunning ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Executing Control-Plane Handlers &amp; Live Public Harvest...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  Launch Autonomous 25-Section Thesis Run
-                </>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={() => void handleStreamGenerate()}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white font-semibold text-sm transition shadow-sm"
+              >
+                {isRunning && executionMode === 'stream' ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Streaming 7-Agent Research Pipeline ({formatDurationMs(runElapsedMs)})...
+                  </>
+                ) : isRunning && executionMode === 'sync' ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Running Fallback Synchronous Thesis Generation...
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4" />
+                    Launch Live Streaming 25-Section Thesis Run
+                  </>
+                )}
+              </button>
+              {isRunning && executionMode === 'stream' && (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="px-4 py-3.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#B91C1C] transition"
+                >
+                  Cancel Run
+                </button>
               )}
-            </button>
+            </div>
           </div>
         )}
 
         {/* Footer Stepper Controls */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#BECEC6]">
+        <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0]">
           <button
             type="button"
             disabled={step === 1 || isRunning}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DFE6E2] disabled:opacity-40 text-xs text-[#14171A]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] disabled:opacity-40 text-xs text-[#0F172A] transition"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Previous
@@ -898,7 +1607,7 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] hover:bg-[#125A3E] text-[#E4EAE7] font-semibold text-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
             >
               Next Step
               <ArrowRight className="h-3.5 w-3.5" />

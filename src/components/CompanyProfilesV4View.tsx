@@ -5,13 +5,17 @@ import {
   AlertTriangle,
   Bookmark,
   Building2,
+  CheckCircle2,
   Columns,
   Compass,
   ExternalLink,
+  History,
+  Info,
   Loader2,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -19,19 +23,57 @@ import type { EpistemicClassV4 } from '@/lib/platform/evidenceGraph';
 import type { CriterionScoreValue, RubricCriterionKey } from '@/lib/radar/v3Types';
 import type {
   CompanyComparisonMatrixV4,
+  CompanyDecisionRationaleV5,
   CompanyIntelligenceProfileV4,
   CompanyWatchlistStatusV4,
   ReconsiderationTriggerV4,
 } from '@/lib/radar/v4Types';
 
 type ProfilesTab = 'profiles' | 'compare' | 'watchlist' | 'discover';
+type DispositionFilter = 'all' | CompanyDecisionRationaleV5['disposition'];
+
+const DISPOSITION_META: Record<
+  CompanyDecisionRationaleV5['disposition'],
+  { label: string; badge: string; activePill: string }
+> = {
+  shortlisted: {
+    label: 'Shortlisted',
+    badge: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30',
+    activePill: 'bg-[#0F766E] text-white border-[#0F766E]',
+  },
+  diligence_flag: {
+    label: 'Diligence Flag',
+    badge: 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/30',
+    activePill: 'bg-[#1D4ED8] text-white border-[#1D4ED8]',
+  },
+  safe_bucket: {
+    label: 'Safe Bucket',
+    badge: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30',
+    activePill: 'bg-[#B45309] text-white border-[#B45309]',
+  },
+  rejected: {
+    label: 'Rejected',
+    badge: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30',
+    activePill: 'bg-[#B91C1C] text-white border-[#B91C1C]',
+  },
+};
+
+const SIGNAL_CATEGORY_LABELS: Record<string, string> = {
+  funding: 'Funding',
+  hiring: 'Hiring',
+  product: 'Product',
+  distribution: 'Distribution',
+  founder: 'Founder',
+  regulatory: 'Regulatory',
+  market_chatter: 'Market Chatter',
+};
 
 const WATCHLIST_LABELS: Record<CompanyWatchlistStatusV4, { label: string; badge: string }> = {
-  active: { label: 'Active', badge: 'bg-[#DFE6E2] text-[#14171A] border-[#B3C6BC]' },
-  diligence_priority: { label: 'Diligence Priority', badge: 'bg-[#17694A]/15 text-[#17694A] border-[#17694A]/40' },
-  reconsideration_watchlist: { label: 'Reconsideration Watchlist', badge: 'bg-[#8A5A12]/15 text-[#8A5A12] border-[#8A5A12]/40' },
-  passed: { label: 'Passed', badge: 'bg-[#B3122A]/15 text-[#B3122A] border-[#B3122A]/40' },
-  benchmark_only: { label: 'Quality Benchmark', badge: 'bg-[#D93A0F]/15 text-[#D93A0F] border-[#D93A0F]/40' },
+  active: { label: 'Active', badge: 'bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]' },
+  diligence_priority: { label: 'Diligence Priority', badge: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30' },
+  reconsideration_watchlist: { label: 'Reconsideration Watchlist', badge: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30' },
+  passed: { label: 'Passed', badge: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30' },
+  benchmark_only: { label: 'Quality Benchmark', badge: 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/30' },
 };
 
 const EPISTEMIC_SHORT: Record<EpistemicClassV4, string> = {
@@ -54,6 +96,7 @@ export function CompanyProfilesV4View() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | CompanyWatchlistStatusV4>('all');
+  const [dispositionFilter, setDispositionFilter] = useState<DispositionFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [matrix, setMatrix] = useState<CompanyComparisonMatrixV4 | null>(null);
@@ -63,6 +106,7 @@ export function CompanyProfilesV4View() {
   const [overrideCriterion, setOverrideCriterion] = useState<RubricCriterionKey>('UE');
   const [overrideScore, setOverrideScore] = useState<CriterionScoreValue>(4);
   const [overrideRationale, setOverrideRationale] = useState('');
+  const [overrideValidationErr, setOverrideValidationErr] = useState<string | null>(null);
   const [savingOverride, setSavingOverride] = useState(false);
 
   const [wlStatus, setWlStatus] = useState<CompanyWatchlistStatusV4>('reconsideration_watchlist');
@@ -112,10 +156,31 @@ export function CompanyProfilesV4View() {
     void loadProfiles();
   }, [loadProfiles]);
 
+  const dispositionCounts = useMemo(() => {
+    const counts: Record<DispositionFilter, number> = {
+      all: profiles.length,
+      shortlisted: 0,
+      diligence_flag: 0,
+      safe_bucket: 0,
+      rejected: 0,
+    };
+    for (const p of profiles) {
+      const disp = p.latestScoreV4?.decisionRationaleV5?.disposition;
+      if (disp && disp in counts) {
+        counts[disp] += 1;
+      }
+    }
+    return counts;
+  }, [profiles]);
+
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return profiles.filter((p) => {
       if (statusFilter !== 'all' && p.watchlistStatus !== statusFilter) return false;
+      if (dispositionFilter !== 'all') {
+        const disp = p.latestScoreV4?.decisionRationaleV5?.disposition;
+        if (disp !== dispositionFilter) return false;
+      }
       if (!q) return true;
       return (
         p.companyName.toLowerCase().includes(q) ||
@@ -124,17 +189,27 @@ export function CompanyProfilesV4View() {
         p.businessSummary.toLowerCase().includes(q)
       );
     });
-  }, [profiles, searchQuery, statusFilter]);
+  }, [profiles, searchQuery, statusFilter, dispositionFilter]);
 
   const selectedProfile = useMemo(
     () => profiles.find((p) => p.id === selectedId) ?? filteredProfiles[0] ?? null,
     [profiles, selectedId, filteredProfiles]
   );
 
+  const selectedCriterionCurrentScore = useMemo(() => {
+    const evalItem = selectedProfile?.latestScoreV4?.criterionEvaluations.find(
+      (c) => c.criterionKey === overrideCriterion
+    );
+    return evalItem?.score ?? 'U';
+  }, [selectedProfile, overrideCriterion]);
+
   const watchlistProfiles = useMemo(
     () =>
       profiles.filter(
-        (p) => p.watchlistStatus === 'reconsideration_watchlist' || p.watchlistStatus === 'passed'
+        (p) =>
+          p.watchlistStatus === 'reconsideration_watchlist' ||
+          p.watchlistStatus === 'passed' ||
+          p.latestScoreV4?.decisionRationaleV5?.disposition === 'safe_bucket'
       ),
     [profiles]
   );
@@ -168,7 +243,15 @@ export function CompanyProfilesV4View() {
 
   async function handleRecordOverride(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedProfile || !overrideRationale.trim()) return;
+    if (!selectedProfile) return;
+    const trimmedRationale = overrideRationale.trim();
+    if (trimmedRationale.length < 6) {
+      setOverrideValidationErr(
+        'Mandatory partner rationale required (at least 6 characters explaining the evidence behind this score override).'
+      );
+      return;
+    }
+    setOverrideValidationErr(null);
     setSavingOverride(true);
     setNotice(null);
     try {
@@ -180,14 +263,18 @@ export function CompanyProfilesV4View() {
           companyId: selectedProfile.id,
           criterionKey: overrideCriterion,
           overriddenScore: overrideScore,
-          rationale: overrideRationale.trim(),
+          rationale: trimmedRationale,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Override failed.');
       setOverrideRationale('');
-      setNotice({ text: `Recorded team override on ${selectedProfile.companyName} (${overrideCriterion} → ${overrideScore}).`, tone: 'ok' });
+      setNotice({
+        text: `Recorded partner override on ${selectedProfile.companyName}: ${overrideCriterion} ${selectedCriterionCurrentScore} → ${overrideScore} (audit trail updated).`,
+        tone: 'ok',
+      });
       await loadProfiles();
+      setSelectedId(selectedProfile.id);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : 'Override failed.', tone: 'err' });
     } finally {
@@ -303,21 +390,21 @@ export function CompanyProfilesV4View() {
       <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#D93A0F]">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
               Startup Discovery 2.0 · Living Company Intelligence Profiles
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
-              Canonical Profiles, Side-by-Side Matrix &amp; Reconsideration Watchlist
+            <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-0.5">
+              Canonical Profiles, Explainable Scoring &amp; Audited Overrides
             </h1>
-            <p className="text-xs text-[#3F4542] mt-1 max-w-3xl">
-              Evaluated across 5 strictly separate dimensions (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) with stealth-company protection and explicit Unknown reporting.
+            <p className="text-xs text-[#475569] mt-1 max-w-3xl">
+              Evaluated across 5 strictly separate dimensions (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) with Verified vs. Unverified signal separation, stealth-company protection, and audited partner overrides.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void loadProfiles()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#DFE6E2] hover:bg-[#BECEC6] border border-[#B3C6BC] text-xs text-[#14171A]"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs text-[#0F172A] transition"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -326,7 +413,7 @@ export function CompanyProfilesV4View() {
               type="button"
               disabled={comparing || profiles.length === 0}
               onClick={() => void handleBuildComparison()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
             >
               {comparing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Columns className="h-3.5 w-3.5" />}
               Compare Selected ({compareIds.length || Math.min(profiles.length, 6)})
@@ -334,12 +421,12 @@ export function CompanyProfilesV4View() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#BECEC6]">
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#E2E8F0]">
           {(
             [
               { id: 'profiles', label: `Living Profiles (${profiles.length})`, icon: Building2 },
               { id: 'compare', label: 'Side-by-Side Comparison Matrix', icon: Columns },
-              { id: 'watchlist', label: `Reconsideration Watchlist (${watchlistProfiles.length})`, icon: Bookmark },
+              { id: 'watchlist', label: `Reconsideration & Safe Bucket (${watchlistProfiles.length})`, icon: Bookmark },
               { id: 'discover', label: 'Discover / Add Companies', icon: Compass },
             ] as Array<{ id: ProfilesTab; label: string; icon: React.ComponentType<{ className?: string }> }>
           ).map((t) => {
@@ -351,8 +438,8 @@ export function CompanyProfilesV4View() {
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   activeTab === t.id
-                    ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
-                    : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
+                    ? 'bg-[#1D4ED8] text-white font-semibold'
+                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -366,8 +453,8 @@ export function CompanyProfilesV4View() {
           <div
             className={`rounded-xl px-3.5 py-2 text-xs border ${
               notice.tone === 'ok'
-                ? 'bg-[#17694A]/10 border-[#17694A]/40 text-[#14171A]'
-                : 'bg-[#B3122A]/15 border-[#B3122A]/40 text-[#14171A]'
+                ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#0F172A]'
+                : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#0F172A]'
             }`}
           >
             {notice.text}
@@ -378,106 +465,184 @@ export function CompanyProfilesV4View() {
       {/* TAB 1: LIVING PROFILES */}
       {activeTab === 'profiles' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="h-3.5 w-3.5 text-[#626A66] absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter profiles by company, sector, or geography..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#EAEFEC] border border-[#C6D4CD] text-xs text-[#14171A]"
-              />
+          {/* Disposition Filter Pills + Search + Watchlist Filter */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter companies by disposition">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'shortlisted', label: 'Shortlisted' },
+                  { id: 'diligence_flag', label: 'Diligence Flag' },
+                  { id: 'safe_bucket', label: 'Safe Bucket' },
+                  { id: 'rejected', label: 'Rejected' },
+                ] as Array<{ id: DispositionFilter; label: string }>
+              ).map((pill) => {
+                const active = dispositionFilter === pill.id;
+                const activeCls =
+                  pill.id === 'all'
+                    ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                    : DISPOSITION_META[pill.id].activePill;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDispositionFilter(pill.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition ${
+                      active
+                        ? `${activeCls} font-semibold`
+                        : 'bg-white text-[#334155] border-[#E2E8F0] hover:bg-[#F8FAFC] hover:border-[#CBD5E1]'
+                    }`}
+                  >
+                    <span>{pill.label}</span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#F1F5F9] text-[#64748B]'
+                      }`}
+                    >
+                      {dispositionCounts[pill.id]}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | CompanyWatchlistStatusV4)}
-              className="px-3 py-2 rounded-xl bg-[#EAEFEC] border border-[#C6D4CD] text-xs text-[#14171A]"
-            >
-              <option value="all">All Statuses</option>
-              <option value="diligence_priority">Diligence Priority</option>
-              <option value="active">Active</option>
-              <option value="reconsideration_watchlist">Reconsideration Watchlist</option>
-              <option value="benchmark_only">Quality Benchmark</option>
-              <option value="passed">Passed</option>
-            </select>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="h-3.5 w-3.5 text-[#64748B] absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter profiles by company, sector, or geography..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'all' | CompanyWatchlistStatusV4)}
+                className="px-3 py-2 rounded-xl bg-white border border-[#E2E8F0] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+              >
+                <option value="all">All Watchlist Statuses</option>
+                <option value="diligence_priority">Diligence Priority</option>
+                <option value="active">Active</option>
+                <option value="reconsideration_watchlist">Reconsideration Watchlist</option>
+                <option value="benchmark_only">Quality Benchmark</option>
+                <option value="passed">Passed</option>
+              </select>
+            </div>
           </div>
 
           {filteredProfiles.length === 0 ? (
             <div className="espresso-card rounded-2xl p-8 text-center space-y-2">
-              <div className="font-display text-sm font-semibold text-[#14171A]">
-                No living company intelligence profiles in this workspace yet
+              <div className="font-display text-sm font-semibold text-[#0F172A]">
+                {profiles.length === 0
+                  ? 'No living company intelligence profiles in this workspace yet'
+                  : 'No companies match the current disposition or search filter'}
               </div>
-              <p className="text-xs text-[#626A66] max-w-lg mx-auto">
-                Workspaces start strictly empty with zero fabricated startups. Run Startup Discovery 2.0 or add a real target company under &ldquo;Discover / Add Companies&rdquo;.
+              <p className="text-xs text-[#64748B] max-w-lg mx-auto">
+                {profiles.length === 0
+                  ? 'Workspaces start strictly empty with zero fabricated startups. Run Startup Discovery 2.0 or add a real target company under "Discover / Add Companies".'
+                  : 'Reset the disposition filter pills or search query to inspect the full screened universe.'}
               </p>
-              <button
-                type="button"
-                onClick={() => setActiveTab('discover')}
-                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Discover or Add Companies
-              </button>
+              {profiles.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('discover')}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Discover or Add Companies
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDispositionFilter('all');
+                    setStatusFilter('all');
+                    setSearchQuery('');
+                  }}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] font-semibold text-xs transition"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
               {/* Left Dense Table */}
-              <div className="xl:col-span-7 espresso-card rounded-2xl p-4 overflow-x-auto">
+              <div className="xl:col-span-6 espresso-card rounded-2xl p-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#E3EAE6] text-[#626A66] font-mono text-[10px] uppercase">
+                  <thead className="bg-[#F8FAFC] text-[#64748B] font-mono text-[10px] uppercase border-b border-[#E2E8F0]">
                     <tr>
-                      <th className="px-2.5 py-2">Cmp</th>
-                      <th className="px-2.5 py-2">Company</th>
-                      <th className="px-2.5 py-2">Status</th>
-                      <th className="px-2.5 py-2">Quality</th>
-                      <th className="px-2.5 py-2">Conf.</th>
-                      <th className="px-2.5 py-2">Fit</th>
-                      <th className="px-2.5 py-2">Unknowns</th>
+                      <th className="px-2 py-2">Cmp</th>
+                      <th className="px-2 py-2">Company</th>
+                      <th className="px-2 py-2">Disposition</th>
+                      <th className="px-2 py-2 text-right">Qual.</th>
+                      <th className="px-2 py-2 text-right">Conf.</th>
+                      <th className="px-2 py-2 text-right">Fit</th>
+                      <th className="px-2 py-2 text-right">Unk.</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#BECEC6]">
+                  <tbody className="divide-y divide-[#E2E8F0]">
                     {filteredProfiles.map((p) => {
                       const dims = p.latestScoreV4?.dimensions;
+                      const disp = p.latestScoreV4?.decisionRationaleV5?.disposition;
+                      const dispMeta = disp ? DISPOSITION_META[disp] : null;
                       const wl = WATCHLIST_LABELS[p.watchlistStatus] ?? WATCHLIST_LABELS.active;
                       const isSel = selectedProfile?.id === p.id;
+                      const overrideCount = p.latestScoreV4?.overrides?.length ?? 0;
                       return (
                         <tr
                           key={p.id}
                           onClick={() => setSelectedId(p.id)}
-                          className={`cursor-pointer transition ${isSel ? 'bg-[#D7E1DC]' : 'hover:bg-[#DFE6E2]'}`}
+                          className={`cursor-pointer transition ${isSel ? 'bg-[#1D4ED8]/[0.06]' : 'hover:bg-[#F8FAFC]'}`}
                         >
-                          <td className="px-2.5 py-2" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
                               checked={compareIds.includes(p.id)}
                               onChange={() => toggleCompareId(p.id)}
-                              className="accent-[#17694A]"
+                              aria-label={`Select ${p.companyName} for comparison`}
+                              className="accent-[#1D4ED8]"
                             />
                           </td>
-                          <td className="px-2.5 py-2">
-                            <div className="font-semibold text-[#14171A]">{p.companyName}</div>
-                            <div className="text-[10px] text-[#626A66]">
+                          <td className="px-2 py-2.5">
+                            <div className="font-semibold text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                              <span>{p.companyName}</span>
+                              {overrideCount > 0 && (
+                                <span className="px-1.5 py-0.2 rounded bg-[#1D4ED8]/10 text-[#1D4ED8] font-mono text-[9px]">
+                                  {overrideCount} OVR
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-[#64748B]">
                               {p.sector} · {p.stage} · {p.geography}
                             </div>
                           </td>
-                          <td className="px-2.5 py-2">
-                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase ${wl.badge}`}>
-                              {wl.label}
-                            </span>
+                          <td className="px-2 py-2.5">
+                            {dispMeta ? (
+                              <span className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase font-semibold whitespace-nowrap ${dispMeta.badge}`}>
+                                {dispMeta.label}
+                              </span>
+                            ) : (
+                              <span className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase whitespace-nowrap ${wl.badge}`}>
+                                {wl.label}
+                              </span>
+                            )}
                           </td>
-                          <td className="px-2.5 py-2 font-mono font-bold text-[#17694A]">
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums font-bold text-[#0F766E]">
                             {dims?.opportunityQuality !== null && dims?.opportunityQuality !== undefined
                               ? dims.opportunityQuality
-                              : 'Unknown'}
+                              : 'UNK'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#8A5A12]">
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#B45309]">
                             {dims ? `${dims.evidenceConfidence}%` : 'n/a'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#D93A0F]">
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#1D4ED8]">
                             {dims ? dims.fundFit : 'n/a'}
                           </td>
-                          <td className="px-2.5 py-2 font-mono text-[#B3122A]">
+                          <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#B91C1C]">
                             {p.knownUnknowns.length}
                           </td>
                         </tr>
@@ -489,13 +654,25 @@ export function CompanyProfilesV4View() {
 
               {/* Right Living Profile Inspector */}
               {selectedProfile && (
-                <div className="xl:col-span-5 espresso-card rounded-2xl p-5 space-y-4">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#BECEC6] pb-3">
-                    <div>
-                      <h2 className="font-display text-lg font-bold text-[#14171A]">
-                        {selectedProfile.companyName}
-                      </h2>
-                      <div className="font-mono text-[10px] text-[#626A66]">
+                <div className="xl:col-span-6 espresso-card rounded-2xl p-5 space-y-4">
+                  {/* Profile Title & Disposition Header */}
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-lg font-bold text-[#0F172A]">
+                          {selectedProfile.companyName}
+                        </h2>
+                        {selectedProfile.latestScoreV4?.decisionRationaleV5 && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full border font-mono text-[10px] uppercase font-semibold ${
+                              DISPOSITION_META[selectedProfile.latestScoreV4.decisionRationaleV5.disposition].badge
+                            }`}
+                          >
+                            {DISPOSITION_META[selectedProfile.latestScoreV4.decisionRationaleV5.disposition].label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono text-[10px] text-[#64748B] mt-0.5">
                         {selectedProfile.sector} · {selectedProfile.stage} · {selectedProfile.geography}
                       </div>
                       {selectedProfile.websiteUrl && (
@@ -503,85 +680,321 @@ export function CompanyProfilesV4View() {
                           href={selectedProfile.websiteUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-[10px] text-[#17694A] mt-1 hover:underline"
+                          className="inline-flex items-center gap-1 font-mono text-[10px] text-[#1D4ED8] mt-1 hover:underline break-all"
                         >
-                          {selectedProfile.websiteUrl} <ExternalLink className="h-2.5 w-2.5" />
+                          {selectedProfile.websiteUrl} <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                         </a>
                       )}
                     </div>
-                    {selectedProfile.latestScoreV4?.stealthProtected && (
-                      <span className="px-2 py-0.5 rounded bg-[#17694A]/15 border border-[#17694A]/35 font-mono text-[9px] text-[#17694A]">
-                        STEALTH PROTECTED
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedProfile.latestScoreV4?.stealthProtected && (
+                        <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[9px] font-semibold text-[#0F766E]">
+                          STEALTH PROTECTED
+                        </span>
+                      )}
+                      {selectedProfile.latestScoreV4 && (
+                        <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] tabular-nums text-[#334155]">
+                          Band [{selectedProfile.latestScoreV4.scoreBandLow}–{selectedProfile.latestScoreV4.scoreBandHigh}] ·{' '}
+                          {selectedProfile.latestScoreV4.knownWeightPct}% known
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* 5 Strictly Separate V4 Dimensions */}
                   {selectedProfile.latestScoreV4 && (
-                    <div className="grid grid-cols-5 gap-1.5 font-mono text-center">
+                    <div className="grid grid-cols-5 gap-1.5 font-mono text-center tabular-nums">
                       {[
-                        { label: 'Quality', val: selectedProfile.latestScoreV4.dimensions.opportunityQuality ?? 'UNK', color: 'text-[#17694A]' },
-                        { label: 'Confid.', val: selectedProfile.latestScoreV4.dimensions.evidenceConfidence, color: 'text-[#8A5A12]' },
-                        { label: 'Fund Fit', val: selectedProfile.latestScoreV4.dimensions.fundFit, color: 'text-[#D93A0F]' },
-                        { label: 'Complete', val: selectedProfile.latestScoreV4.dimensions.researchCompleteness, color: 'text-[#14171A]' },
-                        { label: 'Action.', val: selectedProfile.latestScoreV4.dimensions.investmentActionability, color: 'text-[#17694A]' },
+                        { label: 'Quality', val: selectedProfile.latestScoreV4.dimensions.opportunityQuality ?? 'UNK', color: 'text-[#0F766E]' },
+                        { label: 'Confid.', val: `${selectedProfile.latestScoreV4.dimensions.evidenceConfidence}%`, color: 'text-[#B45309]' },
+                        { label: 'Fund Fit', val: selectedProfile.latestScoreV4.dimensions.fundFit, color: 'text-[#1D4ED8]' },
+                        { label: 'Complete', val: `${selectedProfile.latestScoreV4.dimensions.researchCompleteness}%`, color: 'text-[#0F172A]' },
+                        { label: 'Action.', val: selectedProfile.latestScoreV4.dimensions.investmentActionability, color: 'text-[#0F766E]' },
                       ].map((d) => (
-                        <div key={d.label} className="p-2 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC]">
-                          <div className="text-[9px] text-[#626A66] uppercase">{d.label}</div>
+                        <div key={d.label} className="p-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+                          <div className="text-[9px] text-[#64748B] uppercase">{d.label}</div>
                           <div className={`text-sm font-bold ${d.color}`}>{d.val}</div>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  <p className="text-xs text-[#353A38] leading-relaxed">
+                  {/* Agent 8: Explainable Partner Decision Rationale (decisionRationaleV5) */}
+                  {selectedProfile.latestScoreV4?.decisionRationaleV5 && (() => {
+                    const rat = selectedProfile.latestScoreV4.decisionRationaleV5;
+                    const dMeta = DISPOSITION_META[rat.disposition];
+                    return (
+                      <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#0F172A]">
+                            Explainable Investment Decision Rationale (V5)
+                          </span>
+                          <span className={`px-2 py-0.5 rounded border font-mono text-[10px] uppercase font-semibold ${dMeta.badge}`}>
+                            {dMeta.label}
+                          </span>
+                        </div>
+
+                        {/* 1-Sentence Partner Headline */}
+                        <p className="text-xs font-medium text-[#0F172A] leading-relaxed bg-white border border-[#E2E8F0] rounded-lg px-3 py-2">
+                          {rat.headlineReason}
+                        </p>
+
+                        {/* Attractiveness vs Data Confidence Separation Callout */}
+                        <div className="rounded-lg bg-[#1D4ED8]/[0.05] border border-[#1D4ED8]/25 p-3 space-y-1">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold flex items-center gap-1.5">
+                            <Info className="h-3.5 w-3.5 shrink-0" />
+                            Attractiveness vs. Data Confidence Separation
+                          </div>
+                          <p className="text-[11px] text-[#334155] leading-relaxed">
+                            {rat.attractivenessVsConfidenceNote}
+                          </p>
+                        </div>
+
+                        {/* Strength Factors & Risk/Gap Factors */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="rounded-lg bg-white border border-[#0F766E]/25 p-2.5 space-y-1">
+                            <div className="font-mono text-[10px] uppercase text-[#0F766E] font-semibold">
+                              Strength Factors ({rat.strengthFactors.length})
+                            </div>
+                            {rat.strengthFactors.length === 0 ? (
+                              <div className="text-[11px] text-[#64748B]">No high-conviction strengths verified yet.</div>
+                            ) : (
+                              rat.strengthFactors.map((s, idx) => (
+                                <div key={idx} className="text-[11px] text-[#334155] leading-snug">
+                                  • {s}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                          <div className="rounded-lg bg-white border border-[#B91C1C]/25 p-2.5 space-y-1">
+                            <div className="font-mono text-[10px] uppercase text-[#B91C1C] font-semibold">
+                              Risks &amp; Data Gaps ({rat.riskOrGapFactors.length})
+                            </div>
+                            {rat.riskOrGapFactors.length === 0 ? (
+                              <div className="text-[11px] text-[#64748B]">No material risks or gaps logged.</div>
+                            ) : (
+                              rat.riskOrGapFactors.map((r, idx) => (
+                                <div key={idx} className="text-[11px] text-[#334155] leading-snug">
+                                  • {r}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Next Diligence Actions */}
+                        {rat.nextDiligenceActions.length > 0 && (
+                          <div className="rounded-lg bg-white border border-[#E2E8F0] p-2.5 space-y-1">
+                            <div className="font-mono text-[10px] uppercase text-[#1D4ED8] font-semibold">
+                              Next Diligence Actions ({rat.nextDiligenceActions.length})
+                            </div>
+                            {rat.nextDiligenceActions.map((act, idx) => (
+                              <div key={idx} className="text-[11px] text-[#334155] leading-snug">
+                                <span className="font-mono text-[#1D4ED8] font-semibold mr-1">{idx + 1}.</span>
+                                {act}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Safe-Bucket Bring-Back Trigger */}
+                        {rat.bringBackTrigger && (
+                          <div className="rounded-lg bg-[#B45309]/[0.08] border border-[#B45309]/35 p-2.5 space-y-0.5">
+                            <div className="font-mono text-[10px] uppercase text-[#B45309] font-semibold flex items-center gap-1.5">
+                              <Bookmark className="h-3 w-3 shrink-0" />
+                              Safe-Bucket Bring-Back Trigger
+                            </div>
+                            <p className="text-[11px] text-[#0F172A] leading-snug">{rat.bringBackTrigger}</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  <p className="text-xs text-[#334155] leading-relaxed">
                     {selectedProfile.businessSummary || 'Business summary not yet documented (Unknown).'}
                   </p>
 
+                  {/* Agent 7: Strictly Separated Verified vs Unverified Signals Breakdown */}
+                  {(() => {
+                    const verifiedSignals = selectedProfile.signalsBreakdown?.verifiedSignals ?? [];
+                    const unverifiedSignals = selectedProfile.signalsBreakdown?.unverifiedSignals ?? [];
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#475569] font-semibold">
+                            Verifiable Signal Separation (Filings vs. Market Chatter)
+                          </span>
+                          <span className="font-mono text-[10px] tabular-nums text-[#64748B]">
+                            {verifiedSignals.length} verified · {unverifiedSignals.length} unverified
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {/* Verified Signals Panel (Emerald) */}
+                          <div className="rounded-xl bg-[#0F766E]/[0.04] border border-[#0F766E]/30 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-mono text-[10px] uppercase font-semibold text-[#0F766E] flex items-center gap-1">
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                Verified Signals ({verifiedSignals.length})
+                              </span>
+                              <span className="font-mono text-[9px] text-[#0F766E]">
+                                Filings · Patents · Primary
+                              </span>
+                            </div>
+                            {verifiedSignals.length === 0 ? (
+                              <div className="text-[11px] text-[#64748B] leading-snug">
+                                No independently verified regulatory filings, patents, or primary statutory records ingested yet.
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {verifiedSignals.map((sig, idx) => (
+                                  <div
+                                    key={`${sig.category}-${idx}`}
+                                    className="rounded-lg bg-white border border-[#0F766E]/20 p-2 space-y-1 text-[11px]"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="px-1.5 py-0.5 rounded bg-[#0F766E]/10 text-[#0F766E] font-mono text-[9px] uppercase font-semibold">
+                                        {SIGNAL_CATEGORY_LABELS[sig.category] ?? sig.category}
+                                      </span>
+                                      <span className="font-mono text-[9px] text-[#0F766E]">
+                                        [{EPISTEMIC_SHORT[sig.epistemicClass] ?? 'IVF'}]
+                                      </span>
+                                    </div>
+                                    <div className="text-[#0F172A] leading-snug">{sig.summary}</div>
+                                    {sig.sourceUrl && (
+                                      <a
+                                        href={sig.sourceUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 font-mono text-[9.5px] text-[#0F766E] hover:underline truncate max-w-full"
+                                      >
+                                        Primary Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                      </a>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Unverified Signals Panel (Slate / Amber) */}
+                          <div className="rounded-xl bg-[#B45309]/[0.04] border border-[#B45309]/30 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-mono text-[10px] uppercase font-semibold text-[#B45309] flex items-center gap-1">
+                                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                                Unverified Signals ({unverifiedSignals.length})
+                              </span>
+                              <span className="font-mono text-[9px] text-[#64748B]">
+                                Press · Hiring · Product · Bio
+                              </span>
+                            </div>
+                            {unverifiedSignals.length === 0 ? (
+                              <div className="text-[11px] text-[#64748B] leading-snug">
+                                No unverified secondary press, hiring, product launch, or marketplace signals observed.
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {unverifiedSignals.map((sig, idx) => (
+                                  <div
+                                    key={`${sig.category}-${idx}`}
+                                    className="rounded-lg bg-white border border-[#CBD5E1] p-2 space-y-1 text-[11px]"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1] font-mono text-[9px] uppercase font-semibold">
+                                        {SIGNAL_CATEGORY_LABELS[sig.category] ?? sig.category}
+                                      </span>
+                                      <span className="font-mono text-[9px] text-[#B45309]">
+                                        [{EPISTEMIC_SHORT[sig.epistemicClass] ?? 'SEC'}]
+                                      </span>
+                                    </div>
+                                    <div className="text-[#334155] leading-snug">{sig.summary}</div>
+                                    {sig.sourceUrl && (
+                                      <a
+                                        href={sig.sourceUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 font-mono text-[9.5px] text-[#475569] hover:text-[#0F172A] hover:underline truncate max-w-full"
+                                      >
+                                        Source Link <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                      </a>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* Known Unknowns (Honest Missing Data) */}
-                  <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#B3122A]/30 space-y-1 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#B3122A]">
+                  <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#B91C1C]/25 space-y-1 text-xs">
+                    <div className="font-mono text-[10px] uppercase font-semibold text-[#B91C1C]">
                       Explicit Known Unknowns ({selectedProfile.knownUnknowns.length})
                     </div>
                     {selectedProfile.knownUnknowns.length === 0 ? (
-                      <div className="text-[11px] text-[#626A66]">No unresolved unknowns recorded.</div>
+                      <div className="text-[11px] text-[#64748B]">No unresolved unknowns recorded.</div>
                     ) : (
                       selectedProfile.knownUnknowns.map((u, i) => (
-                        <div key={i} className="text-[11px] text-[#3F4542]">• {u}</div>
+                        <div key={i} className="text-[11px] text-[#334155]">• {u}</div>
                       ))
                     )}
                   </div>
 
                   {/* Evidence Sources */}
                   <div className="space-y-1.5">
-                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
+                    <div className="font-mono text-[10px] uppercase text-[#64748B] font-semibold">
                       Linked Evidence Sources ({selectedProfile.evidenceSources.length})
                     </div>
                     {selectedProfile.evidenceSources.slice(0, 4).map((s) => (
-                      <div key={s.sourceId} className="p-2.5 rounded-lg bg-[#F6F4EE] border border-[#D7E1DC] text-[11px] flex items-center justify-between gap-2">
-                        <span className="text-[#14171A] truncate">{s.title}</span>
-                        <span className="font-mono text-[9px] text-[#17694A] shrink-0">
+                      <div key={s.sourceId} className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] flex items-center justify-between gap-2">
+                        <span className="text-[#0F172A] truncate">{s.title}</span>
+                        <span className="font-mono text-[9px] text-[#0F766E] shrink-0">
                           [{EPISTEMIC_SHORT[s.epistemicClass] ?? 'UNK'}]
                         </span>
                       </div>
                     ))}
                   </div>
 
-                  {/* Team Score Override Form */}
-                  <form onSubmit={(e) => void handleRecordOverride(e)} className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#D93A0F] flex items-center gap-1.5">
-                      <SlidersHorizontal className="h-3 w-3" />
-                      Record Team Judgment Override
+                  {/* Inline Partner Score Override Form + Audited Original vs Overridden Trail */}
+                  <form
+                    onSubmit={(e) => void handleRecordOverride(e)}
+                    className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-mono text-[10px] uppercase font-semibold text-[#1D4ED8] flex items-center gap-1.5">
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        Partner Score Override (Mandatory Rationale)
+                      </div>
+                      <span className="font-mono text-[10px] text-[#475569] tabular-nums">
+                        Current {overrideCriterion}:{' '}
+                        <strong className="text-[#0F172A]">
+                          {selectedCriterionCurrentScore === 'U'
+                            ? 'U (Unknown)'
+                            : `${selectedCriterionCurrentScore}/5`}
+                        </strong>
+                      </span>
                     </div>
+
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         value={overrideCriterion}
                         onChange={(e) => setOverrideCriterion(e.target.value as RubricCriterionKey)}
-                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[#14171A]"
+                        aria-label="Override criterion"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] font-mono text-[#0F172A]"
                       >
-                        {CRITERIA_KEYS.map((k) => (
-                          <option key={k} value={k}>{k}</option>
-                        ))}
+                        {CRITERIA_KEYS.map((k) => {
+                          const cur =
+                            selectedProfile.latestScoreV4?.criterionEvaluations.find(
+                              (c) => c.criterionKey === k
+                            )?.score ?? 'U';
+                          return (
+                            <option key={k} value={k}>
+                              {k} (Current: {cur === 'U' ? 'U' : `${cur}/5`})
+                            </option>
+                          );
+                        })}
                       </select>
                       <select
                         value={String(overrideScore)}
@@ -589,7 +1002,8 @@ export function CompanyProfilesV4View() {
                           const v = e.target.value;
                           setOverrideScore(v === 'U' ? 'U' : (Number(v) as CriterionScoreValue));
                         }}
-                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[#14171A]"
+                        aria-label="Overridden score value"
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] font-mono text-[#0F172A]"
                       >
                         <option value="5">5 (Strong)</option>
                         <option value="4">4 (Above Avg)</option>
@@ -599,32 +1013,103 @@ export function CompanyProfilesV4View() {
                         <option value="U">U (Unknown)</option>
                       </select>
                     </div>
-                    <input
-                      type="text"
-                      required
-                      value={overrideRationale}
-                      onChange={(e) => setOverrideRationale(e.target.value)}
-                      placeholder="Explicit evidence-backed rationale for team override..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
-                    />
+
+                    <div className="space-y-1">
+                      <textarea
+                        rows={2}
+                        required
+                        value={overrideRationale}
+                        onChange={(e) => {
+                          setOverrideRationale(e.target.value);
+                          if (overrideValidationErr) setOverrideValidationErr(null);
+                        }}
+                        placeholder="Mandatory recorded rationale: cite primary diligence proof, channel interview, or filing justifying this override..."
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                      />
+                      {overrideValidationErr && (
+                        <div className="text-[11px] text-[#B91C1C] font-medium">
+                          {overrideValidationErr}
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       type="submit"
-                      disabled={savingOverride}
-                      className="w-full py-1.5 rounded-lg bg-[#D93A0F] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
+                      disabled={savingOverride || overrideRationale.trim().length < 6}
+                      className="w-full py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
                     >
-                      {savingOverride ? 'Saving Override...' : 'Apply Override & Recompute'}
+                      {savingOverride
+                        ? 'Saving Audited Override...'
+                        : `Record Override (${overrideCriterion}: ${selectedCriterionCurrentScore} → ${overrideScore}) & Recompute`}
                     </button>
+
+                    {/* Visible Original vs Overridden Score Audit Trail */}
+                    {selectedProfile.latestScoreV4 &&
+                      selectedProfile.latestScoreV4.overrides.length > 0 && (
+                        <div className="pt-2.5 border-t border-[#E2E8F0] space-y-2">
+                          <div className="font-mono text-[10px] uppercase font-semibold text-[#334155] flex items-center gap-1.5">
+                            <History className="h-3 w-3 text-[#1D4ED8]" />
+                            Audited Partner Override Trail ({selectedProfile.latestScoreV4.overrides.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {[...selectedProfile.latestScoreV4.overrides].reverse().map((ov) => (
+                              <div
+                                key={ov.id}
+                                className="rounded-lg bg-white border border-[#E2E8F0] p-2.5 space-y-1 text-[11px]"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px]">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-[#1D4ED8]/10 text-[#1D4ED8] font-semibold">
+                                      {ov.criterionKey}
+                                    </span>
+                                    <span className="text-[#64748B] line-through tabular-nums">
+                                      {ov.originalScore === 'U' ? 'U' : `${ov.originalScore}/5`}
+                                    </span>
+                                    <span className="text-[#0F172A] font-bold tabular-nums">
+                                      → {ov.overriddenScore === 'U' ? 'U' : `${ov.overriddenScore}/5`}
+                                    </span>
+                                    {ov.disagreementFlag && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#B91C1C]/10 border border-[#B91C1C]/30 text-[#B91C1C] text-[9px] font-semibold">
+                                        DISAGREEMENT
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[#64748B]">
+                                    {ov.reviewerEmail} ({ov.reviewerRole}) · {ov.createdAt.slice(0, 10)}
+                                  </span>
+                                </div>
+                                <div className="text-[#334155] leading-snug">{ov.rationale}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Team Disagreement Callout if spread >= 1.5 */}
+                    {selectedProfile.latestScoreV4 &&
+                      selectedProfile.latestScoreV4.teamDisagreements.length > 0 && (
+                        <div className="rounded-lg bg-[#B91C1C]/[0.06] border border-[#B91C1C]/30 p-2.5 space-y-1 text-[11px]">
+                          <div className="font-mono text-[10px] uppercase font-semibold text-[#B91C1C]">
+                            IC Partner Disagreement Flags ({selectedProfile.latestScoreV4.teamDisagreements.length})
+                          </div>
+                          {selectedProfile.latestScoreV4.teamDisagreements.map((dis, idx) => (
+                            <div key={idx} className="text-[#334155]">
+                              • <strong className="font-mono">{dis.criterionKey}</strong> (spread {dis.spread}): {dis.note}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                   </form>
 
                   {/* Watchlist & Reconsideration Trigger */}
-                  <div className="p-3 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
+                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2 text-xs">
+                    <div className="font-mono text-[10px] uppercase font-semibold text-[#B45309]">
                       Update Watchlist &amp; Reconsideration Trigger
                     </div>
                     <select
                       value={wlStatus}
                       onChange={(e) => setWlStatus(e.target.value as CompanyWatchlistStatusV4)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[#14171A]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[#0F172A]"
                     >
                       <option value="diligence_priority">Diligence Priority</option>
                       <option value="active">Active</option>
@@ -638,14 +1123,14 @@ export function CompanyProfilesV4View() {
                         value={triggerMetric}
                         onChange={(e) => setTriggerMetric(e.target.value)}
                         placeholder="Metric"
-                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] font-mono text-[11px] text-[#14171A]"
+                        className="px-2 py-1.5 rounded-lg bg-white border border-[#CBD5E1] font-mono text-[11px] text-[#0F172A]"
                       />
                       <input
                         type="text"
                         value={triggerThreshold}
                         onChange={(e) => setTriggerThreshold(e.target.value)}
                         placeholder="Threshold"
-                        className="px-2 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[11px] text-[#14171A]"
+                        className="px-2 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[11px] text-[#0F172A]"
                       />
                     </div>
                     <input
@@ -653,7 +1138,7 @@ export function CompanyProfilesV4View() {
                       value={triggerRationale}
                       onChange={(e) => setTriggerRationale(e.target.value)}
                       placeholder="Reconsideration rationale..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#EAEFEC] border border-[#B3C6BC] text-[11px] text-[#14171A]"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[11px] text-[#0F172A]"
                     />
                     <button
                       type="button"
@@ -667,7 +1152,7 @@ export function CompanyProfilesV4View() {
                           status: 'watching',
                         })
                       }
-                      className="w-full py-1.5 rounded-lg bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-60"
+                      className="w-full py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-60 transition"
                     >
                       Save Watchlist Status &amp; Trigger
                     </button>
@@ -684,93 +1169,93 @@ export function CompanyProfilesV4View() {
         <section className="espresso-card rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-lg font-bold text-[#14171A]">
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">
                 Side-by-Side Comparison Matrix (Unknowns Displayed Honestly)
               </h2>
-              <p className="text-xs text-[#626A66]">
-                Missing criteria remain explicitly <code className="font-mono text-[#B3122A]">U (Unknown)</code> and widen score bands instead of being imputed.
+              <p className="text-xs text-[#64748B]">
+                Missing criteria remain explicitly <code className="font-mono text-[#B91C1C]">U (Unknown)</code> and widen score bands instead of being imputed.
               </p>
             </div>
             <button
               type="button"
               disabled={comparing || profiles.length === 0}
               onClick={() => void handleBuildComparison()}
-              className="px-3.5 py-2 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold text-xs disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
             >
               {comparing ? 'Computing...' : 'Recompute Matrix'}
             </button>
           </div>
 
           {!matrix || matrix.companies.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
+            <div className="p-6 rounded-xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-center text-xs text-[#64748B]">
               Select companies in Living Profiles and click &ldquo;Compare Selected&rdquo; to generate the side-by-side matrix.
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="overflow-x-auto border border-[#BECEC6] rounded-xl">
-                <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-[#E3EAE6] text-[#626A66] text-[10px] uppercase">
+              <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
+                <table className="w-full text-left text-xs font-mono tabular-nums">
+                  <thead className="bg-[#F8FAFC] text-[#64748B] text-[10px] uppercase border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-3 py-2">Dimension / Criterion</th>
                       {matrix.companies.map((c) => (
-                        <th key={c.id} className="px-3 py-2 text-[#14171A] font-sans font-bold">
+                        <th key={c.id} className="px-3 py-2 text-[#0F172A] font-sans font-bold">
                           {c.companyName}
-                          <div className="font-mono text-[9px] text-[#626A66] font-normal">
+                          <div className="font-mono text-[9px] text-[#64748B] font-normal">
                             {c.stage} · {c.geography}
                           </div>
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#BECEC6]">
+                  <tbody className="divide-y divide-[#E2E8F0]">
                     <tr>
-                      <td className="px-3 py-2 text-[#626A66]">Opportunity Quality</td>
+                      <td className="px-3 py-2 text-[#64748B]">Opportunity Quality</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 font-bold text-[#17694A]">
+                        <td key={c.id} className="px-3 py-2 font-bold text-[#0F766E]">
                           {c.dimensions?.opportunityQuality ?? 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#626A66]">Evidence Confidence</td>
+                      <td className="px-3 py-2 text-[#64748B]">Evidence Confidence</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#8A5A12]">
+                        <td key={c.id} className="px-3 py-2 text-[#B45309]">
                           {c.dimensions ? `${c.dimensions.evidenceConfidence}%` : 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#626A66]">Fund Fit / Actionability</td>
+                      <td className="px-3 py-2 text-[#64748B]">Fund Fit / Actionability</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#D93A0F]">
+                        <td key={c.id} className="px-3 py-2 text-[#1D4ED8]">
                           {c.dimensions ? `${c.dimensions.fundFit} / ${c.dimensions.investmentActionability}` : 'Unknown'}
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#626A66]">Score Band [Low–High]</td>
+                      <td className="px-3 py-2 text-[#64748B]">Score Band [Low–High]</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 text-[#3F4542]">
+                        <td key={c.id} className="px-3 py-2 text-[#334155]">
                           {c.scoreBand ? `[${c.scoreBand[0]} – ${c.scoreBand[1]}]` : 'Unknown'} ({c.knownWeightPct}% known)
                         </td>
                       ))}
                     </tr>
                     <tr>
-                      <td className="px-3 py-2 text-[#626A66]">Known Unknowns</td>
+                      <td className="px-3 py-2 text-[#64748B]">Known Unknowns</td>
                       {matrix.companies.map((c) => (
-                        <td key={c.id} className="px-3 py-2 font-sans text-[11px] text-[#B3122A]">
+                        <td key={c.id} className="px-3 py-2 font-sans text-[11px] text-[#B91C1C]">
                           {c.knownUnknownsCount} unknown(s)
                           {c.topUnknowns[0] && (
-                            <div className="text-[10px] text-[#626A66] truncate max-w-[180px]">{c.topUnknowns[0]}</div>
+                            <div className="text-[10px] text-[#64748B] truncate max-w-[180px]">{c.topUnknowns[0]}</div>
                           )}
                         </td>
                       ))}
                     </tr>
                     {matrix.criterionMatrix.map((row) => (
                       <tr key={row.criterionKey}>
-                        <td className="px-3 py-2 text-[#14171A]">
-                          <span className="text-[#D93A0F] mr-1">{row.criterionKey}</span>
-                          <span className="font-sans text-[11px] text-[#3F4542]">{row.criterionLabel}</span>
+                        <td className="px-3 py-2 text-[#0F172A]">
+                          <span className="text-[#1D4ED8] font-semibold mr-1">{row.criterionKey}</span>
+                          <span className="font-sans text-[11px] text-[#334155]">{row.criterionLabel}</span>
                         </td>
                         {matrix.companies.map((c) => {
                           const cell = row.byCompany[c.id];
@@ -778,7 +1263,7 @@ export function CompanyProfilesV4View() {
                           return (
                             <td
                               key={c.id}
-                              className={`px-3 py-2 ${isUnknown ? 'text-[#B3122A]' : 'text-[#14171A]'}`}
+                              className={`px-3 py-2 ${isUnknown ? 'text-[#B91C1C]' : 'text-[#0F172A]'}`}
                             >
                               {isUnknown ? 'U (Unknown)' : `${cell.score}/5 [${cell.range[0]}–${cell.range[1]}]`}
                             </td>
@@ -791,13 +1276,13 @@ export function CompanyProfilesV4View() {
               </div>
 
               {matrix.overlapWarnings.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-[#F6F4EE] border border-[#8A5A12]/40 space-y-1 text-xs">
-                  <div className="font-mono text-[10px] uppercase text-[#8A5A12] flex items-center gap-1.5">
+                <div className="p-3.5 rounded-xl bg-[#B45309]/[0.06] border border-[#B45309]/35 space-y-1 text-xs">
+                  <div className="font-mono text-[10px] uppercase font-semibold text-[#B45309] flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5" />
                     Uncertainty Overlap Guard Warnings ({matrix.overlapWarnings.length})
                   </div>
                   {matrix.overlapWarnings.map((w, i) => (
-                    <div key={i} className="text-[11px] text-[#3F4542]">• {w.explanation}</div>
+                    <div key={i} className="text-[11px] text-[#334155]">• {w.explanation}</div>
                   ))}
                 </div>
               )}
@@ -806,57 +1291,68 @@ export function CompanyProfilesV4View() {
         </section>
       )}
 
-      {/* TAB 3: RECONSIDERATION WATCHLIST */}
+      {/* TAB 3: RECONSIDERATION & SAFE BUCKET LEDGER */}
       {activeTab === 'watchlist' && (
         <section className="espresso-card rounded-2xl p-5 space-y-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#14171A]">
-              Reconsideration Watchlist &amp; Pass-With-Trigger Ledger ({watchlistProfiles.length})
+            <h2 className="font-display text-lg font-bold text-[#0F172A]">
+              Reconsideration Watchlist &amp; Safe-Bucket Bring-Back Ledger ({watchlistProfiles.length})
             </h2>
-            <p className="text-xs text-[#626A66]">
-              Companies parked due to unproven repeat cohorts, entry valuation mismatch, or incomplete filings — paired with explicit re-entry triggers.
+            <p className="text-xs text-[#64748B]">
+              Companies parked due to unproven repeat cohorts, entry valuation mismatch, or borderline rubric score — paired with explicit bring-back triggers.
             </p>
           </div>
           {watchlistProfiles.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#F6F4EE] border border-dashed border-[#B3C6BC] text-center text-xs text-[#626A66]">
-              No companies currently in Reconsideration Watchlist or Passed status.
+            <div className="p-6 rounded-xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-center text-xs text-[#64748B]">
+              No companies currently in Safe Bucket, Reconsideration Watchlist, or Passed status.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {watchlistProfiles.map((p) => (
-                <div key={p.id} className="p-4 rounded-xl bg-[#F6F4EE] border border-[#D7E1DC] space-y-2.5 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-[#14171A]">{p.companyName}</div>
-                      <div className="font-mono text-[10px] text-[#626A66]">
-                        {p.sector} · {p.stage} · {p.geography}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleUpdateWatchlist(p.id, 'diligence_priority')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#17694A]/15 border border-[#17694A]/40 text-[10px] font-mono text-[#17694A]"
-                    >
-                      <ShieldCheck className="h-3 w-3" /> Promote to Diligence
-                    </button>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="font-mono text-[10px] uppercase text-[#8A5A12]">
-                      Reconsideration Triggers ({p.reconsiderationTriggers.length})
-                    </div>
-                    {p.reconsiderationTriggers.length === 0 ? (
-                      <div className="text-[11px] text-[#626A66]">No explicit numeric triggers attached yet.</div>
-                    ) : (
-                      p.reconsiderationTriggers.map((t) => (
-                        <div key={t.id} className="p-2 rounded bg-[#EAEFEC] text-[11px]">
-                          <span className="font-mono text-[#17694A]">{t.metric}</span>: <strong>{t.threshold}</strong> —{' '}
-                          <span className="text-[#3F4542]">{t.rationale}</span>
+              {watchlistProfiles.map((p) => {
+                const bringBack = p.latestScoreV4?.decisionRationaleV5?.bringBackTrigger;
+                return (
+                  <div key={p.id} className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-[#0F172A]">{p.companyName}</div>
+                        <div className="font-mono text-[10px] text-[#64748B]">
+                          {p.sector} · {p.stage} · {p.geography}
                         </div>
-                      ))
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateWatchlist(p.id, 'diligence_priority')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F766E]/10 hover:bg-[#0F766E]/20 border border-[#0F766E]/30 text-[10px] font-mono text-[#0F766E] transition"
+                      >
+                        <ShieldCheck className="h-3 w-3" /> Promote to Diligence
+                      </button>
+                    </div>
+                    {bringBack && (
+                      <div className="p-2.5 rounded-lg bg-[#B45309]/[0.08] border border-[#B45309]/30 text-[11px] text-[#0F172A]">
+                        <span className="font-mono text-[9.5px] uppercase font-semibold text-[#B45309] block mb-0.5">
+                          Safe-Bucket Bring-Back Trigger
+                        </span>
+                        {bringBack}
+                      </div>
                     )}
+                    <div className="space-y-1">
+                      <div className="font-mono text-[10px] uppercase font-semibold text-[#B45309]">
+                        Reconsideration Triggers ({p.reconsiderationTriggers.length})
+                      </div>
+                      {p.reconsiderationTriggers.length === 0 ? (
+                        <div className="text-[11px] text-[#64748B]">No custom watchlist triggers attached yet.</div>
+                      ) : (
+                        p.reconsiderationTriggers.map((t) => (
+                          <div key={t.id} className="p-2 rounded-lg bg-white border border-[#E2E8F0] text-[11px]">
+                            <span className="font-mono text-[#0F766E]">{t.metric}</span>: <strong>{t.threshold}</strong> —{' '}
+                            <span className="text-[#334155]">{t.rationale}</span>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -866,12 +1362,12 @@ export function CompanyProfilesV4View() {
       {activeTab === 'discover' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <form onSubmit={(e) => void handleRunDiscovery(e)} className="espresso-card rounded-2xl p-5 space-y-3 text-xs">
-            <h2 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
-              <Compass className="h-4 w-4 text-[#17694A]" />
+            <h2 className="font-display text-base font-bold text-[#0F172A] flex items-center gap-2">
+              <Compass className="h-4 w-4 text-[#1D4ED8]" />
               Run Startup Discovery 2.0
             </h2>
-            <p className="text-[#626A66]">
-              Discovers canonical startups across vertical-appropriate sources (strictly excluding GitHub/HN on non-tech consumer sectors) and scores them across all 5 V4 dimensions.
+            <p className="text-[#64748B]">
+              Discovers canonical startups across vertical-appropriate sources (strictly excluding GitHub/HN on non-tech consumer sectors), separates Verified vs. Unverified signals, and computes explainable V5 decision rationales.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <input
@@ -880,14 +1376,14 @@ export function CompanyProfilesV4View() {
                 value={discIndustry}
                 onChange={(e) => setDiscIndustry(e.target.value)}
                 placeholder="Industry *"
-                className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+                className="px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
               />
               <input
                 type="text"
                 value={discGeo}
                 onChange={(e) => setDiscGeo(e.target.value)}
                 placeholder="Geography"
-                className="px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+                className="px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
             <textarea
@@ -895,39 +1391,39 @@ export function CompanyProfilesV4View() {
               value={discUrls}
               onChange={(e) => setDiscUrls(e.target.value)}
               placeholder="Optional target company URLs (one per line)..."
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] font-mono text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
             />
             <textarea
               rows={3}
               value={discSeedCsv}
               onChange={(e) => setDiscSeedCsv(e.target.value)}
               placeholder={'Optional seed CSV:\ncompanyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] font-mono text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
             />
-            <label className="flex items-center gap-2 text-[#3F4542]">
+            <label className="flex items-center gap-2 text-[#334155]">
               <input
                 type="checkbox"
                 checked={discLivePublic}
                 onChange={(e) => setDiscLivePublic(e.target.checked)}
-                className="accent-[#17694A]"
+                className="accent-[#1D4ED8]"
               />
               Enable live public discovery adapters
             </label>
             <button
               type="submit"
               disabled={discovering}
-              className="w-full py-2.5 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] text-[#E4EAE7] font-semibold disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold disabled:opacity-60 transition"
             >
               {discovering ? 'Running Startup Discovery 2.0...' : 'Execute Discovery & Score Universe'}
             </button>
           </form>
 
           <form onSubmit={(e) => void handleAddSingleCompany(e)} className="espresso-card rounded-2xl p-5 space-y-3 text-xs">
-            <h2 className="font-display text-base font-bold text-[#14171A] flex items-center gap-2">
-              <Plus className="h-4 w-4 text-[#8A5A12]" />
+            <h2 className="font-display text-base font-bold text-[#0F172A] flex items-center gap-2">
+              <Plus className="h-4 w-4 text-[#0F766E]" />
               Add Single Living Company Profile
             </h2>
-            <p className="text-[#626A66]">
+            <p className="text-[#64748B]">
               Creates a normalized company profile in your tenant database with unknown metrics honestly preserved until verified.
             </p>
             <input
@@ -936,14 +1432,14 @@ export function CompanyProfilesV4View() {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Company Name *"
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
             />
             <input
               type="url"
               value={newWebsite}
               onChange={(e) => setNewWebsite(e.target.value)}
               placeholder="Website URL (https://...)"
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] font-mono text-[#14171A]"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] font-mono text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
             />
             <div className="grid grid-cols-3 gap-2">
               <input
@@ -951,21 +1447,21 @@ export function CompanyProfilesV4View() {
                 value={newSector}
                 onChange={(e) => setNewSector(e.target.value)}
                 placeholder="Sector"
-                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+                className="px-2.5 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A]"
               />
               <input
                 type="text"
                 value={newStage}
                 onChange={(e) => setNewStage(e.target.value)}
                 placeholder="Stage"
-                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+                className="px-2.5 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A]"
               />
               <input
                 type="text"
                 value={newGeo}
                 onChange={(e) => setNewGeo(e.target.value)}
                 placeholder="Geography"
-                className="px-2.5 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+                className="px-2.5 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A]"
               />
             </div>
             <textarea
@@ -973,12 +1469,12 @@ export function CompanyProfilesV4View() {
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
               placeholder="Verified business summary & product notes..."
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F4EE] border border-[#C6D4CD] text-[#14171A]"
+              className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-[#0F172A]"
             />
             <button
               type="submit"
               disabled={addingManual}
-              className="w-full py-2.5 rounded-xl bg-[#17694A] text-[#E4EAE7] font-semibold disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold disabled:opacity-60 transition"
             >
               {addingManual ? 'Saving Profile...' : 'Create Living Profile'}
             </button>

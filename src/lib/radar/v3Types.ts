@@ -5,9 +5,13 @@
 import type {
   BacktestV4Extensions,
   CompiledFinancialModelBundleV4,
+  DevilsAdvocateReviewV5,
   DynamicResearchPlanV4,
   InformationValuePlanV4,
   InvestabilityVerdictV4,
+  MandateAlignmentReportV5,
+  PipelineTelemetryV5,
+  ResearchDepthBriefV5,
   ResearchExecutionResultV4,
   ResearchModeV4,
   ThesisAssassinationReportV4,
@@ -802,6 +806,12 @@ export interface ThesisDocument {
   v4Scoring?: UniverseScoringReportV4;
   v4Assassination?: ThesisAssassinationReportV4;
   v4InformationValue?: InformationValuePlanV4;
+
+  // Flagship V5 Institutional Extensions (additive, strictly backward-compatible)
+  v5ResearchDepth?: ResearchDepthBriefV5;
+  v5MandateAlignment?: MandateAlignmentReportV5;
+  v5DevilsAdvocate?: DevilsAdvocateReviewV5;
+  v5Telemetry?: PipelineTelemetryV5;
 }
 
 /* -------------------------------------------------------------------------- */

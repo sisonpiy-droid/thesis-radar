@@ -29,6 +29,54 @@ export const VERIFIED_GOOGLE_MODELS = {
 export type VerifiedGoogleModelId =
   (typeof VERIFIED_GOOGLE_MODELS)[keyof typeof VERIFIED_GOOGLE_MODELS];
 
+export interface GoogleModelPricingTier {
+  tier: 'free' | 'flash-lite' | 'flash' | 'pro';
+  inputPerMillionUsd: number;
+  outputPerMillionUsd: number;
+}
+
+/**
+ * Transparent per-model USD pricing table (per 1M tokens) based on published
+ * Google Gemini Flash-Lite / Flash / Pro tiers routed through OpenRouter.
+ */
+export const GOOGLE_MODEL_PRICING_PER_MILLION_USD: Record<string, GoogleModelPricingTier> = {
+  [VERIFIED_GOOGLE_MODELS.fastLite]: {
+    tier: 'flash-lite',
+    inputPerMillionUsd: 0.1,
+    outputPerMillionUsd: 0.4,
+  },
+  [VERIFIED_GOOGLE_MODELS.default]: {
+    tier: 'flash',
+    inputPerMillionUsd: 0.3,
+    outputPerMillionUsd: 2.5,
+  },
+  [VERIFIED_GOOGLE_MODELS.newestFlash]: {
+    tier: 'flash',
+    inputPerMillionUsd: 0.3,
+    outputPerMillionUsd: 2.5,
+  },
+  [VERIFIED_GOOGLE_MODELS.reasoning]: {
+    tier: 'pro',
+    inputPerMillionUsd: 1.25,
+    outputPerMillionUsd: 10.0,
+  },
+  [VERIFIED_GOOGLE_MODELS.freeTest]: {
+    tier: 'free',
+    inputPerMillionUsd: 0,
+    outputPerMillionUsd: 0,
+  },
+  [VERIFIED_GOOGLE_MODELS.imageDefault]: {
+    tier: 'flash',
+    inputPerMillionUsd: 0.3,
+    outputPerMillionUsd: 2.5,
+  },
+  [VERIFIED_GOOGLE_MODELS.imagePro]: {
+    tier: 'pro',
+    inputPerMillionUsd: 1.25,
+    outputPerMillionUsd: 10.0,
+  },
+};
+
 export function isAllowedGoogleModel(modelId: string): boolean {
   const clean = modelId.trim();
   return clean.startsWith('google/') && clean.length > 'google/'.length;
@@ -48,18 +96,62 @@ export function normalizeGoogleModelId(
 
   // Map legacy bare Gemini identifiers onto verified OpenRouter google/* IDs
   const lower = clean.toLowerCase();
-  if (lower.includes('pro')) return VERIFIED_GOOGLE_MODELS.reasoning;
-  if (lower.includes('lite')) return VERIFIED_GOOGLE_MODELS.fastLite;
-  if (lower.includes('gemini') || lower.includes('gemma')) return VERIFIED_GOOGLE_MODELS.default;
+  if (lower.startsWith('gemini') || lower.startsWith('gemma')) {
+    if (lower.includes('pro')) return VERIFIED_GOOGLE_MODELS.reasoning;
+    if (lower.includes('lite')) return VERIFIED_GOOGLE_MODELS.fastLite;
+    return VERIFIED_GOOGLE_MODELS.default;
+  }
 
   throw new Error(
     `POLICY_BLOCKED: Only Google models ("google/...") via OpenRouter are permitted. Rejected model "${clean}".`
   );
 }
 
+export function getGoogleModelPricingTier(modelId: string): GoogleModelPricingTier {
+  const normalized = normalizeGoogleModelId(modelId);
+  const exact = GOOGLE_MODEL_PRICING_PER_MILLION_USD[normalized];
+  if (exact) return exact;
+
+  const lower = normalized.toLowerCase();
+  if (lower.endsWith(':free')) {
+    return { tier: 'free', inputPerMillionUsd: 0, outputPerMillionUsd: 0 };
+  }
+  if (lower.includes('flash-lite') || lower.includes('lite')) {
+    return { tier: 'flash-lite', inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.4 };
+  }
+  if (lower.includes('pro')) {
+    return { tier: 'pro', inputPerMillionUsd: 1.25, outputPerMillionUsd: 10.0 };
+  }
+  return { tier: 'flash', inputPerMillionUsd: 0.3, outputPerMillionUsd: 2.5 };
+}
+
+/**
+ * Estimates transparent USD cost for a verified Google model given real prompt and completion token counts.
+ */
+export function estimateGoogleModelCostUsd(
+  modelId: string,
+  promptTokens: number,
+  completionTokens: number
+): number {
+  const pricing = getGoogleModelPricingTier(modelId);
+  const safePrompt = Number.isFinite(promptTokens) && promptTokens > 0 ? promptTokens : 0;
+  const safeCompletion =
+    Number.isFinite(completionTokens) && completionTokens > 0 ? completionTokens : 0;
+  if (safePrompt === 0 && safeCompletion === 0) return 0;
+
+  const usd =
+    (safePrompt / 1_000_000) * pricing.inputPerMillionUsd +
+    (safeCompletion / 1_000_000) * pricing.outputPerMillionUsd;
+  return Number(usd.toFixed(8));
+}
+
 export function getOpenRouterApiKey(explicitKey?: string): string {
   const fromArg = explicitKey?.trim();
-  if (fromArg) return fromArg;
+  if (fromArg) {
+    // Reject direct Google AI Studio keys — OpenRouter is the sole gateway
+    if (fromArg.startsWith('AIza')) return '';
+    return fromArg;
+  }
   return process.env.OPENROUTER_API_KEY?.trim() || '';
 }
 
@@ -122,9 +214,52 @@ export interface OpenRouterCallResult {
     completionTokens: number;
     totalTokens: number;
   };
+  estimatedCostUsd?: number;
   latencyMs: number;
   httpStatus?: number;
   error?: string;
+}
+
+export interface OpenRouterUsageEvent {
+  ok: boolean;
+  modelUsed: string;
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+}
+
+type OpenRouterUsageListener = (event: OpenRouterUsageEvent) => void;
+const usageListeners = new Set<OpenRouterUsageListener>();
+
+export function subscribeOpenRouterUsage(listener: OpenRouterUsageListener): () => void {
+  usageListeners.add(listener);
+  return () => {
+    usageListeners.delete(listener);
+  };
+}
+
+function emitOpenRouterUsage(event: OpenRouterUsageEvent): void {
+  for (const listener of usageListeners) {
+    try {
+      listener(event);
+    } catch {
+      // Telemetry listeners must never disrupt live inference
+    }
+  }
+}
+
+function mapOpenRouterHttpError(status: number, detail: string): string {
+  if (status === 401 || status === 403) {
+    return `OpenRouter authentication failed (HTTP ${status}). Verify OPENROUTER_API_KEY.`;
+  }
+  if (status === 429) {
+    return `OpenRouter rate limit reached (HTTP 429). Retry shortly or use deterministic fallback.`;
+  }
+  if (status >= 500) {
+    return `OpenRouter upstream provider error (HTTP ${status}).`;
+  }
+  const safeDetail = detail ? ` (${detail.slice(0, 140)})` : '';
+  return `OpenRouter HTTP ${status}${safeDetail}`;
 }
 
 export async function callGoogleViaOpenRouter(params: {
@@ -148,6 +283,16 @@ export async function callGoogleViaOpenRouter(params: {
       modelUsed: params.model || VERIFIED_GOOGLE_MODELS.default,
       latencyMs: Math.max(1, Date.now() - started),
       error: err instanceof Error ? err.message : 'Invalid model identifier.',
+    };
+  }
+
+  if (params.apiKey?.trim().startsWith('AIza')) {
+    return {
+      ok: false,
+      modelUsed,
+      latencyMs: Math.max(1, Date.now() - started),
+      error:
+        'POLICY_BLOCKED: Direct Google AI Studio keys are not accepted. Configure OPENROUTER_API_KEY instead.',
     };
   }
 
@@ -185,7 +330,7 @@ export async function callGoogleViaOpenRouter(params: {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'X-Title': 'Project Ascension B2B AI Platform',
+        'X-Title': 'ThesisRadar Institutional VC Intelligence',
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -196,16 +341,23 @@ export async function callGoogleViaOpenRouter(params: {
       let detail = '';
       try {
         const errJson = (await res.json()) as { error?: { message?: string } };
-        detail = errJson.error?.message ? ` (${errJson.error.message})` : '';
+        detail = errJson.error?.message || '';
       } catch {
         // Ignore body parse failure
       }
+      emitOpenRouterUsage({
+        ok: false,
+        modelUsed,
+        promptTokens: 0,
+        completionTokens: 0,
+        estimatedCostUsd: 0,
+      });
       return {
         ok: false,
         modelUsed,
         latencyMs,
         httpStatus: res.status,
-        error: `OpenRouter HTTP ${res.status}${detail}`,
+        error: mapOpenRouterHttpError(res.status, detail),
       };
     }
 
@@ -217,6 +369,13 @@ export async function callGoogleViaOpenRouter(params: {
     };
     const text = body.choices?.[0]?.message?.content?.trim() || '';
     if (!text) {
+      emitOpenRouterUsage({
+        ok: false,
+        modelUsed,
+        promptTokens: 0,
+        completionTokens: 0,
+        estimatedCostUsd: 0,
+      });
       return {
         ok: false,
         modelUsed,
@@ -225,24 +384,50 @@ export async function callGoogleViaOpenRouter(params: {
       };
     }
 
+    const resolvedModel =
+      body.model && isAllowedGoogleModel(body.model) ? body.model : modelUsed;
+
     const usage =
       typeof body.usage?.prompt_tokens === 'number' && typeof body.usage?.completion_tokens === 'number'
         ? {
-            promptTokens: body.usage.prompt_tokens,
-            completionTokens: body.usage.completion_tokens,
-            totalTokens: body.usage.total_tokens ?? body.usage.prompt_tokens + body.usage.completion_tokens,
+            promptTokens: Math.max(0, body.usage.prompt_tokens),
+            completionTokens: Math.max(0, body.usage.completion_tokens),
+            totalTokens: Math.max(
+              0,
+              body.usage.total_tokens ?? body.usage.prompt_tokens + body.usage.completion_tokens
+            ),
           }
         : undefined;
+
+    const estimatedCostUsd = usage
+      ? estimateGoogleModelCostUsd(resolvedModel, usage.promptTokens, usage.completionTokens)
+      : undefined;
+
+    emitOpenRouterUsage({
+      ok: true,
+      modelUsed: resolvedModel,
+      promptTokens: usage?.promptTokens ?? 0,
+      completionTokens: usage?.completionTokens ?? 0,
+      estimatedCostUsd: estimatedCostUsd ?? 0,
+    });
 
     return {
       ok: true,
       text,
-      modelUsed: body.model || modelUsed,
+      modelUsed: resolvedModel,
       providerServed: body.provider,
       usage,
+      estimatedCostUsd,
       latencyMs,
     };
   } catch (err) {
+    emitOpenRouterUsage({
+      ok: false,
+      modelUsed,
+      promptTokens: 0,
+      completionTokens: 0,
+      estimatedCostUsd: 0,
+    });
     return {
       ok: false,
       modelUsed,

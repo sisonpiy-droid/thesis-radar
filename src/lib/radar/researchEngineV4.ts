@@ -55,6 +55,30 @@ export type {
 
 type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/**
+ * Deterministic bounded-concurrency batch runner using Promise.allSettled.
+ * Caps in-flight async work to `concurrency` (4–6) while preserving exact input order.
+ */
+async function runBoundedBatch<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<PromiseSettledResult<R>[]> {
+  if (items.length === 0) return [];
+  const safeConcurrency = Math.max(1, Math.min(concurrency, items.length));
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  for (let start = 0; start < items.length; start += safeConcurrency) {
+    const chunk = items.slice(start, start + safeConcurrency);
+    const settled = await Promise.allSettled(
+      chunk.map((item, offset) => worker(item, start + offset))
+    );
+    for (let i = 0; i < settled.length; i += 1) {
+      results[start + i] = settled[i];
+    }
+  }
+  return results;
+}
+
 /* -------------------------------------------------------------------------- */
 /* 1. Three Genuinely Distinct Research Modes                                 */
 /* -------------------------------------------------------------------------- */
@@ -285,40 +309,89 @@ function buildIndustrySpecificProfile(
   }
 
   if (vertical === 'tech_software') {
+    const isHealthTechAdjacent = /\b(health|rcm|revenue\s+cycle|clinical|payer|ehr|emr|billing|patient|hospital|claims?)\b/i.test(
+      `${industry} ${subSector}`
+    );
     return {
       industryBoundaries: {
         includedSubsectors: [
-          `System-of-record & workflow automation platforms for ${subSector || industry}`,
-          'Developer infrastructure, APIs, observability, security & core data planes',
-          'Vertical AI agents embedded in audited enterprise operations',
+          `System-of-record & audited workflow automation platforms for ${subSector || industry}`,
+          'Developer infrastructure, core data planes, observability, security & API orchestration',
+          'Vertical AI agents embedded directly in mission-critical enterprise operations with closed-loop outcome telemetry',
+          isHealthTechAdjacent
+            ? 'EHR-integrated revenue cycle, prior-authorization, clinical coding & denial-appeal automation'
+            : 'Compliance-ready enterprise automation replacing fragmented legacy tools or manual back-office labor',
         ],
         excludedAdjacencies: [
-          'IT services / body-shopping consulting agencies disguised as SaaS',
-          'Thin prompt wrappers lacking proprietary data loop or workflow switching costs',
+          'IT services / body-shopping consulting agencies or manual BPO operations disguised as SaaS',
+          'Thin LLM prompt wrappers lacking proprietary enterprise data loops, integration depth, or workflow switching costs',
+          'Horizontal consumer AI novelty apps with high monthly churn and zero procurement budget owner',
         ],
         valueChainLayers: [
-          'Cloud & foundation model / compute providers',
-          'Application, orchestration, governance & integration platforms',
-          'Enterprise buyers, channel SIs & cloud marketplaces',
+          'Choke Point 1 — Cloud Hyperscalers & Foundation Model Compute Providers (inference COGS & marketplace toll)',
+          'Choke Point 2 — Core Enterprise Systems of Record (ERP / EHR / CRM API & integration queue gatekeepers)',
+          'High-Capture Layer — Proprietary Orchestration, Audited Data Plane & Vertical Workflow Execution Platform',
+          'Low-Margin Trap — Forward-Deployed Bespoke Implementation, Manual QA & Systems Integration (SI) Services',
+          'Exit Acquirer Taxonomy — Horizontal Enterprise Software Suites, Cloud Hyperscalers, Vertical ERP/EHR Incumbents, Cybersecurity/Data Consolidators & Software PE Roll-Up Platforms',
         ],
       },
       customerSegments: [
-        { segment: 'Mid-Market Commercial Teams', decisionMaker: 'VP / Functional Head + IT', purchaseTrigger: 'Measurable ROI, fast deployment, compliance readiness', spendStatus: 'unknown_until_researched', validationMethod: 'Direct buyer budget & ACV interviews (n >= 15)' },
-        { segment: 'Enterprise / Regulated Organizations', decisionMaker: 'CIO / CISO / Procurement', purchaseTrigger: 'Auditability, SLA guarantees, deep ERP/core integration', spendStatus: 'unknown_until_researched', validationMethod: 'Procurement cycle & pilot-to-production conversion interviews' },
+        {
+          segment: 'Mid-Market Functional & Commercial Teams',
+          decisionMaker: 'VP / Functional Head + IT Security Reviewer',
+          purchaseTrigger: 'Measurable operational ROI, fast integration with existing core stack, clean security posture',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Direct buyer budget, ACV ceiling & implementation-friction interviews (n >= 15)',
+        },
+        {
+          segment: 'Regulated Enterprise & Multi-Site Organizations',
+          decisionMaker: 'CIO / CISO / CFO / Procurement & Compliance Committee',
+          purchaseTrigger: 'Auditability, deterministic SLA reliability, deep ERP/EHR integration, vendor consolidation ROI',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Procurement cycle duration, InfoSec/BAA bottleneck & pilot-to-production conversion audit',
+        },
+        {
+          segment: 'Channel Partners, Cloud Marketplaces & Ecosystem Resellers',
+          decisionMaker: 'Alliance / Solutions Engineering Lead',
+          purchaseTrigger: 'Committed cloud-spend burn-down, repeatable deployment playbooks, joint account expansion',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Partner attach-rate & channel margin split reference calls',
+        },
       ],
       regulatoryMap: {
-        title: `Enterprise Security, Data Privacy & AI Governance (${geography})`,
+        title: `Enterprise Security, Data Privacy, SOC 2 / ISO 27001 & AI Governance (${geography})`,
         governingBodies: isIndia
-          ? ['MeitY (DPDP Act)', 'CERT-In', 'Sectoral regulators (RBI/SEBI/IRDAI where applicable)']
-          : ['AICPA (SOC 2)', 'ISO/IEC 27001', 'EU GDPR / AI Act', 'HIPAA / FedRAMP (vertical)'],
-        complianceRequirements: ['SOC 2 Type II / ISO 27001 audit readiness', 'Data residency, encryption & role-based access controls', 'Model hallucination / audit logging governance'],
-        moatVsCostAssessment: 'Security certifications gate enterprise procurement cycles but become table stakes rather than a durable moat.',
+          ? [
+              'MeitY (Digital Personal Data Protection / DPDP Act)',
+              'CERT-In (Cybersecurity Incident Reporting Directions)',
+              'SEBI (CSCRF Cybersecurity & Cyber Resilience Framework for Regulated Entities)',
+              'RBI (Outsourcing & Data Localization Norms where financial-adjacent)',
+              ...(isHealthTechAdjacent ? ['NHA / ABDM (Health Data Governance)', 'CDSCO (SaMD where clinical)'] : []),
+            ]
+          : [
+              'AICPA (SOC 2 Type II Trust Services Criteria)',
+              'ISO/IEC 27001 & ISO/IEC 42001 (Information Security & AI Management)',
+              ...(isHealthTechAdjacent
+                ? ['HHS OCR (HIPAA / HITECH & BAA Requirements)', 'CMS / ONC (Healthcare Interoperability & Claims Rules)', 'FDA (Clinical Decision Support / SaMD boundary)']
+                : []),
+              'EU GDPR & EU AI Act (Cross-Border Enterprise Governance)',
+              'NIST / FedRAMP (Public-Sector & Regulated Enterprise Procurement)',
+            ],
+        complianceRequirements: [
+          'SOC 2 Type II / ISO 27001 independent audit certification & vendor penetration testing',
+          'Data residency, tenant isolation, role-based access control (RBAC) & zero-retention model training agreements',
+          'Deterministic audit trails, hallucination/error-rate monitoring & human-override governance logs',
+          ...(isHealthTechAdjacent ? ['Signed HIPAA Business Associate Agreements (BAA) / HITRUST readiness & PHI encryption'] : []),
+        ],
+        moatVsCostAssessment:
+          'Security certifications and regulatory compliance gate enterprise procurement cycles (creating 3–12 month buyer friction) but function as table-stakes operating costs rather than a permanent moat against bundled incumbent suites.',
       },
       operatingMetrics: [
-        { key: 'net_order_value', label: 'Net Annual Contract Value (ACV)', formula: 'Contracted Annual Recurring Revenue / Active Accounts', unit: 'currency/yr', whyItMatters: 'Determines whether PLG, inside sales, or enterprise field GTM is economically viable', requiredSourceCategories: ['public_company_disclosures', 'pricing_channel_checks', 'primary_fieldwork_uploads'] },
-        { key: 'gross_margin_pct', label: 'Software Gross Margin % (net of cloud & LLM inference COGS)', formula: '(ARR - Hosting - Model Inference - Support COGS) / ARR', unit: '%', whyItMatters: 'Uncontrolled LLM/cloud COGS can compress SaaS multiples toward services valuations', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
-        { key: 'paid_cac', label: 'Fully Loaded Sales & Marketing CAC', formula: '(S&M Comp + Paid Demand + Events) / New Logo Accounts', unit: 'currency/account', whyItMatters: 'Drives CAC payback months and burn multiple', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
-        { key: 'orders_per_customer_12m', label: 'Effective Retention Horizon (Years / NRR Multiplier)', formula: '1 / Annual Gross Logo Churn (adjusted for Net Revenue Retention)', unit: 'years', whyItMatters: 'High SMB churn destroys SaaS compounding even with strong initial growth', requiredSourceCategories: ['primary_fieldwork_uploads', 'customer_reviews_sentiment'] },
+        { key: 'net_order_value', label: 'Net Annual Contract Value (ACV)', formula: 'Contracted Annual Recurring Software Revenue (excl. one-time services) / Active Accounts', unit: 'currency/yr', whyItMatters: 'Dictates whether PLG, inside sales, or enterprise field GTM clears CAC payback hurdles', requiredSourceCategories: ['public_company_disclosures', 'pricing_channel_checks', 'primary_fieldwork_uploads'] },
+        { key: 'gross_margin_pct', label: 'True Software Gross Margin % (net of cloud, LLM inference & implementation COGS)', formula: '(Recurring Software ARR - Cloud Hosting - Model Inference - Support/QA Labor) / Recurring ARR', unit: '%', whyItMatters: 'Hidden LLM inference costs and manual implementation/QA labor quietly compress SaaS exit multiples toward services valuations', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'paid_cac', label: 'Fully Loaded Sales, Marketing & Onboarding CAC', formula: '(S&M Comp + Paid Demand + Events + Unbilled Implementation Cost) / New Production Logos', unit: 'currency/account', whyItMatters: 'Enterprise procurement drag and pilot-to-production attrition inflate true CAC payback months', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'orders_per_customer_12m', label: 'Effective Retention Horizon & Net Revenue Retention (NRR)', formula: '1 / Annual Gross Logo Churn (adjusted for Multi-Module / Usage Expansion)', unit: 'years', whyItMatters: 'Separates sticky systems-of-record from leaky point tools and thin AI wrappers', requiredSourceCategories: ['primary_fieldwork_uploads', 'customer_reviews_sentiment'] },
+        { key: 'returns_rto_pct', label: 'Annual Gross Logo Churn & Implementation Services Drag %', formula: '(Churned ARR + Non-Recurring Services Cost Overrun) / Beginning ARR', unit: '%', whyItMatters: 'High SMB churn or unproductized onboarding permanently caps capital efficiency', requiredSourceCategories: ['primary_fieldwork_uploads', 'customer_reviews_sentiment'] },
       ],
     };
   }
@@ -326,25 +399,156 @@ function buildIndustrySpecificProfile(
   if (vertical === 'healthcare_bio') {
     return {
       industryBoundaries: {
-        includedSubsectors: [`Clinical, diagnostic, and life-science solutions in ${subSector || industry}`],
-        excludedAdjacencies: ['Unvalidated consumer wellness claims without clinical evidence'],
-        valueChainLayers: ['R&D / clinical validation', 'Regulatory approval & manufacturing', 'Provider/payer reimbursement & patient delivery'],
+        includedSubsectors: [
+          `Clinically validated workflows, revenue-cycle automation, diagnostics & life-science platforms in ${subSector || industry}`,
+          'Regulated Software as a Medical Device (SaMD), companion diagnostics & clinical decision systems',
+          'Provider-enablement, prior-authorization, coding & reimbursement infrastructure with audited ROI',
+        ],
+        excludedAdjacencies: [
+          'Unvalidated consumer wellness / lifestyle claims lacking clinical efficacy or regulatory rigor',
+          'Manual medical-billing BPO / clinical staffing agencies lacking proprietary automation margin expansion',
+          'Unreimbursed point-solution pilots unable to pass hospital CFO or payer budget committees',
+        ],
+        valueChainLayers: [
+          'Choke Point 1 — Core EHR Systems & National Claims Clearinghouses (API integration queues & switching lock-in)',
+          'Choke Point 2 — Regulatory Clearance, Clinical Validation & Payer Reimbursement Coding (FDA/CDSCO/CMS CPT approval gates)',
+          'High-Capture Layer — Validated Clinical/Diagnostic IP, Autonomous Workflow Engine & Closed-Loop Payer-Outcome Intelligence',
+          'Low-Margin Trap — Manual Medical Coding BPO, Custom Hospital IT Services & Unreimbursed Pilot Support',
+          'Exit Acquirer Taxonomy — Core EHR Platform Vendors, National Claims Clearinghouses, Global MedTech & Diagnostics Primes, Managed Care Payers & Healthcare Software PE Consolidators',
+        ],
       },
       customerSegments: [
-        { segment: 'Hospitals, Diagnostic Chains & Clinicians', decisionMaker: 'Medical Director / Procurement Committee', purchaseTrigger: 'Clinical accuracy, throughput ROI, regulatory clearance', spendStatus: 'unknown_until_researched', validationMethod: 'Clinician & hospital procurement interviews' },
-        { segment: 'Out-of-Pocket / Insured Patients', decisionMaker: 'Patient + prescribing physician', purchaseTrigger: 'Diagnostic turnaround, affordability, clinical trust', spendStatus: 'unknown_until_researched', validationMethod: 'Patient willingness-to-pay & adherence study' },
+        {
+          segment: 'Health Systems, Hospitals & Multi-Site Provider Groups',
+          decisionMaker: 'CFO / VP Revenue Cycle + CMIO / Medical Director + CISO / IT Committee',
+          purchaseTrigger: 'Verified cash-collection lift, denial reduction, clinical accuracy, zero EHR workflow disruption',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Hospital CFO/CMIO procurement cycle, EHR integration queue & pilot-to-paid conversion interviews',
+        },
+        {
+          segment: 'Commercial Payers, TPAs & National Diagnostic Chains',
+          decisionMaker: 'Chief Medical Officer / VP Claims Operations / Procurement',
+          purchaseTrigger: 'Medical-loss-ratio discipline, coding accuracy, turnaround speed, audit compliance',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Payer/diagnostic-chain contract structure, DSO & reimbursement policy reference calls',
+        },
+        {
+          segment: 'Specialty Clinics, MSOs & Prescribing Physicians',
+          decisionMaker: 'Managing Physician / Practice Administrator',
+          purchaseTrigger: 'Faster deployment vs IDNs, immediate prior-auth/documentation burden relief, clear unit ROI',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Mid-market specialty group willingness-to-pay & daily clinician adherence study',
+        },
       ],
       regulatoryMap: {
-        title: `Clinical Clearance, Pharmacovigilance & Patient Data Compliance (${geography})`,
-        governingBodies: isIndia ? ['CDSCO', 'ICMR', 'NABL / NABH', 'ABDM / DPDP Act'] : ['US FDA', 'EMA', 'CLIA / CAP', 'HIPAA'],
-        complianceRequirements: ['Clinical trial / validation dossier', 'Facility & diagnostic accreditation', 'Protected health information security'],
-        moatVsCostAssessment: 'Validated clinical approvals create genuine multi-year entry barriers, traded off against longer time-to-revenue and higher upfront R&D capital.',
+        title: `Clinical Clearance, FDA / HIPAA / CMS / CDSCO Reimbursement & Patient Data Compliance (${geography})`,
+        governingBodies: isIndia
+          ? [
+              'CDSCO (Medical Device Rules 2017 & Clinical Trials)',
+              'ICMR (Clinical Research & Ethical Guidelines)',
+              'NABL / NABH (Laboratory & Hospital Accreditation)',
+              'NHA / ABDM (Ayushman Bharat Digital Mission Interoperability)',
+              'MeitY (DPDP Act Health Data Protection) & IRDAI (Payer / TPA Standards)',
+            ]
+          : [
+              'US FDA (CDRH 510(k) / De Novo / PMA & SaMD / AI-ML Predetermined Change Control Plans)',
+              'HHS OCR (HIPAA Privacy/Security Rules, HITECH & Business Associate Agreements)',
+              'CMS (Medicare/Medicaid Reimbursement, CPT/ICD-10 Coding & Prior-Auth Interoperability Rules)',
+              'CLIA / CAP (Clinical Laboratory Accreditation) & OSHA (Bloodborne Pathogen / Lab Safety)',
+              'EMA / EU MDR (for European Clinical Expansion)',
+            ],
+        complianceRequirements: [
+          'Clinical validation dossier, regulatory clearance pathway (FDA/CDSCO) & post-market pharmacovigilance/error monitoring',
+          'HIPAA BAA / HITRUST / DPDP protected health information security, encryption & audit logging',
+          'Validated CPT/ICD coding compliance, payer adjudication auditability & accredited lab/facility SOPs',
+        ],
+        moatVsCostAssessment:
+          'Clinical trial dossiers, FDA/CDSCO clearances, and validated reimbursement codes build durable multi-year entry barriers, whereas baseline HIPAA/SOC 2 compliance acts as a mandatory procurement floor that lengthens sales cycles without stopping core EHR incumbents from bundling competing features.',
       },
       operatingMetrics: [
-        { key: 'net_order_value', label: 'Net Revenue per Test / Episode / Contract', formula: 'Reimbursed + Self-Pay Net Realisation per Unit', unit: 'currency/unit', whyItMatters: 'Reimbursement denials and hospital discounts compress realised revenue vs list price', requiredSourceCategories: ['regulatory_filings', 'public_company_disclosures'] },
-        { key: 'gross_margin_pct', label: 'Clinical / Assay Gross Margin %', formula: '(Net Revenue - Reagents/Consumables - Lab Labor) / Net Revenue', unit: '%', whyItMatters: 'Determines scalability once fixed lab/R&D capex is utilized', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
-        { key: 'paid_cac', label: 'Provider / Patient Acquisition Cost', formula: 'Field Medical Sales + Referral Activation / Active Accounts', unit: 'currency/account', whyItMatters: 'Physician adoption cycles can extend payback materially', requiredSourceCategories: ['primary_fieldwork_uploads'] },
-        { key: 'orders_per_customer_12m', label: 'Annual Utilization / Repeat Testing Cadence', formula: 'Tests or Episodes per Active Account per Year', unit: 'units/yr', whyItMatters: 'Recurring clinical utilization separates platforms from one-off diagnostics', requiredSourceCategories: ['academic_research', 'primary_fieldwork_uploads'] },
+        { key: 'net_order_value', label: 'Net Realised Revenue per Claim / Test / Hospital Contract', formula: 'Reimbursed + Contracted Net Cash Realisation (net of payer denials & GPO discounts)', unit: 'currency/unit', whyItMatters: 'Published list prices and gross billed charges routinely overstate net cash realization after denials and write-offs', requiredSourceCategories: ['regulatory_filings', 'public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'gross_margin_pct', label: 'Clinical / Platform Gross Margin % (net of reagents, QA coding labor & inference COGS)', formula: '(Net Revenue - Reagents/Consumables - Clinical/Coding QA Labor - Hosting/Inference) / Net Revenue', unit: '%', whyItMatters: 'Separates scalable software/assay platforms from human-in-the-loop tech-enabled BPO services', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'paid_cac', label: 'Enterprise Provider Acquisition & EHR Integration CAC', formula: '(Field Medical/Enterprise Sales + Security/BAA Audit + Unbilled EHR Onboarding) / Live Production Accounts', unit: 'currency/account', whyItMatters: '6–18 month hospital sales cycles and custom EHR onboarding severely extend CAC payback', requiredSourceCategories: ['primary_fieldwork_uploads'] },
+        { key: 'orders_per_customer_12m', label: 'Annual Clinical Utilization & Multi-Site Net Retention', formula: 'Active Claims/Tests/Modules per Deployed Health System per Year', unit: 'units/yr', whyItMatters: 'Multi-department expansion after Pilot #1 proves workflow lock-in vs pilot purgatory', requiredSourceCategories: ['academic_research', 'primary_fieldwork_uploads'] },
+        { key: 'returns_rto_pct', label: 'Claim Rework, Denial Rate & Reimbursement DSO Drag %', formula: '(Denied/Reworked Claims + Bad Debt Write-Offs) / Gross Billed Revenue', unit: '%', whyItMatters: 'High exception rates force manual labor intervention and stretch working capital beyond 90+ days', requiredSourceCategories: ['regulatory_filings', 'primary_fieldwork_uploads'] },
+      ],
+    };
+  }
+
+  if (vertical === 'deep_tech_hardware') {
+    return {
+      industryBoundaries: {
+        includedSubsectors: [
+          `Brownfield retrofit robotics, industrial automation, autonomous systems & core physical IP in ${subSector || industry}`,
+          'Modular perception, vision-guided control software & edge autonomy stacks paired with standardized hardware',
+          'Capital-efficient Hardware-as-a-Service / Robotics-as-a-Service (RaaS) backed by repeatable multi-site fleet software',
+        ],
+        excludedAdjacencies: [
+          'Bespoke factory systems-integration (SI) consulting shops scaling linearly with custom field engineering headcount',
+          'Commoditized off-the-shelf robotic arm/hardware resellers lacking proprietary software, sensing, or patent IP',
+          'Pure grant-funded lab prototypes lacking industrial uptime reliability or sub-24-month plant payback path',
+        ],
+        valueChainLayers: [
+          'Choke Point 1 — Precision Mechanical Components, Actuators, Semiconductors & Specialty Sensors (global OEM supply & lead-time risk)',
+          'High-Capture Layer — Proprietary Autonomy/Perception Software, Modular Retrofit Interface IP & Fleet Uptime Telemetry',
+          'Choke Point 2 & Low-Margin Trap — Factory Systems Integrators (SIs), Custom Fixturing, PLC Interfacing & Field Commissioning Services',
+          'Operational Risk Layer — On-Site Maintenance, Remote Teleop Fallback, Spare-Parts Inventory & Warranty RMA SLAs',
+          'Exit Acquirer Taxonomy — Global Industrial Robotics & PLC Automation OEMs, Factory Machinery Conglomerates, Warehouse/Logistics Automation Primes, Defense/Aerospace Contractors & Industrial Tech PE Platforms',
+        ],
+      },
+      customerSegments: [
+        {
+          segment: 'Brownfield Manufacturing & Warehouse Operations Plants',
+          decisionMaker: 'VP Operations / Plant Manager + Manufacturing Engineering + EHS Safety Officer',
+          purchaseTrigger: 'Chronic shift-labor shortages, zero-downtime brownfield retrofit compatibility, crisp labor/throughput payback',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Plant manager interviews measuring payback threshold, downtime tolerance & Pilot-to-Plant-#5 rollout friction',
+        },
+        {
+          segment: 'Tier-1 Industrial Systems Integrators & Machinery OEMs',
+          decisionMaker: 'Head of Automation Partnerships / OEM Product Director',
+          purchaseTrigger: 'Faster cell commissioning hours, modular retrofit upgrade margin for legacy installed machinery base',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Channel integrator margin-split & third-party installability validation calls',
+        },
+        {
+          segment: 'Enterprise Fleet, Logistics & Regulated Industrial Asset Owners',
+          decisionMaker: 'Chief Supply Chain Officer / CFO / Corporate Procurement',
+          purchaseTrigger: 'Multi-site standardization, contractual uptime SLA guarantees, predictable OpEx/RaaS vs CapEx budgeting',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Enterprise CapEx vs RaaS financing committee & multi-site contract structure interviews',
+        },
+      ],
+      regulatoryMap: {
+        title: `Industrial Robotics Safety, OSHA / ISO / BIS Standards & Hardware Certification (${geography})`,
+        governingBodies: isIndia
+          ? [
+              'BIS (Bureau of Indian Standards — Compulsory Machinery, Electrical & Electronics Safety Certification)',
+              'DGFASLI / Ministry of Labour (Factories Act Industrial Machine Guarding & Workplace Safety)',
+              'WPC / TEC (Wireless/RF Equipment Type Approval) & DGCA (where aerial/autonomous drones apply)',
+              'SEBI / DPIIT / PLI Industrial Compliance & Customs Tariff Authorities',
+            ]
+          : [
+              'OSHA (29 CFR 1910 General Industry Machine Guarding & Industrial Robotics Safety)',
+              'ISO 10218-1/2 & ISO/TS 15066 (Industrial & Collaborative Robot Safety Standards)',
+              'ANSI/RIA R15.06 (US Industrial Robot Systems Safety Requirements)',
+              'UL / NRTL Electrical Safety, FCC RF Emissions & EU CE Machinery Regulation',
+              'US Commerce BIS / Export Controls (EAR / ITAR where dual-use semiconductors or autonomy apply)',
+            ],
+        complianceRequirements: [
+          'Site-level risk assessment, emergency-stop/force-limiting safety certification & EHS plant sign-off prior to live operation',
+          'Electrical/RF hardware certifications (UL/FCC/CE/BIS) and deterministic fault-recovery testing under production speeds',
+          'Contractual uptime SLA compliance, cyber-physical PLC network segmentation & component export-control screening',
+        ],
+        moatVsCostAssessment:
+          'Industrial safety certifications (OSHA/ISO 10218/BIS) create meaningful engineering lead time against lightweight software startups, yet act primarily as a required floor — durable moats depend on granted patents, modular zero-downtime retrofit IP, edge-failure telemetry datasets, and multi-site fleet switching costs.',
+      },
+      operatingMetrics: [
+        { key: 'net_order_value', label: 'Hardware ASP / Annual RaaS Contract Value per Workcell', formula: 'Upfront Unit Sale + Annual Recurring Autonomy Software & Maintenance Fee per Deployed Cell', unit: 'currency/cell', whyItMatters: 'Determines unit payback against BOM, field commissioning cost, and customer shift-labor replacement ROI', requiredSourceCategories: ['pricing_channel_checks', 'public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'gross_margin_pct', label: 'Blended Hardware + Software Gross Margin % (net of BOM & field integration COGS)', formula: '(Total Cell Revenue - Landed BOM - Shipping - Field Commissioning Labor - Warranty Reserve) / Total Revenue', unit: '%', whyItMatters: 'Separates scalable software-rich retrofit platforms from low-margin custom systems integrators', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'paid_cac', label: 'Enterprise Sales & Pilot Commissioning CAC', formula: '(Field Engineering Sales + Proof-of-Concept Demo Cell Cost + Unbilled Integration Hours) / Multi-Site Accounts', unit: 'currency/account', whyItMatters: 'Expensive hand-tuned single-plant pilots destroy capital efficiency if multi-site fleet conversion stalls', requiredSourceCategories: ['primary_fieldwork_uploads'] },
+        { key: 'orders_per_customer_12m', label: 'Multi-Site Fleet Expansion & Software Renewal Rate', formula: 'Active Deployed Units per Account Year 2 / Year 1 (plus Software Attach Renewal)', unit: 'units/yr', whyItMatters: 'Proves repeatability beyond Pilot #1 and drives software-like enterprise valuation multiples', requiredSourceCategories: ['primary_fieldwork_uploads', 'customer_reviews_sentiment'] },
+        { key: 'returns_rto_pct', label: 'Warranty RMA, Field Downtime & Spare-Parts Leakage %', formula: '(Warranty Replacements + Unplanned Field Service Truck Rolls + SLA Credits) / Recurring Revenue', unit: '%', whyItMatters: 'High field failure rates rapidly turn nominal RaaS recurring revenue contribution-negative', requiredSourceCategories: ['primary_fieldwork_uploads', 'supply_chain_import_export'] },
       ],
     };
   }
@@ -795,32 +999,96 @@ export async function executeResearchLoopV4(params: {
         inputsUsed.push(primaryQuery);
 
         if (enableLive) {
-          const [oa, cr, sec] = await Promise.all([
-            searchOpenAlex(primaryQuery, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
-            searchCrossRef(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-            searchSecEdgar(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
+          const urlsToFetch = (params.targetUrls ?? []).slice(0, budget.maxUrlsToFetch);
+          const feedsToFetch = (params.rssFeedUrls ?? []).slice(0, 3);
+
+          // Execute independent primary adapters, tech-only adapters, licensed search,
+          // target company URLs, and public RSS feeds concurrently using bounded batches
+          // (concurrency 4–5) while preserving exact deterministic output ordering.
+          const [coreSettled, techSettled, tavSettled, urlSettled, rssSettled] = await Promise.all([
+            Promise.allSettled([
+              searchOpenAlex(primaryQuery, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
+              searchCrossRef(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
+              searchSecEdgar(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
+            ]),
+            plan.sourcePlan.isTechVertical
+              ? Promise.allSettled([
+                  searchGithubTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
+                  searchHackerNewsTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
+                ])
+              : Promise.resolve(null),
+            Promise.allSettled([
+              queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
+                limit: budget.maxSourcesPerCategory,
+                fetchImpl: params.fetchImpl,
+              }),
+            ]),
+            runBoundedBatch(urlsToFetch, 5, (url) =>
+              fetchCompanyMetadataUrl(url, { fetchImpl: params.fetchImpl })
+            ),
+            runBoundedBatch(feedsToFetch, 4, (feed) =>
+              fetchPublicRssFeed(feed, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl })
+            ),
           ]);
 
-          state.rawSources.push(...oa.items, ...cr.items, ...sec.items);
-          newItemsCount += oa.items.length + cr.items.length + sec.items.length;
-          state.adapterLogs.push(
-            { adapter: 'openalex_academic', category: 'academic_research', status: oa.status, itemsCount: oa.items.length, note: oa.note },
-            { adapter: 'crossref_scholarly', category: 'academic_research', status: cr.status, itemsCount: cr.items.length, note: cr.note },
-            { adapter: 'sec_edgar_filings', category: 'regulatory_filings', status: sec.status, itemsCount: sec.items.length, note: sec.note }
-          );
+          const coreMeta: Array<{ adapter: string; category: SourceCategoryIdV4 }> = [
+            { adapter: 'openalex_academic', category: 'academic_research' },
+            { adapter: 'crossref_scholarly', category: 'academic_research' },
+            { adapter: 'sec_edgar_filings', category: 'regulatory_filings' },
+          ];
+          for (let i = 0; i < coreSettled.length; i += 1) {
+            const res = coreSettled[i];
+            const meta = coreMeta[i];
+            if (res.status === 'fulfilled') {
+              state.rawSources.push(...res.value.items);
+              newItemsCount += res.value.items.length;
+              state.adapterLogs.push({
+                adapter: meta.adapter,
+                category: meta.category,
+                status: res.value.status,
+                itemsCount: res.value.items.length,
+                note: res.value.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: meta.adapter,
+                category: meta.category,
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+              });
+            }
+          }
 
           // Strictly enforce tech-only GitHub/HN routing!
-          if (plan.sourcePlan.isTechVertical) {
-            const [gh, hn] = await Promise.all([
-              searchGithubTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-              searchHackerNewsTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-            ]);
-            state.rawSources.push(...gh.items, ...hn.items);
-            newItemsCount += gh.items.length + hn.items.length;
-            state.adapterLogs.push(
-              { adapter: 'github_tech_only', category: 'developer_code_ecosystems', status: gh.status, itemsCount: gh.items.length, note: gh.note },
-              { adapter: 'hn_tech_only', category: 'tech_launch_communities', status: hn.status, itemsCount: hn.items.length, note: hn.note }
-            );
+          if (plan.sourcePlan.isTechVertical && techSettled) {
+            const techMeta: Array<{ adapter: string; category: SourceCategoryIdV4 }> = [
+              { adapter: 'github_tech_only', category: 'developer_code_ecosystems' },
+              { adapter: 'hn_tech_only', category: 'tech_launch_communities' },
+            ];
+            for (let i = 0; i < techSettled.length; i += 1) {
+              const res = techSettled[i];
+              const meta = techMeta[i];
+              if (res.status === 'fulfilled') {
+                state.rawSources.push(...res.value.items);
+                newItemsCount += res.value.items.length;
+                state.adapterLogs.push({
+                  adapter: meta.adapter,
+                  category: meta.category,
+                  status: res.value.status,
+                  itemsCount: res.value.items.length,
+                  note: res.value.note,
+                });
+              } else {
+                state.adapterLogs.push({
+                  adapter: meta.adapter,
+                  category: meta.category,
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+                });
+              }
+            }
           } else {
             state.adapterLogs.push(
               {
@@ -840,49 +1108,80 @@ export async function executeResearchLoopV4(params: {
             );
           }
 
-          // Optional configured Tavily / Exa search
-          const tav = await queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
-            limit: budget.maxSourcesPerCategory,
-            fetchImpl: params.fetchImpl,
-          });
-          state.rawSources.push(...tav.items);
-          newItemsCount += tav.items.length;
-          state.adapterLogs.push({
-            adapter: 'tavily_search',
-            category: 'market_research_reports',
-            status: tav.status,
-            itemsCount: tav.items.length,
-            note: tav.note,
-          });
-
-          // Fetch user-provided URLs (SSRF-guarded)
-          for (const url of (params.targetUrls ?? []).slice(0, budget.maxUrlsToFetch)) {
-            const meta = await fetchCompanyMetadataUrl(url, { fetchImpl: params.fetchImpl });
-            if (meta.item) {
-              state.rawSources.push(meta.item);
-              newItemsCount += 1;
-            }
+          // Optional configured Tavily search
+          const tavRes = tavSettled[0];
+          if (tavRes.status === 'fulfilled') {
+            state.rawSources.push(...tavRes.value.items);
+            newItemsCount += tavRes.value.items.length;
             state.adapterLogs.push({
-              adapter: `ssrf_company_metadata:${url}`,
-              category: 'company_websites_catalogues',
-              status: meta.status,
-              itemsCount: meta.item ? 1 : 0,
-              note: meta.note,
+              adapter: 'tavily_search',
+              category: 'market_research_reports',
+              status: tavRes.value.status,
+              itemsCount: tavRes.value.items.length,
+              note: tavRes.value.note,
+            });
+          } else {
+            state.adapterLogs.push({
+              adapter: 'tavily_search',
+              category: 'market_research_reports',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `Adapter error: ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
             });
           }
 
-          // Fetch user-provided public RSS feeds (SSRF-guarded)
-          for (const feed of (params.rssFeedUrls ?? []).slice(0, 3)) {
-            const rss = await fetchPublicRssFeed(feed, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl });
-            state.rawSources.push(...rss.items);
-            newItemsCount += rss.items.length;
-            state.adapterLogs.push({
-              adapter: `public_rss_news:${feed}`,
-              category: 'news_trade_press',
-              status: rss.status,
-              itemsCount: rss.items.length,
-              note: rss.note,
-            });
+          // User-provided URLs (SSRF-guarded, bounded parallel batch)
+          for (let i = 0; i < urlsToFetch.length; i += 1) {
+            const url = urlsToFetch[i];
+            const res = urlSettled[i];
+            if (res.status === 'fulfilled') {
+              const meta = res.value;
+              if (meta.item) {
+                state.rawSources.push(meta.item);
+                newItemsCount += 1;
+              }
+              state.adapterLogs.push({
+                adapter: `ssrf_company_metadata:${url}`,
+                category: 'company_websites_catalogues',
+                status: meta.status,
+                itemsCount: meta.item ? 1 : 0,
+                note: meta.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: `ssrf_company_metadata:${url}`,
+                category: 'company_websites_catalogues',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `URL fetch error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+              });
+            }
+          }
+
+          // User-provided public RSS feeds (SSRF-guarded, bounded parallel batch)
+          for (let i = 0; i < feedsToFetch.length; i += 1) {
+            const feed = feedsToFetch[i];
+            const res = rssSettled[i];
+            if (res.status === 'fulfilled') {
+              const rss = res.value;
+              state.rawSources.push(...rss.items);
+              newItemsCount += rss.items.length;
+              state.adapterLogs.push({
+                adapter: `public_rss_news:${feed}`,
+                category: 'news_trade_press',
+                status: rss.status,
+                itemsCount: rss.items.length,
+                note: rss.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: `public_rss_news:${feed}`,
+                category: 'news_trade_press',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `RSS fetch error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+              });
+            }
           }
         } else {
           state.adapterLogs.push({
@@ -894,41 +1193,119 @@ export async function executeResearchLoopV4(params: {
           });
         }
       } else if (iteration === 2) {
-        // Iteration 2 (deep_research & ic_grade): Gap-driven financial metric search
+        // Iteration 2 (deep_research & ic_grade): Gap-driven financial metric search (bounded parallel)
         const finQueries = plan.queriesByPhase.financialMetricQueries.slice(0, 2);
         for (const q of finQueries) {
           state.queriesExecuted.push(q);
           inputsUsed.push(q);
-          if (enableLive) {
-            const [oa, tav] = await Promise.all([
+        }
+        if (enableLive && finQueries.length > 0) {
+          const finBatches = await runBoundedBatch(finQueries, 4, async (q) => {
+            const [oaRes, tavRes] = await Promise.allSettled([
               searchOpenAlex(q, { limit: Math.min(3, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
               queryLicensedProviderIfConfigured('tavily_search', q, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
             ]);
-            state.rawSources.push(...oa.items, ...tav.items);
-            newItemsCount += oa.items.length + tav.items.length;
-            state.adapterLogs.push(
-              { adapter: 'openalex_gap_followup', category: 'academic_research', status: oa.status, itemsCount: oa.items.length, note: `Gap query: ${q}` },
-              { adapter: 'tavily_gap_followup', category: 'market_research_reports', status: tav.status, itemsCount: tav.items.length, note: tav.note }
-            );
+            return { q, oaRes, tavRes };
+          });
+          for (const settled of finBatches) {
+            if (settled.status !== 'fulfilled') continue;
+            const { q, oaRes, tavRes } = settled.value;
+            if (oaRes.status === 'fulfilled') {
+              state.rawSources.push(...oaRes.value.items);
+              newItemsCount += oaRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: 'openalex_gap_followup',
+                category: 'academic_research',
+                status: oaRes.value.status,
+                itemsCount: oaRes.value.items.length,
+                note: `Gap query: ${q}`,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: 'openalex_gap_followup',
+                category: 'academic_research',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Gap query error (${q}): ${oaRes.reason instanceof Error ? oaRes.reason.message : String(oaRes.reason)}`,
+              });
+            }
+            if (tavRes.status === 'fulfilled') {
+              state.rawSources.push(...tavRes.value.items);
+              newItemsCount += tavRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: 'tavily_gap_followup',
+                category: 'market_research_reports',
+                status: tavRes.value.status,
+                itemsCount: tavRes.value.items.length,
+                note: tavRes.value.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: 'tavily_gap_followup',
+                category: 'market_research_reports',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Tavily gap query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
+              });
+            }
           }
         }
       } else if (iteration === 3) {
-        // Iteration 3 (deep_research & ic_grade): Counter-evidence & risk/recall search
+        // Iteration 3 (deep_research & ic_grade): Counter-evidence & risk/recall search (bounded parallel)
         const counterQueries = plan.queriesByPhase.counterEvidenceQueries.slice(0, 2);
         for (const q of counterQueries) {
           state.queriesExecuted.push(q);
           inputsUsed.push(q);
-          if (enableLive) {
-            const [sec, tav] = await Promise.all([
+        }
+        if (enableLive && counterQueries.length > 0) {
+          const counterBatches = await runBoundedBatch(counterQueries, 4, async (q) => {
+            const [secRes, tavRes] = await Promise.allSettled([
               searchSecEdgar(q, { limit: 3, fetchImpl: params.fetchImpl }),
               queryLicensedProviderIfConfigured('tavily_search', q, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
             ]);
-            state.rawSources.push(...sec.items, ...tav.items);
-            newItemsCount += sec.items.length + tav.items.length;
-            state.adapterLogs.push(
-              { adapter: 'sec_counter_evidence', category: 'litigation_enforcement_records', status: sec.status, itemsCount: sec.items.length, note: `Counter query: ${q}` },
-              { adapter: 'tavily_counter_evidence', category: 'litigation_enforcement_records', status: tav.status, itemsCount: tav.items.length, note: tav.note }
-            );
+            return { q, secRes, tavRes };
+          });
+          for (const settled of counterBatches) {
+            if (settled.status !== 'fulfilled') continue;
+            const { q, secRes, tavRes } = settled.value;
+            if (secRes.status === 'fulfilled') {
+              state.rawSources.push(...secRes.value.items);
+              newItemsCount += secRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: 'sec_counter_evidence',
+                category: 'litigation_enforcement_records',
+                status: secRes.value.status,
+                itemsCount: secRes.value.items.length,
+                note: `Counter query: ${q}`,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: 'sec_counter_evidence',
+                category: 'litigation_enforcement_records',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Counter query error (${q}): ${secRes.reason instanceof Error ? secRes.reason.message : String(secRes.reason)}`,
+              });
+            }
+            if (tavRes.status === 'fulfilled') {
+              state.rawSources.push(...tavRes.value.items);
+              newItemsCount += tavRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: 'tavily_counter_evidence',
+                category: 'litigation_enforcement_records',
+                status: tavRes.value.status,
+                itemsCount: tavRes.value.items.length,
+                note: tavRes.value.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: 'tavily_counter_evidence',
+                category: 'litigation_enforcement_records',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Tavily counter query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
+              });
+            }
           }
         }
       } else {
@@ -942,16 +1319,48 @@ export async function executeResearchLoopV4(params: {
         state.queriesExecuted.push(extraQuery);
         inputsUsed.push(extraQuery);
         if (enableLive) {
-          const [cr, exa] = await Promise.all([
+          const [crRes, exaRes] = await Promise.allSettled([
             searchCrossRef(extraQuery, { limit: 3, fetchImpl: params.fetchImpl }),
             queryLicensedProviderIfConfigured('exa_search', extraQuery, { limit: 4, fetchImpl: params.fetchImpl }),
           ]);
-          state.rawSources.push(...cr.items, ...exa.items);
-          newItemsCount += cr.items.length + exa.items.length;
-          state.adapterLogs.push(
-            { adapter: `crossref_ic_triangulation_iter${iteration}`, category: 'academic_research', status: cr.status, itemsCount: cr.items.length, note: `IC triangulation query: ${extraQuery}` },
-            { adapter: `exa_ic_triangulation_iter${iteration}`, category: 'academic_research', status: exa.status, itemsCount: exa.items.length, note: exa.note }
-          );
+          if (crRes.status === 'fulfilled') {
+            state.rawSources.push(...crRes.value.items);
+            newItemsCount += crRes.value.items.length;
+            state.adapterLogs.push({
+              adapter: `crossref_ic_triangulation_iter${iteration}`,
+              category: 'academic_research',
+              status: crRes.value.status,
+              itemsCount: crRes.value.items.length,
+              note: `IC triangulation query: ${extraQuery}`,
+            });
+          } else {
+            state.adapterLogs.push({
+              adapter: `crossref_ic_triangulation_iter${iteration}`,
+              category: 'academic_research',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `CrossRef triangulation error: ${crRes.reason instanceof Error ? crRes.reason.message : String(crRes.reason)}`,
+            });
+          }
+          if (exaRes.status === 'fulfilled') {
+            state.rawSources.push(...exaRes.value.items);
+            newItemsCount += exaRes.value.items.length;
+            state.adapterLogs.push({
+              adapter: `exa_ic_triangulation_iter${iteration}`,
+              category: 'academic_research',
+              status: exaRes.value.status,
+              itemsCount: exaRes.value.items.length,
+              note: exaRes.value.note,
+            });
+          } else {
+            state.adapterLogs.push({
+              adapter: `exa_ic_triangulation_iter${iteration}`,
+              category: 'academic_research',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `Exa triangulation error: ${exaRes.reason instanceof Error ? exaRes.reason.message : String(exaRes.reason)}`,
+            });
+          }
         }
       }
 
@@ -1039,8 +1448,8 @@ export async function executeResearchLoopV4(params: {
         ]
       );
       await persistRetrievedSources(params.principal, deduplication.allItemsTagged);
-      for (const src of deduplication.canonicalItems.slice(0, 20)) {
-        await upsertEvidenceGraphNode(params.principal, {
+      await runBoundedBatch(deduplication.canonicalItems.slice(0, 20), 5, (src) =>
+        upsertEvidenceGraphNode(params.principal!, {
           id: `egn_${src.id}`,
           entityScopeId: plan.planId,
           nodeType: 'source',
@@ -1052,8 +1461,8 @@ export async function executeResearchLoopV4(params: {
           sourceDate: src.publishedDate,
           reliabilityScore: src.reliabilityScore,
           metadata: { url: src.url, category: src.category, publisher: src.publisher },
-        });
-      }
+        })
+      );
     } catch {
       // Non-fatal persistence safeguard when running pure in-memory unit checks
     }

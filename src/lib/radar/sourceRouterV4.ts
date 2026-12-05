@@ -12,7 +12,9 @@
 
 import crypto from 'node:crypto';
 import { getRelationalDb } from '../platform/db';
+import { cachedDeduplicatedFetch } from '../platform/perfCache';
 import { extractCanonicalReadableText, safeFetchExternal } from '../platform/ssrf';
+import { ensureOrgExists } from '../platform/store';
 import type { RequestPrincipal } from '../platform/types';
 import { harvestGithubSearch, harvestHackerNewsShowHn } from './sourceAdapters';
 import type {
@@ -793,18 +795,54 @@ function hashContent(parts: string[]): string {
   return crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 24);
 }
 
+const DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS = 6_000;
+const DEFAULT_LICENSED_ADAPTER_TIMEOUT_MS = 7_500;
+const CACHE_TTL_ACADEMIC_MS = 15 * 60_000;
+const CACHE_TTL_FILINGS_MS = 10 * 60_000;
+const CACHE_TTL_RSS_MS = 5 * 60_000;
+const CACHE_TTL_METADATA_MS = 10 * 60_000;
+const CACHE_TTL_LICENSED_MS = 8 * 60_000;
+const CACHE_TTL_TECH_MS = 10 * 60_000;
+
+const fetchImplScopeIds = new WeakMap<FetchLike, number>();
+let nextFetchImplScopeId = 1;
+
+function getFetchScopeKey(fetchImpl?: FetchLike): string {
+  if (!fetchImpl) return 'default';
+  let id = fetchImplScopeIds.get(fetchImpl);
+  if (!id) {
+    id = nextFetchImplScopeId++;
+    fetchImplScopeIds.set(fetchImpl, id);
+  }
+  return `custom_${id}`;
+}
+
+function normalizeCacheQuery(input: string): string {
+  return input.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function createBoundedTimeoutSignal(timeoutMs: number): { signal: AbortSignal; cleanup: () => void } {
+  const boundedMs = Math.max(500, Math.min(30_000, Math.round(timeoutMs)));
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(boundedMs), cleanup: () => undefined };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), boundedMs);
+  return { signal: controller.signal, cleanup: () => clearTimeout(timer) };
+}
+
 async function fetchJsonWithGuard(
   url: string,
   options: { timeoutMs?: number; headers?: Record<string, string>; fetchImpl?: FetchLike } = {}
 ): Promise<{ ok: boolean; status: number; body: string; finalUrl: string; error?: string }> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS;
   if (options.fetchImpl) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 6000);
+    const { signal, cleanup } = createBoundedTimeoutSignal(timeoutMs);
     try {
       const res = await options.fetchImpl(url, {
         method: 'GET',
         headers: options.headers,
-        signal: controller.signal,
+        signal,
       });
       const body = await res.text();
       return {
@@ -823,11 +861,11 @@ async function fetchJsonWithGuard(
         error: err instanceof Error ? err.message : 'Network error',
       };
     } finally {
-      clearTimeout(timer);
+      cleanup();
     }
   }
   const res = await safeFetchExternal(url, {
-    timeoutMs: options.timeoutMs ?? 6500,
+    timeoutMs,
     headers: options.headers,
   });
   return {
@@ -845,80 +883,89 @@ export async function searchOpenAlex(
   opts?: { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
 ): Promise<{ items: RetrievedSourceItemV4[]; status: 'ok' | 'degraded'; note: string }> {
   const limit = Math.max(1, Math.min(10, opts?.limit ?? 4));
-  const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}&sort=cited_by_count:desc`;
-  const res = await fetchJsonWithGuard(url, {
-    timeoutMs: opts?.timeoutMs ?? 6000,
-    headers: {
-      'User-Agent': 'ThesisRadar-AscensionV4/4.0 (mailto:research@ascension-vc.local)',
-      Accept: 'application/json',
-    },
-    fetchImpl: opts?.fetchImpl,
-  });
-  if (!res.ok) {
-    return { items: [], status: 'degraded', note: `OpenAlex returned ${res.error || res.status}.` };
-  }
-  try {
-    const data = JSON.parse(res.body) as {
-      results?: Array<{
-        id?: string;
-        doi?: string;
-        title?: string;
-        display_name?: string;
-        publication_year?: number;
-        publication_date?: string;
-        cited_by_count?: number;
-        abstract_inverted_index?: Record<string, number[]>;
-        primary_location?: { source?: { display_name?: string }; landing_page_url?: string };
-      }>;
-    };
-    const now = new Date().toISOString();
-    const decodeInvertedAbstract = (inv?: Record<string, number[]>): string => {
-      if (!inv || typeof inv !== 'object') return '';
-      const words: Array<[number, string]> = [];
-      for (const [token, positions] of Object.entries(inv)) {
-        if (!Array.isArray(positions)) continue;
-        for (const pos of positions) {
-          if (typeof pos === 'number' && Number.isFinite(pos)) words.push([pos, token]);
-        }
-      }
-      words.sort((a, b) => a[0] - b[0]);
-      return words.map((w) => w[1]).join(' ').slice(0, 600);
-    };
-    const items: RetrievedSourceItemV4[] = (data.results ?? [])
-      .filter((w) => Boolean(w.display_name || w.title))
-      .slice(0, limit)
-      .map((w) => {
-        const title = String(w.display_name || w.title).trim();
-        const link = w.doi || w.primary_location?.landing_page_url || w.id || url;
-        const publisher = w.primary_location?.source?.display_name || 'OpenAlex Indexed Publication';
-        const publishedDate = w.publication_date || (w.publication_year ? `${w.publication_year}-01-01` : now.slice(0, 10));
-        const citations = Number(w.cited_by_count ?? 0);
-        const abstractText = decodeInvertedAbstract(w.abstract_inverted_index);
-        const excerpt = abstractText
-          ? `${abstractText} (${publisher}, ${publishedDate}, ${citations} citations).`
-          : `Academic paper "${title}" (${publisher}, ${publishedDate}, ${citations} citations).`;
-        const contentHash = hashContent(['openalex', title, link]);
-        return {
-          id: `src_oa_${contentHash.slice(0, 10)}`,
-          category: 'academic_research',
-          adapterKey: 'openalex_academic',
-          title,
-          url: link,
-          publisher,
-          publishedDate,
-          retrievedAt: now,
-          excerpt,
-          epistemicClass: 'primary_source_statement',
-          verificationStatus: 'unverified_extracted',
-          reliabilityScore: citations >= 20 ? 88 : 80,
-          contentHash,
-          metadata: { citedByCount: citations, doi: w.doi },
-        };
+  const cacheKey = `src:openalex:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_ACADEMIC_MS,
+    async () => {
+      const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}&sort=cited_by_count:desc`;
+      const res = await fetchJsonWithGuard(url, {
+        timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
+        headers: {
+          'User-Agent': 'ThesisRadar-AscensionV4/4.0 (mailto:research@ascension-vc.local)',
+          Accept: 'application/json',
+        },
+        fetchImpl: opts?.fetchImpl,
       });
-    return { items, status: 'ok', note: `OpenAlex returned ${items.length} academic work(s).` };
-  } catch {
-    return { items: [], status: 'degraded', note: 'OpenAlex returned unparseable JSON.' };
-  }
+      if (!res.ok) {
+        return { items: [], status: 'degraded' as const, note: `OpenAlex returned ${res.error || res.status}.` };
+      }
+      try {
+        const data = JSON.parse(res.body) as {
+          results?: Array<{
+            id?: string;
+            doi?: string;
+            title?: string;
+            display_name?: string;
+            publication_year?: number;
+            publication_date?: string;
+            cited_by_count?: number;
+            abstract_inverted_index?: Record<string, number[]>;
+            primary_location?: { source?: { display_name?: string }; landing_page_url?: string };
+          }>;
+        };
+        const now = new Date().toISOString();
+        const decodeInvertedAbstract = (inv?: Record<string, number[]>): string => {
+          if (!inv || typeof inv !== 'object') return '';
+          const words: Array<[number, string]> = [];
+          for (const [token, positions] of Object.entries(inv)) {
+            if (!Array.isArray(positions)) continue;
+            for (const pos of positions) {
+              if (typeof pos === 'number' && Number.isFinite(pos)) words.push([pos, token]);
+            }
+          }
+          words.sort((a, b) => a[0] - b[0]);
+          return words.map((w) => w[1]).join(' ').slice(0, 600);
+        };
+        const items: RetrievedSourceItemV4[] = (data.results ?? [])
+          .filter((w) => Boolean(w.display_name || w.title))
+          .slice(0, limit)
+          .map((w) => {
+            const title = String(w.display_name || w.title).trim();
+            const link = w.doi || w.primary_location?.landing_page_url || w.id || url;
+            const publisher = w.primary_location?.source?.display_name || 'OpenAlex Indexed Publication';
+            const publishedDate =
+              w.publication_date || (w.publication_year ? `${w.publication_year}-01-01` : now.slice(0, 10));
+            const citations = Number(w.cited_by_count ?? 0);
+            const abstractText = decodeInvertedAbstract(w.abstract_inverted_index);
+            const excerpt = abstractText
+              ? `${abstractText} (${publisher}, ${publishedDate}, ${citations} citations).`
+              : `Academic paper "${title}" (${publisher}, ${publishedDate}, ${citations} citations).`;
+            const contentHash = hashContent(['openalex', title, link]);
+            return {
+              id: `src_oa_${contentHash.slice(0, 10)}`,
+              category: 'academic_research',
+              adapterKey: 'openalex_academic',
+              title,
+              url: link,
+              publisher,
+              publishedDate,
+              retrievedAt: now,
+              excerpt,
+              epistemicClass: 'primary_source_statement',
+              verificationStatus: 'unverified_extracted',
+              reliabilityScore: citations >= 20 ? 88 : 80,
+              contentHash,
+              metadata: { citedByCount: citations, doi: w.doi },
+            };
+          });
+        return { items, status: 'ok' as const, note: `OpenAlex returned ${items.length} academic work(s).` };
+      } catch {
+        return { items: [], status: 'degraded' as const, note: 'OpenAlex returned unparseable JSON.' };
+      }
+    },
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** CrossRef Public Scholarly Citation API */
@@ -927,67 +974,75 @@ export async function searchCrossRef(
   opts?: { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
 ): Promise<{ items: RetrievedSourceItemV4[]; status: 'ok' | 'degraded'; note: string }> {
   const limit = Math.max(1, Math.min(10, opts?.limit ?? 4));
-  const url = `https://api.crossref.org/works?query=${encodeURIComponent(query)}&rows=${limit}`;
-  const res = await fetchJsonWithGuard(url, {
-    timeoutMs: opts?.timeoutMs ?? 6000,
-    headers: {
-      'User-Agent': 'ThesisRadar-AscensionV4/4.0 (mailto:research@ascension-vc.local)',
-      Accept: 'application/json',
-    },
-    fetchImpl: opts?.fetchImpl,
-  });
-  if (!res.ok) {
-    return { items: [], status: 'degraded', note: `CrossRef returned ${res.error || res.status}.` };
-  }
-  try {
-    const data = JSON.parse(res.body) as {
-      message?: {
-        items?: Array<{
-          DOI?: string;
-          URL?: string;
-          title?: string[];
-          publisher?: string;
-          published?: { 'date-parts'?: number[][] };
-          'is-referenced-by-count'?: number;
-        }>;
-      };
-    };
-    const now = new Date().toISOString();
-    const items: RetrievedSourceItemV4[] = (data.message?.items ?? [])
-      .filter((it) => Array.isArray(it.title) && it.title.length > 0)
-      .slice(0, limit)
-      .map((it) => {
-        const title = String(it.title![0]).trim();
-        const link = it.URL || (it.DOI ? `https://doi.org/${it.DOI}` : url);
-        const publisher = it.publisher || 'CrossRef Indexed Publisher';
-        const dp = it.published?.['date-parts']?.[0];
-        const publishedDate = dp
-          ? `${dp[0]}-${String(dp[1] || 1).padStart(2, '0')}-${String(dp[2] || 1).padStart(2, '0')}`
-          : now.slice(0, 10);
-        const refs = Number(it['is-referenced-by-count'] ?? 0);
-        const excerpt = `CrossRef scholarly record "${title}" (${publisher}, ${publishedDate}, ${refs} citations).`;
-        const contentHash = hashContent(['crossref', title, link]);
-        return {
-          id: `src_cr_${contentHash.slice(0, 10)}`,
-          category: 'academic_research',
-          adapterKey: 'crossref_scholarly',
-          title,
-          url: link,
-          publisher,
-          publishedDate,
-          retrievedAt: now,
-          excerpt,
-          epistemicClass: 'primary_source_statement',
-          verificationStatus: 'unverified_extracted',
-          reliabilityScore: refs >= 10 ? 86 : 78,
-          contentHash,
-          metadata: { doi: it.DOI, citationCount: refs },
-        };
+  const cacheKey = `src:crossref:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_ACADEMIC_MS,
+    async () => {
+      const url = `https://api.crossref.org/works?query=${encodeURIComponent(query)}&rows=${limit}`;
+      const res = await fetchJsonWithGuard(url, {
+        timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
+        headers: {
+          'User-Agent': 'ThesisRadar-AscensionV4/4.0 (mailto:research@ascension-vc.local)',
+          Accept: 'application/json',
+        },
+        fetchImpl: opts?.fetchImpl,
       });
-    return { items, status: 'ok', note: `CrossRef returned ${items.length} scholarly work(s).` };
-  } catch {
-    return { items: [], status: 'degraded', note: 'CrossRef returned unparseable JSON.' };
-  }
+      if (!res.ok) {
+        return { items: [], status: 'degraded' as const, note: `CrossRef returned ${res.error || res.status}.` };
+      }
+      try {
+        const data = JSON.parse(res.body) as {
+          message?: {
+            items?: Array<{
+              DOI?: string;
+              URL?: string;
+              title?: string[];
+              publisher?: string;
+              published?: { 'date-parts'?: number[][] };
+              'is-referenced-by-count'?: number;
+            }>;
+          };
+        };
+        const now = new Date().toISOString();
+        const items: RetrievedSourceItemV4[] = (data.message?.items ?? [])
+          .filter((it) => Array.isArray(it.title) && it.title.length > 0)
+          .slice(0, limit)
+          .map((it) => {
+            const title = String(it.title![0]).trim();
+            const link = it.URL || (it.DOI ? `https://doi.org/${it.DOI}` : url);
+            const publisher = it.publisher || 'CrossRef Indexed Publisher';
+            const dp = it.published?.['date-parts']?.[0];
+            const publishedDate = dp
+              ? `${dp[0]}-${String(dp[1] || 1).padStart(2, '0')}-${String(dp[2] || 1).padStart(2, '0')}`
+              : now.slice(0, 10);
+            const refs = Number(it['is-referenced-by-count'] ?? 0);
+            const excerpt = `CrossRef scholarly record "${title}" (${publisher}, ${publishedDate}, ${refs} citations).`;
+            const contentHash = hashContent(['crossref', title, link]);
+            return {
+              id: `src_cr_${contentHash.slice(0, 10)}`,
+              category: 'academic_research',
+              adapterKey: 'crossref_scholarly',
+              title,
+              url: link,
+              publisher,
+              publishedDate,
+              retrievedAt: now,
+              excerpt,
+              epistemicClass: 'primary_source_statement',
+              verificationStatus: 'unverified_extracted',
+              reliabilityScore: refs >= 10 ? 86 : 78,
+              contentHash,
+              metadata: { doi: it.DOI, citationCount: refs },
+            };
+          });
+        return { items, status: 'ok' as const, note: `CrossRef returned ${items.length} scholarly work(s).` };
+      } catch {
+        return { items: [], status: 'degraded' as const, note: 'CrossRef returned unparseable JSON.' };
+      }
+    },
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** SEC EDGAR Full-Text Search (EFTS) — Lawful Public Statutory Filings */
@@ -996,70 +1051,78 @@ export async function searchSecEdgar(
   opts?: { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
 ): Promise<{ items: RetrievedSourceItemV4[]; status: 'ok' | 'degraded'; note: string }> {
   const limit = Math.max(1, Math.min(8, opts?.limit ?? 4));
-  const url = `https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(`"${query}"`)}&forms=10-K,S-1,20-F`;
-  const res = await fetchJsonWithGuard(url, {
-    timeoutMs: opts?.timeoutMs ?? 6000,
-    headers: {
-      'User-Agent': 'ThesisRadar-AscensionV4 ResearchBot research@ascension-vc.local',
-      Accept: 'application/json',
-    },
-    fetchImpl: opts?.fetchImpl,
-  });
-  if (!res.ok) {
-    return { items: [], status: 'degraded', note: `SEC EDGAR EFTS returned ${res.error || res.status}.` };
-  }
-  try {
-    const data = JSON.parse(res.body) as {
-      hits?: {
-        hits?: Array<{
-          _id?: string;
-          _source?: {
-            display_names?: string[];
-            form?: string;
-            file_date?: string;
-            adsh?: string;
-            ciks?: string[];
+  const cacheKey = `src:sec_edgar:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_FILINGS_MS,
+    async () => {
+      const url = `https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(`"${query}"`)}&forms=10-K,S-1,20-F`;
+      const res = await fetchJsonWithGuard(url, {
+        timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
+        headers: {
+          'User-Agent': 'ThesisRadar-AscensionV4 ResearchBot research@ascension-vc.local',
+          Accept: 'application/json',
+        },
+        fetchImpl: opts?.fetchImpl,
+      });
+      if (!res.ok) {
+        return { items: [], status: 'degraded' as const, note: `SEC EDGAR EFTS returned ${res.error || res.status}.` };
+      }
+      try {
+        const data = JSON.parse(res.body) as {
+          hits?: {
+            hits?: Array<{
+              _id?: string;
+              _source?: {
+                display_names?: string[];
+                form?: string;
+                file_date?: string;
+                adsh?: string;
+                ciks?: string[];
+              };
+            }>;
           };
-        }>;
-      };
-    };
-    const now = new Date().toISOString();
-    const hits = data.hits?.hits ?? [];
-    const items: RetrievedSourceItemV4[] = hits.slice(0, limit).map((h) => {
-      const src = h._source ?? {};
-      const entityName = src.display_names?.[0] || 'SEC Registrant';
-      const form = src.form || '10-K';
-      const fileDate = src.file_date || now.slice(0, 10);
-      const cik = src.ciks?.[0] ? String(src.ciks[0]).replace(/^0+/, '') : '';
-      const adshClean = (src.adsh || '').replace(/-/g, '');
-      const filingUrl =
-        cik && adshClean
-          ? `https://www.sec.gov/Archives/edgar/data/${cik}/${adshClean}/`
-          : `https://www.sec.gov/edgar/search/#/q=${encodeURIComponent(query)}`;
-      const title = `${entityName} — SEC Form ${form} (${fileDate})`;
-      const excerpt = `Statutory SEC Form ${form} filing by ${entityName} filed ${fileDate} matching "${query}".`;
-      const contentHash = hashContent(['sec_edgar', entityName, form, fileDate, src.adsh || '']);
-      return {
-        id: `src_sec_${contentHash.slice(0, 10)}`,
-        category: 'regulatory_filings',
-        adapterKey: 'sec_edgar_filings',
-        title,
-        url: filingUrl,
-        publisher: 'U.S. Securities and Exchange Commission (EDGAR)',
-        publishedDate: fileDate,
-        retrievedAt: now,
-        excerpt,
-        epistemicClass: 'independently_verified_fact',
-        verificationStatus: 'independently_verified',
-        reliabilityScore: 95,
-        contentHash,
-        metadata: { form, adsh: src.adsh, cik },
-      };
-    });
-    return { items, status: 'ok', note: `SEC EDGAR returned ${items.length} statutory filing(s).` };
-  } catch {
-    return { items: [], status: 'degraded', note: 'SEC EDGAR response was not valid JSON.' };
-  }
+        };
+        const now = new Date().toISOString();
+        const hits = data.hits?.hits ?? [];
+        const items: RetrievedSourceItemV4[] = hits.slice(0, limit).map((h) => {
+          const src = h._source ?? {};
+          const entityName = src.display_names?.[0] || 'SEC Registrant';
+          const form = src.form || '10-K';
+          const fileDate = src.file_date || now.slice(0, 10);
+          const cik = src.ciks?.[0] ? String(src.ciks[0]).replace(/^0+/, '') : '';
+          const adshClean = (src.adsh || '').replace(/-/g, '');
+          const filingUrl =
+            cik && adshClean
+              ? `https://www.sec.gov/Archives/edgar/data/${cik}/${adshClean}/`
+              : `https://www.sec.gov/edgar/search/#/q=${encodeURIComponent(query)}`;
+          const title = `${entityName} — SEC Form ${form} (${fileDate})`;
+          const excerpt = `Statutory SEC Form ${form} filing by ${entityName} filed ${fileDate} matching "${query}".`;
+          const contentHash = hashContent(['sec_edgar', entityName, form, fileDate, src.adsh || '']);
+          return {
+            id: `src_sec_${contentHash.slice(0, 10)}`,
+            category: 'regulatory_filings',
+            adapterKey: 'sec_edgar_filings',
+            title,
+            url: filingUrl,
+            publisher: 'U.S. Securities and Exchange Commission (EDGAR)',
+            publishedDate: fileDate,
+            retrievedAt: now,
+            excerpt,
+            epistemicClass: 'independently_verified_fact',
+            verificationStatus: 'independently_verified',
+            reliabilityScore: 95,
+            contentHash,
+            metadata: { form, adsh: src.adsh, cik },
+          };
+        });
+        return { items, status: 'ok' as const, note: `SEC EDGAR returned ${items.length} statutory filing(s).` };
+      } catch {
+        return { items: [], status: 'degraded' as const, note: 'SEC EDGAR response was not valid JSON.' };
+      }
+    },
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** Public RSS / Atom Feed Adapter (SSRF-guarded XML parser) */
@@ -1068,69 +1131,78 @@ export async function fetchPublicRssFeed(
   opts?: { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
 ): Promise<{ items: RetrievedSourceItemV4[]; status: 'ok' | 'degraded' | 'blocked_ssrf'; note: string }> {
   const limit = Math.max(1, Math.min(12, opts?.limit ?? 6));
-  const res = await fetchJsonWithGuard(feedUrl, {
-    timeoutMs: opts?.timeoutMs ?? 6000,
-    headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
-    fetchImpl: opts?.fetchImpl,
-  });
-  if (!res.ok) {
-    const isSsrf = Boolean(res.error?.includes('SSRF_BLOCKED'));
-    return {
-      items: [],
-      status: isSsrf ? 'blocked_ssrf' : 'degraded',
-      note: res.error || `RSS feed returned HTTP ${res.status}`,
-    };
-  }
+  const cacheKey = `src:rss:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${feedUrl.trim()}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_RSS_MS,
+    async () => {
+      const res = await fetchJsonWithGuard(feedUrl, {
+        timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
+        headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
+        fetchImpl: opts?.fetchImpl,
+      });
+      if (!res.ok) {
+        const isSsrf = Boolean(res.error?.includes('SSRF_BLOCKED'));
+        return {
+          items: [],
+          status: (isSsrf ? 'blocked_ssrf' : 'degraded') as 'blocked_ssrf' | 'degraded',
+          note: res.error || `RSS feed returned HTTP ${res.status}`,
+        };
+      }
 
-  const xml = res.body;
-  const now = new Date().toISOString();
-  const extractTag = (block: string, tag: string): string => {
-    const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i'));
-    return (m?.[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  };
+      const xml = res.body;
+      const now = new Date().toISOString();
+      const extractTag = (block: string, tag: string): string => {
+        const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i'));
+        return (m?.[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      };
 
-  const blocks = [
-    ...(xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? []),
-    ...(xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? []),
-  ];
+      const blocks = [
+        ...(xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? []),
+        ...(xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? []),
+      ];
 
-  const feedHost = (() => {
-    try {
-      return new URL(res.finalUrl || feedUrl).hostname.replace(/^www\./, '');
-    } catch {
-      return 'Public RSS Feed';
-    }
-  })();
+      const feedHost = (() => {
+        try {
+          return new URL(res.finalUrl || feedUrl).hostname.replace(/^www\./, '');
+        } catch {
+          return 'Public RSS Feed';
+        }
+      })();
 
-  const items: RetrievedSourceItemV4[] = [];
-  for (const blk of blocks.slice(0, limit)) {
-    const title = extractTag(blk, 'title');
-    if (!title) continue;
-    const linkTag = extractTag(blk, 'link') || blk.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] || feedUrl;
-    const pubRaw = extractTag(blk, 'pubDate') || extractTag(blk, 'published') || extractTag(blk, 'updated');
-    const publishedDate = pubRaw && !Number.isNaN(Date.parse(pubRaw)) ? new Date(pubRaw).toISOString().slice(0, 10) : now.slice(0, 10);
-    const desc = extractTag(blk, 'description') || extractTag(blk, 'summary') || title;
-    const sourcePublisher = extractTag(blk, 'source') || feedHost;
-    const isWire = PR_WIRE_MARKERS.some((m) => `${sourcePublisher} ${title} ${desc}`.toLowerCase().includes(m));
-    const contentHash = hashContent(['rss', title, desc.slice(0, 180)]);
-    items.push({
-      id: `src_rss_${contentHash.slice(0, 10)}`,
-      category: isWire ? 'press_releases_syndication' : 'news_trade_press',
-      adapterKey: 'public_rss_news',
-      title,
-      url: linkTag,
-      publisher: sourcePublisher,
-      publishedDate,
-      retrievedAt: now,
-      excerpt: desc.slice(0, 420),
-      epistemicClass: isWire ? 'company_reported_information' : 'secondary_estimate',
-      verificationStatus: 'unverified_extracted',
-      reliabilityScore: isWire ? 45 : 64,
-      contentHash,
-    });
-  }
+      const items: RetrievedSourceItemV4[] = [];
+      for (const blk of blocks.slice(0, limit)) {
+        const title = extractTag(blk, 'title');
+        if (!title) continue;
+        const linkTag = extractTag(blk, 'link') || blk.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] || feedUrl;
+        const pubRaw = extractTag(blk, 'pubDate') || extractTag(blk, 'published') || extractTag(blk, 'updated');
+        const publishedDate =
+          pubRaw && !Number.isNaN(Date.parse(pubRaw)) ? new Date(pubRaw).toISOString().slice(0, 10) : now.slice(0, 10);
+        const desc = extractTag(blk, 'description') || extractTag(blk, 'summary') || title;
+        const sourcePublisher = extractTag(blk, 'source') || feedHost;
+        const isWire = PR_WIRE_MARKERS.some((m) => `${sourcePublisher} ${title} ${desc}`.toLowerCase().includes(m));
+        const contentHash = hashContent(['rss', title, desc.slice(0, 180)]);
+        items.push({
+          id: `src_rss_${contentHash.slice(0, 10)}`,
+          category: isWire ? 'press_releases_syndication' : 'news_trade_press',
+          adapterKey: 'public_rss_news',
+          title,
+          url: linkTag,
+          publisher: sourcePublisher,
+          publishedDate,
+          retrievedAt: now,
+          excerpt: desc.slice(0, 420),
+          epistemicClass: isWire ? 'company_reported_information' : 'secondary_estimate',
+          verificationStatus: 'unverified_extracted',
+          reliabilityScore: isWire ? 45 : 64,
+          contentHash,
+        });
+      }
 
-  return { items, status: 'ok', note: `Parsed ${items.length} item(s) from RSS/Atom feed (${feedHost}).` };
+      return { items, status: 'ok' as const, note: `Parsed ${items.length} item(s) from RSS/Atom feed (${feedHost}).` };
+    },
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** SSRF-Guarded Company Website Metadata Adapter */
@@ -1143,61 +1215,70 @@ export async function fetchCompanyMetadataUrl(
   jsRenderRequired: boolean;
   note: string;
 }> {
-  const res = await fetchJsonWithGuard(rawUrl, {
-    timeoutMs: opts?.timeoutMs ?? 6000,
-    fetchImpl: opts?.fetchImpl,
-  });
-  if (!res.ok) {
-    const isSsrf = Boolean(res.error?.includes('SSRF_BLOCKED'));
-    return {
-      item: null,
-      status: isSsrf ? 'blocked_ssrf' : 'degraded',
-      jsRenderRequired: false,
-      note: res.error || `HTTP ${res.status}`,
-    };
-  }
-  const parsed = extractCanonicalReadableText(res.body);
-  const jsRenderRequired =
-    parsed.text.length < 120 && /__NEXT_DATA__|id=["']root["']|id=["']app["']|enable javascript/i.test(res.body);
-  const host = (() => {
-    try {
-      return new URL(res.finalUrl || rawUrl).hostname.replace(/^www\./, '');
-    } catch {
-      return rawUrl;
-    }
-  })();
-  const now = new Date().toISOString();
-  const title = parsed.title || host;
-  const excerpt = (parsed.metaDescription || parsed.text).slice(0, 480) || `HTTP 200 fetched from ${host}.`;
-  const contentHash = hashContent(['company_meta', res.finalUrl, excerpt.slice(0, 200)]);
+  const cacheKey = `src:company_meta:${getFetchScopeKey(opts?.fetchImpl)}:${rawUrl.trim()}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_METADATA_MS,
+    async () => {
+      const res = await fetchJsonWithGuard(rawUrl, {
+        timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
+        fetchImpl: opts?.fetchImpl,
+      });
+      if (!res.ok) {
+        const isSsrf = Boolean(res.error?.includes('SSRF_BLOCKED'));
+        return {
+          item: null,
+          status: (isSsrf ? 'blocked_ssrf' : 'degraded') as 'blocked_ssrf' | 'degraded',
+          jsRenderRequired: false,
+          note: res.error || `HTTP ${res.status}`,
+        };
+      }
+      const parsed = extractCanonicalReadableText(res.body);
+      const jsRenderRequired =
+        parsed.text.length < 120 &&
+        /__NEXT_DATA__|id=["']root["']|id=["']app["']|enable javascript/i.test(res.body);
+      const host = (() => {
+        try {
+          return new URL(res.finalUrl || rawUrl).hostname.replace(/^www\./, '');
+        } catch {
+          return rawUrl;
+        }
+      })();
+      const now = new Date().toISOString();
+      const title = parsed.title || host;
+      const excerpt = (parsed.metaDescription || parsed.text).slice(0, 480) || `HTTP 200 fetched from ${host}.`;
+      const contentHash = hashContent(['company_meta', res.finalUrl, excerpt.slice(0, 200)]);
 
-  return {
-    item: {
-      id: `src_web_${contentHash.slice(0, 10)}`,
-      category: 'company_websites_catalogues',
-      adapterKey: 'ssrf_company_metadata',
-      title,
-      url: res.finalUrl || rawUrl,
-      publisher: host,
-      publishedDate: now.slice(0, 10),
-      retrievedAt: now,
-      excerpt,
-      epistemicClass: 'company_reported_information',
-      verificationStatus: 'self_reported_unverified',
-      reliabilityScore: jsRenderRequired ? 45 : 70,
-      contentHash,
-      metadata: {
+      return {
+        item: {
+          id: `src_web_${contentHash.slice(0, 10)}`,
+          category: 'company_websites_catalogues' as const,
+          adapterKey: 'ssrf_company_metadata',
+          title,
+          url: res.finalUrl || rawUrl,
+          publisher: host,
+          publishedDate: now.slice(0, 10),
+          retrievedAt: now,
+          excerpt,
+          epistemicClass: 'company_reported_information' as const,
+          verificationStatus: 'self_reported_unverified' as const,
+          reliabilityScore: jsRenderRequired ? 45 : 70,
+          contentHash,
+          metadata: {
+            jsRenderRequired,
+            extractedCharCount: parsed.text.length,
+            hasPricingSignal: /\b(price|pricing|mrp|₹|\$|subscribe|plan|pack)\b/i.test(parsed.text),
+          },
+        },
+        status: 'ok' as const,
         jsRenderRequired,
-        extractedCharCount: parsed.text.length,
-        hasPricingSignal: /\b(price|pricing|mrp|₹|\$|subscribe|plan|pack)\b/i.test(parsed.text),
-      },
+        note: jsRenderRequired
+          ? `Fetched ${host} but detected JS-only shell (js_render_required; Browserless unconnected).`
+          : `Extracted ${parsed.text.length} chars of public metadata from ${host}.`,
+      };
     },
-    status: 'ok',
-    jsRenderRequired,
-    note: jsRenderRequired
-      ? `Fetched ${host} but detected JS-only shell (js_render_required; Browserless unconnected).`
-      : `Extracted ${parsed.text.length} chars of public metadata from ${host}.`,
-  };
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** Tech-ONLY GitHub Adapter — Refuses execution for non-tech consumer/offline verticals! */
@@ -1217,40 +1298,49 @@ export async function searchGithubTechOnly(
       note: `GitHub skipped for vertical "${vertical}": developer repositories are strictly tech-only and NEVER used as consumer demand proxies.`,
     };
   }
-  const gh = await harvestGithubSearch({
-    query,
-    limit: opts?.limit ?? 4,
-    timeoutMs: opts?.timeoutMs ?? 5500,
-    fetchImpl: opts?.fetchImpl,
-  });
-  const now = new Date().toISOString();
-  const items: RetrievedSourceItemV4[] = gh.signals.map((s) => ({
-    id: `src_gh_${s.fingerprint.slice(0, 10)}`,
-    category: 'developer_code_ecosystems',
-    adapterKey: 'github_tech_only',
-    title: `${s.companyName} (${s.githubRepo || 'GitHub'})`,
-    url: s.sourceUrl,
-    publisher: 'GitHub Public API',
-    publishedDate: s.observedAt.slice(0, 10),
-    retrievedAt: now,
-    excerpt: s.excerpt,
-    epistemicClass: 'primary_source_statement',
-    verificationStatus: 'independently_verified',
-    reliabilityScore: 82,
-    contentHash: s.fingerprint,
-    metadata: {
-      githubRepo: s.githubRepo,
-      githubStars: s.observedMetrics.githubStars,
-      companyName: s.companyName,
-      websiteUrl: s.websiteUrl,
-      note: 'Developer activity only — never commercial revenue proof.',
+  const limit = opts?.limit ?? 4;
+  const cacheKey = `src:github:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_TECH_MS,
+    async () => {
+      const gh = await harvestGithubSearch({
+        query,
+        limit,
+        timeoutMs: opts?.timeoutMs ?? 5500,
+        fetchImpl: opts?.fetchImpl,
+      });
+      const now = new Date().toISOString();
+      const items: RetrievedSourceItemV4[] = gh.signals.map((s) => ({
+        id: `src_gh_${s.fingerprint.slice(0, 10)}`,
+        category: 'developer_code_ecosystems',
+        adapterKey: 'github_tech_only',
+        title: `${s.companyName} (${s.githubRepo || 'GitHub'})`,
+        url: s.sourceUrl,
+        publisher: 'GitHub Public API',
+        publishedDate: s.observedAt.slice(0, 10),
+        retrievedAt: now,
+        excerpt: s.excerpt,
+        epistemicClass: 'primary_source_statement',
+        verificationStatus: 'independently_verified',
+        reliabilityScore: 82,
+        contentHash: s.fingerprint,
+        metadata: {
+          githubRepo: s.githubRepo,
+          githubStars: s.observedMetrics.githubStars,
+          companyName: s.companyName,
+          websiteUrl: s.websiteUrl,
+          note: 'Developer activity only — never commercial revenue proof.',
+        },
+      }));
+      return {
+        items,
+        status: (gh.health.status === 'healthy' ? 'ok' : 'degraded') as 'ok' | 'degraded',
+        note: gh.health.message,
+      };
     },
-  }));
-  return {
-    items,
-    status: gh.health.status === 'healthy' ? 'ok' : 'degraded',
-    note: gh.health.message,
-  };
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** Tech-ONLY Hacker News Adapter — Refuses execution for non-tech verticals! */
@@ -1270,39 +1360,48 @@ export async function searchHackerNewsTechOnly(
       note: `Hacker News skipped for vertical "${vertical}": Show HN is strictly tech-only and NEVER used as a consumer demand proxy.`,
     };
   }
-  const hn = await harvestHackerNewsShowHn({
-    query,
-    limit: opts?.limit ?? 4,
-    timeoutMs: opts?.timeoutMs ?? 5500,
-    fetchImpl: opts?.fetchImpl,
-  });
-  const now = new Date().toISOString();
-  const items: RetrievedSourceItemV4[] = hn.signals.map((s) => ({
-    id: `src_hn_${s.fingerprint.slice(0, 10)}`,
-    category: 'tech_launch_communities',
-    adapterKey: 'hn_tech_only',
-    title: s.companyName,
-    url: s.sourceUrl,
-    publisher: 'Hacker News (Algolia API)',
-    publishedDate: s.observedAt.slice(0, 10),
-    retrievedAt: now,
-    excerpt: s.excerpt,
-    epistemicClass: 'company_reported_information',
-    verificationStatus: 'self_reported_unverified',
-    reliabilityScore: 62,
-    contentHash: s.fingerprint,
-    metadata: {
-      companyName: s.companyName,
-      websiteUrl: s.websiteUrl,
-      githubRepo: s.githubRepo,
-      hnPoints: s.observedMetrics.hnPoints,
+  const limit = opts?.limit ?? 4;
+  const cacheKey = `src:hn:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_TECH_MS,
+    async () => {
+      const hn = await harvestHackerNewsShowHn({
+        query,
+        limit,
+        timeoutMs: opts?.timeoutMs ?? 5500,
+        fetchImpl: opts?.fetchImpl,
+      });
+      const now = new Date().toISOString();
+      const items: RetrievedSourceItemV4[] = hn.signals.map((s) => ({
+        id: `src_hn_${s.fingerprint.slice(0, 10)}`,
+        category: 'tech_launch_communities',
+        adapterKey: 'hn_tech_only',
+        title: s.companyName,
+        url: s.sourceUrl,
+        publisher: 'Hacker News (Algolia API)',
+        publishedDate: s.observedAt.slice(0, 10),
+        retrievedAt: now,
+        excerpt: s.excerpt,
+        epistemicClass: 'company_reported_information',
+        verificationStatus: 'self_reported_unverified',
+        reliabilityScore: 62,
+        contentHash: s.fingerprint,
+        metadata: {
+          companyName: s.companyName,
+          websiteUrl: s.websiteUrl,
+          githubRepo: s.githubRepo,
+          hnPoints: s.observedMetrics.hnPoints,
+        },
+      }));
+      return {
+        items,
+        status: (hn.health.status === 'healthy' ? 'ok' : 'degraded') as 'ok' | 'degraded',
+        note: hn.health.message,
+      };
     },
-  }));
-  return {
-    items,
-    status: hn.health.status === 'healthy' ? 'ok' : 'degraded',
-    note: hn.health.message,
-  };
+    { shouldCache: (r) => r.status === 'ok' }
+  );
 }
 
 /** Credential-gated licensed provider query — honestly returns 'unconnected' when key is absent! */
@@ -1330,131 +1429,147 @@ export async function queryLicensedProviderIfConfigured(
 
   const limit = Math.max(1, Math.min(10, opts?.limit ?? 5));
   const fetchImpl = opts?.fetchImpl ?? fetch;
-  const now = new Date().toISOString();
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_LICENSED_ADAPTER_TIMEOUT_MS;
 
   if (providerKey === 'tavily_search') {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 8000);
-    try {
-      const res = await fetchImpl('https://api.tavily.com/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: process.env.TAVILY_API_KEY,
-          query,
-          max_results: limit,
-          search_depth: 'basic',
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        return { items: [], status: 'degraded', note: `Tavily API returned HTTP ${res.status}.` };
-      }
-      const data = (await res.json()) as {
-        results?: Array<{ title?: string; url?: string; content?: string; published_date?: string }>;
-      };
-      const items: RetrievedSourceItemV4[] = (data.results ?? [])
-        .filter((r) => Boolean(r.url && r.title))
-        .map((r) => {
-          const url = String(r.url);
-          const title = String(r.title);
-          const excerpt = String(r.content || title).slice(0, 1500);
-          const host = (() => {
-            try {
-              return new URL(url).hostname.replace(/^www\./, '');
-            } catch {
-              return 'Web Source';
-            }
-          })();
-          const isWire = PR_WIRE_MARKERS.some((m) => `${host} ${title} ${excerpt}`.toLowerCase().includes(m));
-          const contentHash = hashContent(['tavily', url, title]);
-          return {
-            id: `src_tav_${contentHash.slice(0, 10)}`,
-            category: isWire ? 'press_releases_syndication' : 'market_research_reports',
-            adapterKey: 'tavily_search',
-            title,
-            url,
-            publisher: host,
-            publishedDate: r.published_date?.slice(0, 10) || now.slice(0, 10),
-            retrievedAt: now,
-            excerpt,
-            epistemicClass: isWire ? 'company_reported_information' : 'secondary_estimate',
-            verificationStatus: 'unverified_extracted',
-            reliabilityScore: isWire ? 45 : 68,
-            contentHash,
+    const cacheKey = `src:tavily:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+    return cachedDeduplicatedFetch(
+      cacheKey,
+      CACHE_TTL_LICENSED_MS,
+      async () => {
+        const now = new Date().toISOString();
+        const { signal, cleanup } = createBoundedTimeoutSignal(timeoutMs);
+        try {
+          const res = await fetchImpl('https://api.tavily.com/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              api_key: process.env.TAVILY_API_KEY,
+              query,
+              max_results: limit,
+              search_depth: 'basic',
+            }),
+            signal,
+          });
+          if (!res.ok) {
+            return { items: [], status: 'degraded' as const, note: `Tavily API returned HTTP ${res.status}.` };
+          }
+          const data = (await res.json()) as {
+            results?: Array<{ title?: string; url?: string; content?: string; published_date?: string }>;
           };
-        });
-      return { items, status: 'ok', note: `Tavily returned ${items.length} web research result(s).` };
-    } catch (err) {
-      return {
-        items: [],
-        status: 'degraded',
-        note: `Tavily query error: ${err instanceof Error ? err.message : 'network error'}`,
-      };
-    } finally {
-      clearTimeout(timer);
-    }
+          const items: RetrievedSourceItemV4[] = (data.results ?? [])
+            .filter((r) => Boolean(r.url && r.title))
+            .map((r) => {
+              const url = String(r.url);
+              const title = String(r.title);
+              const excerpt = String(r.content || title).slice(0, 1500);
+              const host = (() => {
+                try {
+                  return new URL(url).hostname.replace(/^www\./, '');
+                } catch {
+                  return 'Web Source';
+                }
+              })();
+              const isWire = PR_WIRE_MARKERS.some((m) => `${host} ${title} ${excerpt}`.toLowerCase().includes(m));
+              const contentHash = hashContent(['tavily', url, title]);
+              return {
+                id: `src_tav_${contentHash.slice(0, 10)}`,
+                category: isWire ? 'press_releases_syndication' : 'market_research_reports',
+                adapterKey: 'tavily_search',
+                title,
+                url,
+                publisher: host,
+                publishedDate: r.published_date?.slice(0, 10) || now.slice(0, 10),
+                retrievedAt: now,
+                excerpt,
+                epistemicClass: isWire ? 'company_reported_information' : 'secondary_estimate',
+                verificationStatus: 'unverified_extracted',
+                reliabilityScore: isWire ? 45 : 68,
+                contentHash,
+              };
+            });
+          return { items, status: 'ok' as const, note: `Tavily returned ${items.length} web research result(s).` };
+        } catch (err) {
+          return {
+            items: [],
+            status: 'degraded' as const,
+            note: `Tavily query error: ${err instanceof Error ? err.message : 'network error'}`,
+          };
+        } finally {
+          cleanup();
+        }
+      },
+      { shouldCache: (r) => r.status === 'ok' }
+    );
   }
 
   if (providerKey === 'exa_search') {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 8000);
-    try {
-      const res = await fetchImpl('https://api.exa.ai/search', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': process.env.EXA_API_KEY || '',
-        },
-        body: JSON.stringify({ query, numResults: limit, contents: { text: { maxCharacters: 450 } } }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        return { items: [], status: 'degraded', note: `Exa API returned HTTP ${res.status}.` };
-      }
-      const data = (await res.json()) as {
-        results?: Array<{ title?: string; url?: string; text?: string; publishedDate?: string }>;
-      };
-      const items: RetrievedSourceItemV4[] = (data.results ?? [])
-        .filter((r) => Boolean(r.url))
-        .map((r) => {
-          const url = String(r.url);
-          const title = String(r.title || url);
-          const excerpt = String(r.text || title).slice(0, 450);
-          const host = (() => {
-            try {
-              return new URL(url).hostname.replace(/^www\./, '');
-            } catch {
-              return 'Exa Web Source';
-            }
-          })();
-          const contentHash = hashContent(['exa', url, title]);
-          return {
-            id: `src_exa_${contentHash.slice(0, 10)}`,
-            category: 'market_research_reports',
-            adapterKey: 'exa_search',
-            title,
-            url,
-            publisher: host,
-            publishedDate: r.publishedDate?.slice(0, 10) || now.slice(0, 10),
-            retrievedAt: now,
-            excerpt,
-            epistemicClass: 'secondary_estimate',
-            verificationStatus: 'unverified_extracted',
-            reliabilityScore: 70,
-            contentHash,
+    const cacheKey = `src:exa:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+    return cachedDeduplicatedFetch(
+      cacheKey,
+      CACHE_TTL_LICENSED_MS,
+      async () => {
+        const now = new Date().toISOString();
+        const { signal, cleanup } = createBoundedTimeoutSignal(timeoutMs);
+        try {
+          const res = await fetchImpl('https://api.exa.ai/search', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': process.env.EXA_API_KEY || '',
+            },
+            body: JSON.stringify({ query, numResults: limit, contents: { text: { maxCharacters: 450 } } }),
+            signal,
+          });
+          if (!res.ok) {
+            return { items: [], status: 'degraded' as const, note: `Exa API returned HTTP ${res.status}.` };
+          }
+          const data = (await res.json()) as {
+            results?: Array<{ title?: string; url?: string; text?: string; publishedDate?: string }>;
           };
-        });
-      return { items, status: 'ok', note: `Exa returned ${items.length} neural research result(s).` };
-    } catch (err) {
-      return {
-        items: [],
-        status: 'degraded',
-        note: `Exa query error: ${err instanceof Error ? err.message : 'network error'}`,
-      };
-    } finally {
-      clearTimeout(timer);
-    }
+          const items: RetrievedSourceItemV4[] = (data.results ?? [])
+            .filter((r) => Boolean(r.url))
+            .map((r) => {
+              const url = String(r.url);
+              const title = String(r.title || url);
+              const excerpt = String(r.text || title).slice(0, 450);
+              const host = (() => {
+                try {
+                  return new URL(url).hostname.replace(/^www\./, '');
+                } catch {
+                  return 'Exa Web Source';
+                }
+              })();
+              const contentHash = hashContent(['exa', url, title]);
+              return {
+                id: `src_exa_${contentHash.slice(0, 10)}`,
+                category: 'market_research_reports',
+                adapterKey: 'exa_search',
+                title,
+                url,
+                publisher: host,
+                publishedDate: r.publishedDate?.slice(0, 10) || now.slice(0, 10),
+                retrievedAt: now,
+                excerpt,
+                epistemicClass: 'secondary_estimate',
+                verificationStatus: 'unverified_extracted',
+                reliabilityScore: 70,
+                contentHash,
+              };
+            });
+          return { items, status: 'ok' as const, note: `Exa returned ${items.length} neural research result(s).` };
+        } catch (err) {
+          return {
+            items: [],
+            status: 'degraded' as const,
+            note: `Exa query error: ${err instanceof Error ? err.message : 'network error'}`,
+          };
+        } finally {
+          cleanup();
+        }
+      },
+      { shouldCache: (r) => r.status === 'ok' }
+    );
   }
 
   return {
@@ -1464,52 +1579,79 @@ export async function queryLicensedProviderIfConfigured(
   };
 }
 
-/** Persists retrieved sources durably into V4 normalized `sources` table. */
+/**
+ * Persists retrieved sources durably into V4 normalized `sources` table.
+ * Uses deduplicated multi-row batched INSERT statements inside a single DB transaction
+ * to collapse N individual upserts into 1–2 PostgreSQL/SQLite round-trips.
+ */
 export async function persistRetrievedSources(
   principal: RequestPrincipal,
   sources: RetrievedSourceItemV4[]
 ): Promise<number> {
   if (sources.length === 0) return 0;
-  const db = await getRelationalDb();
-  let written = 0;
-  const BATCH_SIZE = 8;
-  for (let i = 0; i < sources.length; i += BATCH_SIZE) {
-    const batch = sources.slice(i, i + BATCH_SIZE);
-    await Promise.all(
-      batch.map((s) =>
-        db.query(
-          `INSERT INTO sources (
-            id, org_id, category, title, url, publisher, syndication_group_id,
-            published_date, retrieved_at, reliability_score, access_status, content_hash, metadata_json
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-          ON CONFLICT (id) DO UPDATE SET
-            syndication_group_id = excluded.syndication_group_id,
-            reliability_score = excluded.reliability_score,
-            metadata_json = excluded.metadata_json`,
-          [
-            s.id,
-            principal.orgId,
-            s.category,
-            s.title,
-            s.url || null,
-            s.publisher,
-            s.syndicationGroupId || null,
-            s.publishedDate,
-            s.retrievedAt,
-            s.reliabilityScore,
-            s.isSyndicatedCopy ? 'syndicated_duplicate' : 'retrieved',
-            s.contentHash,
-            JSON.stringify({
-              adapterKey: s.adapterKey,
-              epistemicClass: s.epistemicClass,
-              verificationStatus: s.verificationStatus,
-              ...(s.metadata ?? {}),
-            }),
-          ]
-        )
-      )
-    );
-    written += batch.length;
+
+  // Deduplicate by primary key `id` so a multi-row PostgreSQL ON CONFLICT DO UPDATE
+  // never attempts to update the same row twice in a single statement.
+  const dedupedById = new Map<string, RetrievedSourceItemV4>();
+  for (const s of sources) {
+    dedupedById.set(s.id, s);
   }
-  return written;
+  const uniqueSources = [...dedupedById.values()];
+  if (uniqueSources.length === 0) return 0;
+
+  const db = await getRelationalDb();
+  await ensureOrgExists(db, principal.orgId);
+
+  const COLS_PER_ROW = 13;
+  const CHUNK_SIZE = 25; // 25 * 13 = 325 bind parameters per statement (safe for PG & SQLite)
+
+  await db.transaction(async (tx) => {
+    for (let offset = 0; offset < uniqueSources.length; offset += CHUNK_SIZE) {
+      const chunk = uniqueSources.slice(offset, offset + CHUNK_SIZE);
+      const placeholders: string[] = [];
+      const params: unknown[] = [];
+
+      for (let i = 0; i < chunk.length; i += 1) {
+        const s = chunk[i];
+        const base = i * COLS_PER_ROW;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13})`
+        );
+        params.push(
+          s.id,
+          principal.orgId,
+          s.category,
+          s.title,
+          s.url || null,
+          s.publisher,
+          s.syndicationGroupId || null,
+          s.publishedDate,
+          s.retrievedAt,
+          s.reliabilityScore,
+          s.isSyndicatedCopy ? 'syndicated_duplicate' : 'retrieved',
+          s.contentHash,
+          JSON.stringify({
+            adapterKey: s.adapterKey,
+            epistemicClass: s.epistemicClass,
+            verificationStatus: s.verificationStatus,
+            ...(s.metadata ?? {}),
+          })
+        );
+      }
+
+      await tx.query(
+        `INSERT INTO sources (
+          id, org_id, category, title, url, publisher, syndication_group_id,
+          published_date, retrieved_at, reliability_score, access_status, content_hash, metadata_json
+        ) VALUES ${placeholders.join(',')}
+        ON CONFLICT (id) DO UPDATE SET
+          syndication_group_id = excluded.syndication_group_id,
+          reliability_score = excluded.reliability_score,
+          metadata_json = excluded.metadata_json`,
+        params
+      );
+    }
+  });
+
+  return uniqueSources.length;
 }

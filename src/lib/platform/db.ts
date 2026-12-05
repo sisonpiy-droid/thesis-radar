@@ -343,7 +343,10 @@ INSERT OR IGNORE INTO ascension_schema_migrations (version) VALUES ('0002_ascens
 
 let activeDb: RelationalDb | null = null;
 let activeDbPath = '';
+let activePgUrl = '';
 let activePgPool: Pool | null = null;
+let pgInitPromise: Promise<RelationalDb> | null = null;
+let sqliteInitPromise: Promise<RelationalDb> | null = null;
 let lastPgError: string | null = null;
 
 export function getDatabaseStatus(): DatabaseStatus {
@@ -421,6 +424,7 @@ async function createSqliteAdapter(dbFilePath: string): Promise<RelationalDb> {
   const sqlite = new DatabaseSync(dbFilePath);
   sqlite.exec('PRAGMA foreign_keys = ON;');
   sqlite.exec('PRAGMA journal_mode = WAL;');
+  sqlite.exec('PRAGMA synchronous = NORMAL;');
   sqlite.exec('PRAGMA busy_timeout = 5000;');
   sqlite.exec(SQLITE_SCHEMA_DDL);
   const v4SqlPath = path.join(process.cwd(), 'db', 'migrations', '0003_ascension_v4_intelligence.sql');
@@ -428,37 +432,59 @@ async function createSqliteAdapter(dbFilePath: string): Promise<RelationalDb> {
     sqlite.exec(pgMigrationToSqliteDdl(fs.readFileSync(v4SqlPath, 'utf-8')));
   }
 
+  const baseQuery = async <T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<SqlResult<T>> => {
+    const converted = pgSqlToSqlite(sql);
+    const bound = normalizeSqliteParams(params);
+    const trimmed = converted.trim().toUpperCase();
+    const stmt = sqlite.prepare(converted);
+    if (trimmed.startsWith('SELECT') || trimmed.startsWith('WITH') || trimmed.includes('RETURNING')) {
+      const rows = stmt.all(...bound) as T[];
+      return { rows, rowCount: rows.length };
+    }
+    const res = stmt.run(...bound);
+    return { rows: [], rowCount: Number(res.changes ?? 0) };
+  };
+
+  const baseExec = async (sql: string): Promise<void> => {
+    sqlite.exec(pgSqlToSqlite(sql));
+  };
+
+  let txQueue: Promise<unknown> = Promise.resolve();
+  const txAdapter: RelationalDb = {
+    kind: 'sqlite',
+    query: baseQuery,
+    exec: baseExec,
+    async transaction<T>(inner: (innerTx: RelationalDb) => Promise<T>): Promise<T> {
+      return inner(txAdapter);
+    },
+  };
+
   const adapter: RelationalDb = {
     kind: 'sqlite',
-    async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<SqlResult<T>> {
-      const converted = pgSqlToSqlite(sql);
-      const bound = normalizeSqliteParams(params);
-      const trimmed = converted.trim().toUpperCase();
-      const stmt = sqlite.prepare(converted);
-      if (trimmed.startsWith('SELECT') || trimmed.startsWith('WITH') || trimmed.includes('RETURNING')) {
-        const rows = stmt.all(...bound) as T[];
-        return { rows, rowCount: rows.length };
-      }
-      const res = stmt.run(...bound);
-      return { rows: [], rowCount: Number(res.changes ?? 0) };
-    },
-    async exec(sql: string): Promise<void> {
-      sqlite.exec(pgSqlToSqlite(sql));
-    },
+    query: baseQuery,
+    exec: baseExec,
     async transaction<T>(fn: (tx: RelationalDb) => Promise<T>): Promise<T> {
-      sqlite.exec('BEGIN IMMEDIATE;');
-      try {
-        const result = await fn(adapter);
-        sqlite.exec('COMMIT;');
-        return result;
-      } catch (err) {
+      const runTx = async (): Promise<T> => {
+        sqlite.exec('BEGIN IMMEDIATE;');
         try {
-          sqlite.exec('ROLLBACK;');
-        } catch {
-          // Ignore rollback failure if already aborted
+          const result = await fn(txAdapter);
+          sqlite.exec('COMMIT;');
+          return result;
+        } catch (err) {
+          try {
+            sqlite.exec('ROLLBACK;');
+          } catch {
+            // Ignore rollback failure if already aborted
+          }
+          throw err;
         }
-        throw err;
-      }
+      };
+      const next = txQueue.then(runTx, runTx);
+      txQueue = next.catch(() => undefined);
+      return next;
     },
   };
 
@@ -484,9 +510,10 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
   const isNeon = connectionString.includes('.neon.tech') || connectionString.includes('sslmode=require');
   const pool = new PgPool({
     connectionString,
-    max: Number(process.env.PG_POOL_MAX || 8),
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    max: Number(process.env.PG_POOL_MAX || 6),
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 8_000,
+    allowExitOnIdle: true,
     ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
   });
 
@@ -568,15 +595,36 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
 export async function getDb(): Promise<RelationalDb> {
   const pgUrl = process.env.DATABASE_URL?.trim();
   if (pgUrl) {
-    if (activeDb && activeDb.kind === 'postgresql') return activeDb;
-    try {
-      lastPgError = null;
-      activeDb = await createPostgresAdapter(pgUrl);
+    if (activeDb && activeDb.kind === 'postgresql' && activePgUrl === pgUrl) {
       return activeDb;
-    } catch (err) {
-      lastPgError = err instanceof Error ? err.message : 'PostgreSQL connection failed';
-      throw new Error(`DATABASE_CONNECTION_FAILED: ${lastPgError}`);
     }
+    if (pgInitPromise && activePgUrl === pgUrl) {
+      return pgInitPromise;
+    }
+    if (activePgPool && activePgUrl !== pgUrl) {
+      await activePgPool.end().catch(() => undefined);
+      activePgPool = null;
+      activeDb = null;
+    }
+    activePgUrl = pgUrl;
+    lastPgError = null;
+    const init = createPostgresAdapter(pgUrl)
+      .then((adapter) => {
+        activeDb = adapter;
+        return adapter;
+      })
+      .catch((err) => {
+        lastPgError = err instanceof Error ? err.message : 'PostgreSQL connection failed';
+        activePgUrl = '';
+        throw new Error(`DATABASE_CONNECTION_FAILED: ${lastPgError}`);
+      })
+      .finally(() => {
+        if (pgInitPromise === init) {
+          pgInitPromise = null;
+        }
+      });
+    pgInitPromise = init;
+    return init;
   }
 
   // Fail closed when strict production DB mode is explicitly requested
@@ -590,19 +638,39 @@ export async function getDb(): Promise<RelationalDb> {
   if (activeDb && activeDb.kind === 'sqlite' && activeDbPath === targetPath) {
     return activeDb;
   }
+  if (sqliteInitPromise && activeDbPath === targetPath) {
+    return sqliteInitPromise;
+  }
   activeDbPath = targetPath;
-  activeDb = await createSqliteAdapter(targetPath);
-  return activeDb;
+  const init = createSqliteAdapter(targetPath)
+    .then((adapter) => {
+      activeDb = adapter;
+      return adapter;
+    })
+    .catch((err) => {
+      activeDbPath = '';
+      throw err;
+    })
+    .finally(() => {
+      if (sqliteInitPromise === init) {
+        sqliteInitPromise = null;
+      }
+    });
+  sqliteInitPromise = init;
+  return init;
 }
 
 export const getRelationalDb = getDb;
 
 export async function resetDbConnectionForTest(): Promise<void> {
+  pgInitPromise = null;
+  sqliteInitPromise = null;
   if (activePgPool) {
     await activePgPool.end().catch(() => undefined);
     activePgPool = null;
   }
   activeDb = null;
   activeDbPath = '';
+  activePgUrl = '';
   lastPgError = null;
 }

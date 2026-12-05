@@ -21,6 +21,7 @@ import {
   computeVentureReturnModel,
   runRobustnessLaboratory,
 } from './financialLab';
+import { getActiveFundDnaMandate } from './fundDnaStore';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { normalizeRubricCriteria, rerankCompaniesWithRubric } from './rubricStudio';
 import { getOrgThesis, saveOrgThesis } from './thesisGenerator';
@@ -28,14 +29,32 @@ import { TOYS_REFERENCE_CASE_ID } from './toysReferenceCase';
 import type {
   EvidenceRegisterItem,
   EvidenceTag,
+  InvestmentRubric,
   MarketSizingInput,
+  MarketSizingModel,
   RefinableSectionKey,
   RubricCriterion,
+  ScoredCompanyRecord,
   SectionRefinementLogEntry,
   ThesisDocument,
   UnitEconomicsInput,
+  UnitEconomicsModel,
   VentureReturnInput,
+  VentureReturnModel,
 } from './v3Types';
+import type {
+  DevilsAdvocateQuestionV5,
+  DevilsAdvocateReviewV5,
+  EpistemicFourClassV5,
+  FundDnaMandateV4,
+  IndustryVerticalV4,
+  MandateAlignmentReportV5,
+  MandateDimensionCheckV5,
+  NonObviousInsightV5,
+  ResearchDepthBriefV5,
+  ThesisAssassinationReportV4,
+  ValueChainLayerV5,
+} from './v4Types';
 
 export const REFINABLE_SECTIONS = [
   'executive_summary',
@@ -49,12 +68,30 @@ export const REFINABLE_SECTIONS = [
   'go_no_go_decision',
 ] as const;
 
-export type RefinableSection = (typeof REFINABLE_SECTIONS)[number];
+export const V5_REFINABLE_SECTIONS = [
+  'v5DevilsAdvocate',
+  'v5MandateAlignment',
+  'v5ResearchDepth',
+] as const;
 
-const REFINABLE_SET = new Set<string>(REFINABLE_SECTIONS);
+export const ALL_REFINABLE_SECTIONS = [
+  ...REFINABLE_SECTIONS,
+  ...V5_REFINABLE_SECTIONS,
+] as const;
+
+export type CoreRefinableSection = (typeof REFINABLE_SECTIONS)[number];
+export type V5RefinableSection = (typeof V5_REFINABLE_SECTIONS)[number];
+export type RefinableSection = CoreRefinableSection | V5RefinableSection;
+
+const ALL_REFINABLE_SET = new Set<string>(ALL_REFINABLE_SECTIONS);
+const V5_REFINABLE_SET = new Set<string>(V5_REFINABLE_SECTIONS);
+
+export function isV5RefinableSection(val: unknown): val is V5RefinableSection {
+  return typeof val === 'string' && V5_REFINABLE_SET.has(val);
+}
 
 export function isRefinableSection(val: unknown): val is RefinableSection {
-  return typeof val === 'string' && REFINABLE_SET.has(val);
+  return typeof val === 'string' && ALL_REFINABLE_SET.has(val);
 }
 
 export interface FollowUpAnswer {
@@ -113,6 +150,9 @@ const SECTION_KEYWORDS: Record<RefinableSection, string[]> = {
   risks_and_bear_case: ['risk', 'bear', 'red team', 'assassination', 'downside', 'contradiction', 'tariff', 'loss', 'failure', 'challenge'],
   exits_and_returns: ['exit', 'moic', 'return', 'valuation', 'dilution', 'comparable', 'multiple', 'acquired', 'fund', 'cheque', 'post-money', 'breakout'],
   go_no_go_decision: ['go', 'no-go', 'kill', 'gate', 'falsification', 'walk-away', 'decision', 'investable', 'hurdle', 'condition'],
+  v5DevilsAdvocate: ["devil's advocate", 'devils advocate', 'seven-point', '7-point', 'skepticism', 'grilling', 'why not invest', 'disconfirmation'],
+  v5MandateAlignment: ['mandate alignment', 'mandate fit', 'fund dna', 'outside mandate', 'valuation cap', 'gross margin floor', 'mandate exclusion'],
+  v5ResearchDepth: ['research depth', '30-second brief', 'thirty-second', 'non-obvious insight', 'profit pool', 'epistemic breakdown', 'buyer behavior'],
 };
 
 const STOP_WORDS = new Set([
@@ -188,7 +228,7 @@ function inferSectionFromRequest(req: RefineThesisSectionRequest): RefinableSect
   const text = `${req.question ?? ''} ${req.refinementInstruction ?? ''} ${patch.customRefinementNote ?? ''}`.toLowerCase();
   let bestSection: RefinableSection = 'executive_summary';
   let bestHits = 0;
-  for (const sec of REFINABLE_SECTIONS) {
+  for (const sec of ALL_REFINABLE_SECTIONS) {
     const hits = SECTION_KEYWORDS[sec].reduce((acc, kw) => acc + (text.includes(kw) ? 1 : 0), 0);
     if (hits > bestHits) {
       bestHits = hits;
@@ -252,6 +292,27 @@ function extractSectionSummaryText(thesis: ThesisDocument, section: RefinableSec
       return `Exits & Venture Returns: Cheque ${sym}${thesis.ventureReturns.input.checkSize} ${unit} at ${sym}${thesis.ventureReturns.input.entryPostMoney} ${unit} post (${thesis.ventureReturns.initialOwnershipPct}% initial ownership), Probability-Weighted Expected MOIC ${thesis.ventureReturns.expectedMoic.toFixed(2)}x (Expected Proceeds ${sym}${thesis.ventureReturns.expectedProceeds.toFixed(1)} ${unit}). Entry sensitivity: ${thesis.ventureReturns.entryPriceSensitivity.map((e) => `${sym}${e.entryPostMoney}${unit}->${e.expectedMoic.toFixed(2)}x`).join(', ')}. Comparables: ${thesis.exitComparables.map((c) => `${c.transaction}: ${c.figure} [${c.tag}]`).join(' | ')}`;
     case 'go_no_go_decision':
       return `Go / No-Go Decision & Kill Conditions: Verdict=${thesis.investabilityVerdict ?? 'investable_conditional'}. Framework (${thesis.sectorFramework.frameworkName}): ${thesis.sectorFramework.gates.map((g) => `${g.code} ${g.label}: ${g.revisedGate}`).join(' | ')}. Kill Conditions: ${thesis.centralThesis.falsificationConditions.slice(0, 5).join(' | ')}`;
+    case 'v5DevilsAdvocate': {
+      const da = thesis.v5DevilsAdvocate;
+      if (da) {
+        return `Devil's Advocate 7-Point Review: Skepticism ${da.overallSkepticismScore}/100, Verdict Impact=${da.verdictImpact}, Fatal Flaws=${da.fatalFlawsCount}, Unresolved Contradictions=${da.unresolvedContradictionsCount}. Summary: ${da.executiveBearSummary} Top Challenges: ${da.sevenPointChallenge.slice(0, 3).map((q) => `[${q.severity.toUpperCase()}] ${q.question} -> ${q.answer}`).join(' | ')}`;
+      }
+      return `Devil's Advocate 7-Point Review (derived): Verdict=${thesis.investabilityVerdict ?? thesis.v4Assassination?.investabilityVerdict ?? 'investable_conditional'}, Fatal Flaws=${thesis.v4Assassination?.fatalFlaws.length ?? 0}, Unresolved Contradictions=${thesis.unresolvedContradictions.length}.`;
+    }
+    case 'v5MandateAlignment': {
+      const ma = thesis.v5MandateAlignment;
+      if (ma) {
+        return `Mandate Alignment (${ma.fundName}): Fit Score ${ma.overallFitScore}/100, Verdict=${ma.alignmentVerdict}, Excluded=${ma.excludedByMandate}, Action=${ma.recommendedAction}. Headline: ${ma.partnerHeadline}. Checks: ${ma.dimensionChecks.map((d) => `${d.label}=${d.status}(${d.score})`).join(', ')}.`;
+      }
+      return `Mandate Alignment (${thesis.rubric.fundParameters.fundName}): Stage=${thesis.rubric.fundParameters.stageFocus}, Geography=${thesis.rubric.fundParameters.geographyFocus}, Cheque=${sym}${thesis.rubric.fundParameters.checkSize}${unit} @ ${sym}${thesis.rubric.fundParameters.entryPostMoney}${unit} post.`;
+    }
+    case 'v5ResearchDepth': {
+      const rd = thesis.v5ResearchDepth;
+      if (rd) {
+        return `Research Depth Brief (${rd.vertical}): Hypothesis: ${rd.thirtySecondBrief.oneSentenceHypothesis} Structural Catch: ${rd.thirtySecondBrief.structuralCatch} First Move: ${rd.thirtySecondBrief.recommendedFirstMove}. Value Chain Layers (${rd.valueChainLayers.length}), Non-Obvious Insights (${rd.nonObviousInsights.length}), Epistemic Mix: ${rd.epistemicBreakdown.verifiedFacts} verified, ${rd.epistemicBreakdown.estimates} estimates, ${rd.epistemicBreakdown.assumptions} assumptions, ${rd.epistemicBreakdown.unknowns} unknowns.`;
+      }
+      return `Research Depth Brief: Non-Consensus View: ${thesis.centralThesis.nonConsensusView.headline} — ${thesis.centralThesis.nonConsensusView.explanation}. Value Chain Layers (${thesis.centralThesis.valueAccrualTable.length}).`;
+    }
   }
 }
 
@@ -436,6 +497,243 @@ function buildDeterministicGroundedAnswer(
   };
 }
 
+function deduplicateSentences(text: string): string {
+  const paragraphs = text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const cleanedParagraphs: string[] = [];
+
+  for (const para of paragraphs) {
+    const sentences = para.split(/(?<=[.!?])\s+/);
+    const kept: string[] = [];
+    for (const s of sentences) {
+      const trimmed = s.trim();
+      if (!trimmed) continue;
+      const norm = trimmed.toLowerCase().replace(/\s+/g, ' ');
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      kept.push(trimmed);
+    }
+    if (kept.length > 0) {
+      cleanedParagraphs.push(kept.join(' '));
+    }
+  }
+  return cleanedParagraphs.join('\n\n');
+}
+
+function stripHallucinatedEvidenceIds(text: string, validIds: Set<string>): string {
+  return text
+    .replace(/\[((?:EV|ev)-[A-Za-z0-9_-]+)\]/g, (full, id: string) =>
+      validIds.has(id) ? full : ''
+    )
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
+}
+
+function applyNonRepeatingRefinementTag(
+  baseText: string,
+  nextVersion: number,
+  noteText: string,
+  fallbackTag?: string
+): string {
+  const stripped = baseText
+    .replace(
+      /\s*\[(?:Section Refinement|Refined|Value-chain & channel review refined|Moat audit refined)[^\]]*\]\s*$/gi,
+      ''
+    )
+    .trim();
+  const tag = noteText
+    ? ` [Section Refinement v${nextVersion}: ${noteText}]`
+    : fallbackTag
+      ? ` ${fallbackTag}`
+      : '';
+  return `${stripped}${tag}`;
+}
+
+function normalizeListKey(item: string): string {
+  return item
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/^Partner[^:]*:\s*/i, '')
+    .replace(/^PARTNER KILL GATE[^:]*:\s*/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function dedupeStringList(items: string[], maxItems?: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = normalizeListKey(clean);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (maxItems && out.length >= maxItems) break;
+  }
+  return out;
+}
+
+const VALID_RUBRIC_KEYS = new Set(['RQ', 'MO', 'UE', 'CA', 'FM', 'DA', 'VF']);
+
+function assertFiniteRange(
+  name: string,
+  val: unknown,
+  min: number,
+  max: number
+): void {
+  if (val === undefined) return;
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
+    throw new Error(`INVALID_PAYLOAD: ${name} must be a finite number.`);
+  }
+  if (val < min || val > max) {
+    throw new Error(`INVALID_PAYLOAD: ${name} (${val}) must be between ${min} and ${max}.`);
+  }
+}
+
+function validateRefineRequestPayload(
+  request: RefineThesisSectionRequest,
+  patch: RefineAssumptionPatch,
+  existing: ThesisDocument
+): void {
+  if (request.mode !== undefined && request.mode !== 'ask' && request.mode !== 'regenerate') {
+    throw new Error(
+      `INVALID_REQUEST: mode must be "ask" or "regenerate" (received "${String(request.mode)}").`
+    );
+  }
+
+  for (const [field, raw] of [
+    ['question', request.question],
+    ['refinementInstruction', request.refinementInstruction],
+    ['customRefinementNote', patch.customRefinementNote],
+    ['changeReason', request.changeReason],
+  ] as const) {
+    if (raw !== undefined) {
+      if (typeof raw !== 'string') {
+        throw new Error(`INVALID_PAYLOAD: ${field} must be a string.`);
+      }
+      if (raw.trim().length > 1200) {
+        throw new Error(`INVALID_PAYLOAD: ${field} exceeds maximum length of 1200 characters.`);
+      }
+    }
+  }
+
+  if (patch.marketSizingInput !== undefined) {
+    if (!patch.marketSizingInput || typeof patch.marketSizingInput !== 'object') {
+      throw new Error('INVALID_PAYLOAD: marketSizingInput must be an object.');
+    }
+    const ms = patch.marketSizingInput;
+    assertFiniteRange('marketSizingInput.baseMarketRetailValue', ms.baseMarketRetailValue, 0, 1e9);
+    assertFiniteRange('marketSizingInput.targetBrandNetRevenue', ms.targetBrandNetRevenue, 0, 1e9);
+    assertFiniteRange('marketSizingInput.totalPopulationM', ms.totalPopulationM, 0, 1e6);
+    assertFiniteRange('marketSizingInput.baseYear', ms.baseYear, 1990, 2100);
+    assertFiniteRange('marketSizingInput.horizonYear', ms.horizonYear, 1995, 2120);
+    const effBaseYear = ms.baseYear ?? existing.marketSizing.input.baseYear;
+    const effHorizonYear = ms.horizonYear ?? existing.marketSizing.input.horizonYear;
+    if (effHorizonYear <= effBaseYear) {
+      throw new Error(
+        `INVALID_PAYLOAD: horizonYear (${effHorizonYear}) must be strictly greater than baseYear (${effBaseYear}).`
+      );
+    }
+    if (ms.scenarios !== undefined) {
+      if (!Array.isArray(ms.scenarios) || ms.scenarios.length !== 3) {
+        throw new Error('INVALID_PAYLOAD: marketSizingInput.scenarios must contain exactly 3 scenarios.');
+      }
+      for (const sc of ms.scenarios) {
+        assertFiniteRange('scenario.cagrPct', sc.cagrPct, -50, 200);
+        assertFiniteRange('scenario.segmentShareStartPct', sc.segmentShareStartPct, 0, 100);
+        assertFiniteRange('scenario.segmentShareEndPct', sc.segmentShareEndPct, 0, 100);
+        assertFiniteRange('scenario.addressableHouseholdsPct', sc.addressableHouseholdsPct, 0, 100);
+        assertFiniteRange('scenario.accessibleChannelsPct', sc.accessibleChannelsPct, 0, 100);
+        assertFiniteRange('scenario.leaderSomSharePct', sc.leaderSomSharePct, 0, 100);
+        assertFiniteRange('scenario.brandNetRealisationPct', sc.brandNetRealisationPct, 0, 100);
+      }
+    }
+  }
+
+  if (patch.unitEconomicsInput !== undefined) {
+    if (!patch.unitEconomicsInput || typeof patch.unitEconomicsInput !== 'object') {
+      throw new Error('INVALID_PAYLOAD: unitEconomicsInput must be an object.');
+    }
+    const ue = patch.unitEconomicsInput;
+    assertFiniteRange('unitEconomicsInput.netOrderValue', ue.netOrderValue, 0, 1e9);
+    assertFiniteRange('unitEconomicsInput.grossMarginPct', ue.grossMarginPct, 0, 100);
+    assertFiniteRange('unitEconomicsInput.paymentFeePct', ue.paymentFeePct, 0, 100);
+    assertFiniteRange('unitEconomicsInput.fulfilmentPct', ue.fulfilmentPct, 0, 100);
+    assertFiniteRange('unitEconomicsInput.returnsRtoPct', ue.returnsRtoPct, 0, 100);
+    assertFiniteRange('unitEconomicsInput.platformFeePct', ue.platformFeePct, 0, 100);
+    assertFiniteRange('unitEconomicsInput.paidCac', ue.paidCac, 0, 1e9);
+    assertFiniteRange('unitEconomicsInput.organicSharePct', ue.organicSharePct, 0, 99.9);
+    assertFiniteRange('unitEconomicsInput.ordersPerCustomer12m', ue.ordersPerCustomer12m, 0, 1000);
+    assertFiniteRange('unitEconomicsInput.targetLtvCacRatio', ue.targetLtvCacRatio, 0.1, 100);
+
+    const effVariablePct =
+      (ue.paymentFeePct ?? existing.unitEconomics.input.paymentFeePct) +
+      (ue.fulfilmentPct ?? existing.unitEconomics.input.fulfilmentPct) +
+      (ue.returnsRtoPct ?? existing.unitEconomics.input.returnsRtoPct) +
+      (ue.platformFeePct ?? existing.unitEconomics.input.platformFeePct);
+    if (effVariablePct > 100) {
+      throw new Error(
+        `INVALID_PAYLOAD: Combined variable cost percentages (${effVariablePct.toFixed(1)}%) exceed 100%.`
+      );
+    }
+  }
+
+  if (patch.ventureReturnsInput !== undefined) {
+    if (!patch.ventureReturnsInput || typeof patch.ventureReturnsInput !== 'object') {
+      throw new Error('INVALID_PAYLOAD: ventureReturnsInput must be an object.');
+    }
+    const vr = patch.ventureReturnsInput;
+    assertFiniteRange('ventureReturnsInput.checkSize', vr.checkSize, 0.001, 1e9);
+    assertFiniteRange('ventureReturnsInput.entryPostMoney', vr.entryPostMoney, 0.001, 1e9);
+    assertFiniteRange('ventureReturnsInput.followOnCapital', vr.followOnCapital, 0, 1e9);
+    const effCheck = vr.checkSize ?? existing.ventureReturns.input.checkSize;
+    const effPost = vr.entryPostMoney ?? existing.ventureReturns.input.entryPostMoney;
+    if (effCheck > effPost) {
+      throw new Error(
+        `INVALID_PAYLOAD: checkSize (${effCheck}) cannot exceed entryPostMoney (${effPost}).`
+      );
+    }
+    if (vr.outcomes !== undefined) {
+      if (!Array.isArray(vr.outcomes) || vr.outcomes.length === 0) {
+        throw new Error('INVALID_PAYLOAD: ventureReturnsInput.outcomes must be a non-empty array.');
+      }
+      let probSum = 0;
+      for (const o of vr.outcomes) {
+        assertFiniteRange('outcome.probabilityPct', o.probabilityPct, 0, 100);
+        assertFiniteRange('outcome.cumulativeDilutionPct', o.cumulativeDilutionPct, 0, 99.9);
+        assertFiniteRange('outcome.yearsToExit', o.yearsToExit, 0.5, 30);
+        probSum += o.probabilityPct;
+      }
+      if (Math.abs(probSum - 100) > 0.5) {
+        throw new Error(
+          `INVALID_PAYLOAD: Outcome probabilities must sum to 100% (received ${probSum.toFixed(1)}%).`
+        );
+      }
+    }
+  }
+
+  if (patch.rubricCriteria !== undefined) {
+    if (!Array.isArray(patch.rubricCriteria) || patch.rubricCriteria.length === 0) {
+      throw new Error('INVALID_PAYLOAD: rubricCriteria must be a non-empty array.');
+    }
+    let weightSum = 0;
+    for (const c of patch.rubricCriteria) {
+      if (!c || typeof c !== 'object' || !VALID_RUBRIC_KEYS.has(String(c.key))) {
+        throw new Error(`INVALID_PAYLOAD: Unknown rubric criterion key "${String(c?.key)}".`);
+      }
+      assertFiniteRange(`rubricCriteria.${c.key}.weightPct`, c.weightPct, 0, 100);
+      weightSum += c.weightPct;
+    }
+    if (weightSum <= 0) {
+      throw new Error('INVALID_PAYLOAD: Total rubric criterion weight must be greater than 0.');
+    }
+  }
+}
+
 async function generateGroundedFollowUpAnswer(
   thesis: ThesisDocument,
   section: RefinableSection,
@@ -470,12 +768,13 @@ async function generateGroundedFollowUpAnswer(
 
   const systemPrompt = [
     'You are an institutional VC investment committee partner assistant.',
-    'STRICT GROUNDING RULES:',
+    'STRICT GROUNDING & ANTI-CONTRADICTION RULES:',
     '1. Answer ONLY using the thesis evidence, deterministic metrics, and red-team context provided below.',
     '2. NEVER invent, estimate, or introduce any market size, revenue, margin, CAC, valuation, or company not explicitly present in the provided context.',
     '3. Keep unknown metrics explicitly labeled "unknown".',
-    '4. Cite supporting evidence inline using exact bracketed IDs such as [EV-01] or [EV-CMP-01] from the provided Evidence Register.',
+    '4. Cite supporting evidence inline using exact bracketed IDs such as [EV-01] or [EV-CMP-01] from the provided Evidence Register. Never invent citation IDs.',
     '5. Preserve epistemic clarity (distinguish verified facts vs secondary estimates vs company claims vs illustrative assumptions vs unknowns).',
+    '6. Never repeat sentences or contradict deterministic metrics; if the question implies a figure contradicting the deterministic model, flag the discrepancy plainly.',
   ].join('\n');
 
   const userPrompt = [
@@ -487,7 +786,7 @@ async function generateGroundedFollowUpAnswer(
     `\nDeterministic Metrics:\n${metricsBlock}`,
     `\nEvidence Register Matches:\n${evidenceBlock || 'NONE'}`,
     `\nRed-Team Context:\n${redTeamBlock || 'NONE'}`,
-    '\nProvide a concise, analytical, strictly cited institutional response (4-7 sentences).',
+    '\nProvide a concise, analytical, strictly cited institutional response (4-6 crisp sentences, zero repetition).',
   ]
     .filter(Boolean)
     .join('\n');
@@ -498,7 +797,7 @@ async function generateGroundedFollowUpAnswer(
     systemPrompt,
     userPrompt,
     temperature: 0.1,
-    maxTokens: 550,
+    maxTokens: 500,
     timeoutMs: 12_000,
   });
 
@@ -506,13 +805,18 @@ async function generateGroundedFollowUpAnswer(
     return deterministic;
   }
 
-  // Verify citations strictly belong to thesis.evidenceRegister; ensure at least retrieved IDs are cited inline
+  // Verify citations strictly belong to thesis.evidenceRegister, strip any hallucinated EV IDs, and deduplicate
   const validIds = new Set(thesis.evidenceRegister.map((e) => e.id));
-  const inlineMatches = [...llmCall.text.matchAll(/\[([A-Za-z0-9_-]+)\]/g)]
+  const sanitized = deduplicateSentences(stripHallucinatedEvidenceIds(llmCall.text.trim(), validIds));
+  if (!sanitized) {
+    return deterministic;
+  }
+
+  const inlineMatches = [...sanitized.matchAll(/\[([A-Za-z0-9_-]+)\]/g)]
     .map((m) => m[1])
     .filter((id) => validIds.has(id));
 
-  let finalText = llmCall.text.trim();
+  let finalText = sanitized;
   const citedIds =
     inlineMatches.length > 0
       ? Array.from(new Set(inlineMatches))
@@ -538,6 +842,540 @@ async function generateGroundedFollowUpAnswer(
     suggestedAssumptionsToTest: ctx.suggestedAssumptionsToTest,
     modelUsed: llmCall.modelUsed,
     grounded: true,
+  };
+}
+
+function evidenceTagToV5Class(tag: EvidenceTag): EpistemicFourClassV5 {
+  if (tag === 'V' || tag === 'F') return 'verified_fact';
+  if (tag === 'S') return 'estimate';
+  if (tag === 'A' || tag === 'H') return 'assumption';
+  return 'investment_opinion';
+}
+
+function buildRegeneratedDevilsAdvocateV5(params: {
+  thesis: ThesisDocument;
+  assassination: ThesisAssassinationReportV4 | undefined;
+  marketSizing: MarketSizingModel;
+  unitEconomics: UnitEconomicsModel;
+  ventureReturns: VentureReturnModel;
+  companies: ScoredCompanyRecord[];
+  noteText: string;
+  now: string;
+}): DevilsAdvocateReviewV5 {
+  const { thesis, assassination, marketSizing, unitEconomics, ventureReturns, companies, noteText, now } = params;
+  const sym = thesis.rubric.fundParameters.currencySymbol;
+  const unit = thesis.rubric.fundParameters.unitLabel;
+  const msPop = marketSizing.input.baseMarketRetailValue > 0;
+  const uePop = unitEconomics.input.netOrderValue > 0;
+  const baseScen = marketSizing.scenarios[1];
+  const topEvidenceIds = thesis.evidenceRegister.slice(0, 4).map((e) => e.id);
+  const fatalCount = assassination?.fatalFlaws.length ?? 0;
+  const severeCount = assassination?.challenges.filter((c) => c.severity === 'severe').length ?? 0;
+  const unknownVarsCount = thesis.v4CompiledModel?.unknownVariablesCount ?? 0;
+  const unresolvedCount = thesis.unresolvedContradictions.length;
+
+  const verdict = assassination?.investabilityVerdict ?? thesis.investabilityVerdict ?? 'investable_conditional';
+  const verdictImpact: DevilsAdvocateReviewV5['verdictImpact'] =
+    verdict === 'not_investable'
+      ? 'downgraded_to_not_investable'
+      : verdict === 'monitor_only'
+        ? 'capped_at_monitor_only'
+        : verdict === 'investable_high_conviction'
+          ? 'survived_challenge'
+          : 'conditional_with_gates';
+
+  const overallSkepticismScore = Math.min(
+    100,
+    Math.max(
+      15,
+      25 + fatalCount * 28 + severeCount * 12 + Math.min(20, unknownVarsCount * 2) + Math.min(15, unresolvedCount * 5)
+    )
+  );
+
+  const strongestChallenge = assassination?.challenges[0];
+  const topVoi = thesis.v4InformationValue?.prioritizedQuestions[0];
+  const topCompany = companies[0];
+
+  const sevenPointChallenge: DevilsAdvocateQuestionV5[] = [
+    {
+      id: 'why_not_invest',
+      question: `Why should our Investment Committee NOT invest in ${thesis.industry} (${thesis.geography}) right now?`,
+      severity: fatalCount > 0 ? 'fatal' : severeCount >= 2 ? 'severe' : 'moderate',
+      answer:
+        strongestChallenge?.strongestCounterargument ||
+        assassination?.verdictRationale ||
+        `Expected MOIC (${ventureReturns.expectedMoic.toFixed(2)}x at ${sym}${ventureReturns.input.entryPostMoney} ${unit} post) and ${unknownVarsCount} unverified model variables leave thin margin of safety.${noteText ? ` Partner stress focus: ${noteText}` : ''}`,
+      epistemicClass: fatalCount > 0 ? 'verified_fact' : 'investment_opinion',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger:
+        strongestChallenge?.falsificationCondition ||
+        thesis.centralThesis.falsificationConditions[0] ||
+        'Audited cohort contribution fails to sustain positive unit payback.',
+      mitigationOrDiligenceAction:
+        strongestChallenge?.nextResearch ||
+        topVoi?.founderQuestion ||
+        'Require audited cohort contribution and channel margin proof before term sheet.',
+    },
+    {
+      id: 'assumptions_wrong',
+      question: 'Which core model assumptions are most likely wrong and flip the verdict?',
+      severity: !uePop || !msPop ? 'severe' : unitEconomics.ltvToPaidCac < 2.5 ? 'severe' : 'moderate',
+      answer: uePop
+        ? `Unit model depends on ${unitEconomics.input.grossMarginPct}% GM, ${unitEconomics.contributionMarginPct}% pre-marketing CM, ${unitEconomics.input.organicSharePct}% organic share, and ${unitEconomics.input.ordersPerCustomer12m}x 12m repeat (LTV:Paid CAC ${unitEconomics.ltvToPaidCac.toFixed(2)}x). Stressed MOIC is ${assassination?.financialDownsideStress.stressedExpectedMoic ?? 'unknown'}x.`
+        : `Core unit economics inputs (AOV, gross margin, paid CAC, repeat cadence) remain explicitly unknown (${unknownVarsCount} unverified variables); relying on unverified founder projections risks mispricing.`,
+      epistemicClass: uePop ? 'assumption' : 'investment_opinion',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'Audited blended CAC payback exceeds 12 months or channel fees compress CM below 25%.',
+      mitigationOrDiligenceAction: 'Verify 12-month cohort retention & full channel fee waterfall from audited accounting exports.',
+    },
+    {
+      id: 'attractive_vs_large',
+      question: 'Is this sector genuinely venture-attractive, or merely a large low-margin profit pool?',
+      severity: msPop && baseScen.shareSamLikeForLikePct > 25 ? 'severe' : 'moderate',
+      answer: msPop
+        ? `Reaching ${sym}${marketSizing.input.targetBrandNetRevenue.toLocaleString()} ${unit} net revenue requires ${baseScen.shareSamLikeForLikePct}% like-for-like share of horizon SAM (${sym}${baseScen.samHorizonRetail.toLocaleString()} ${unit} retail); value accrual concentrates in ${thesis.centralThesis.valueAccrualTable[0]?.layer || 'distribution channels'}.`
+        : `Headline category TAM/SAM remains unknown; distribution channel take-rates (${thesis.distribution.channelConclusion.slice(0, 140)}) can absorb brand gross margin even in a large category.`,
+      epistemicClass: msPop ? 'estimate' : 'investment_opinion',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'Platform take-rates + ad taxes consume >40% of net realisation across top channels.',
+      mitigationOrDiligenceAction: 'Audit brand net realisation vs MRP across direct, marketplace, and offline channels.',
+    },
+    {
+      id: 'venture_scale_startups',
+      question: 'Do investable, venture-scale startups actually exist in the screened universe at disciplined entry prices?',
+      severity: companies.length === 0 ? 'severe' : ventureReturns.expectedMoic < 2.0 ? 'severe' : 'moderate',
+      answer:
+        companies.length > 0 && topCompany
+          ? `${companies.length} companies indexed; #1 ${topCompany.companyName} scores ${topCompany.centreScore} (band ${topCompany.minScore}–${topCompany.maxScore}, ${topCompany.knownWeightPct}% known). At ${sym}${ventureReturns.input.entryPostMoney} ${unit} post, expected MOIC is ${ventureReturns.expectedMoic.toFixed(2)}x.`
+          : `Zero verified startups currently indexed in this thesis universe; venture-scale investability cannot be assumed without primary pipeline sourcing.`,
+      epistemicClass: companies.length > 0 ? 'estimate' : 'verified_fact',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'No discoverable startup clears mandatory entry valuation and repeat retention gates.',
+      mitigationOrDiligenceAction: 'Run founder pipeline checks and enforce entry valuation ceiling tied to >=2.5x expected MOIC.',
+    },
+    {
+      id: 'contradicting_evidence',
+      question: 'What contradicting evidence or trade-channel conflicts remain unresolved?',
+      severity: unresolvedCount >= 3 ? 'severe' : unresolvedCount > 0 ? 'moderate' : 'watch',
+      answer:
+        unresolvedCount > 0
+          ? `${unresolvedCount} unresolved contradiction(s): ${thesis.unresolvedContradictions.slice(0, 2).join(' | ')}`
+          : 'No explicit source contradictions logged yet; absence of contradictions reflects limited primary fieldwork rather than confirmed consensus.',
+      epistemicClass: unresolvedCount > 0 ? 'verified_fact' : 'investment_opinion',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'Independent regulatory/filing checks confirm the bear-case interpretation of conflicting figures.',
+      mitigationOrDiligenceAction: 'Reconcile conflicting claims directly against statutory filings and channel buyer interviews.',
+    },
+    {
+      id: 'ic_grilling_questions',
+      question: 'What are the hardest Investment Committee grilling questions the deal team must answer cold?',
+      severity: 'moderate',
+      answer:
+        thesis.redTeamReview.questions.length > 0
+          ? thesis.redTeamReview.questions
+              .slice(0, 2)
+              .map((q) => `[${q.area}] ${q.question}`)
+              .join(' | ')
+          : `Defend why ${thesis.industry} avoids channel commoditization and how ${sym}${ventureReturns.input.entryPostMoney} ${unit} entry valuation clears fund-return hurdles.`,
+      epistemicClass: 'investment_opinion',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'Deal team cannot substantiate unit payback or defensibility with non-founder primary proof.',
+      mitigationOrDiligenceAction: 'Complete Analyst IC Prep Pack number-defence drills prior to partner vote.',
+    },
+    {
+      id: 'missing_information',
+      question: 'What highest-VOI missing information must be obtained before committing capital?',
+      severity: unknownVarsCount >= 6 ? 'severe' : 'moderate',
+      answer: topVoi
+        ? `Top VOI bottleneck (score ${topVoi.voiScore}): ${topVoi.question} — obtain via ${topVoi.recommendedChannel} (${topVoi.requiredDocument}).`
+        : thesis.primaryResearchPlan.outstandingItems.slice(0, 2).join(' | ') ||
+          'Primary customer cohort retention, audited P&L, and channel margin waterfalls remain unverified.',
+      epistemicClass: 'verified_fact',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+      disconfirmationTrigger: 'Founder refuses data-room disclosure of cohort retention or audited channel economics.',
+      mitigationOrDiligenceAction:
+        topVoi?.interviewPrompt || 'Execute Week 1–2 primary fieldwork checklist before issuing term sheet.',
+    },
+  ];
+
+  const bearCore =
+    assassination?.verdictRationale ||
+    `Devil's Advocate review (${verdict}) flags ${fatalCount} fatal flaw(s), ${severeCount} severe risk(s), and ${unknownVarsCount} unknown model input(s).`;
+
+  return {
+    generatedAt: now,
+    industry: thesis.industry,
+    geography: thesis.geography,
+    overallSkepticismScore,
+    verdictImpact,
+    sevenPointChallenge,
+    fatalFlawsCount: fatalCount,
+    unresolvedContradictionsCount: unresolvedCount,
+    executiveBearSummary: noteText
+      ? `${bearCore} Partner Devil's Advocate focus: ${noteText}`
+      : bearCore,
+  };
+}
+
+function buildRegeneratedMandateAlignmentV5(params: {
+  thesis: ThesisDocument;
+  rubric: InvestmentRubric;
+  unitEconomics: UnitEconomicsModel;
+  ventureReturns: VentureReturnModel;
+  activeMandate: FundDnaMandateV4 | null;
+  noteText: string;
+  now: string;
+}): MandateAlignmentReportV5 {
+  const { thesis, rubric, unitEconomics, ventureReturns, activeMandate, noteText, now } = params;
+  const fp = rubric.fundParameters;
+  const fundName = activeMandate?.parameters.fundName || fp.fundName;
+  const currency = activeMandate?.parameters.currency || (fp.currency === 'INR_CR' ? 'INR' : 'USD');
+  const sym = fp.currencySymbol;
+  const unit = fp.unitLabel;
+
+  const industryBlob = `${thesis.industry} ${thesis.subSector} ${thesis.title}`.toLowerCase();
+  const geoBlob = thesis.geography.toLowerCase();
+
+  // 1. Exclusions check
+  const exclusionRules = [
+    ...(activeMandate?.parameters.esgAndEthicalExclusions ?? []),
+    ...(activeMandate?.exclusions.map((e) => e.label) ?? []),
+    ...rubric.exclusions.map((e) => `${e.label} ${e.expression}`),
+  ];
+  const triggeredExclusions = exclusionRules.filter((rule) => {
+    const tokens = rule
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 4 && !STOP_WORDS.has(t));
+    return tokens.some((tok) => industryBlob.includes(tok));
+  });
+  const excludedByMandate = triggeredExclusions.length > 0;
+
+  // 2. Sector check
+  const sectorMandates = activeMandate?.parameters.sectorMandates ?? [];
+  const sectorMatched =
+    sectorMandates.length === 0 ||
+    sectorMandates.some((s) =>
+      s
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 3)
+        .some((tok) => industryBlob.includes(tok))
+    );
+  const sectorScore = excludedByMandate ? 0 : sectorMatched ? 85 : 55;
+
+  // 3. Geography check
+  const mandateGeos = activeMandate?.parameters.geographyFocus ?? [fp.geographyFocus];
+  const geoMatched = mandateGeos.some((g) => {
+    const gl = g.toLowerCase();
+    return gl.includes('global') || geoBlob.includes(gl) || gl.includes(geoBlob.split('(')[0].trim());
+  });
+  const geoScore = geoMatched ? 90 : 45;
+
+  // 4. Stage check
+  const mandateStages = activeMandate?.parameters.stageFocus ?? [fp.stageFocus];
+  const companyStages = thesis.companies.map((c) => c.stage.toLowerCase());
+  const stageMatched =
+    companyStages.length === 0 ||
+    mandateStages.some((st) => companyStages.some((cs) => cs.includes(st.toLowerCase().split('/')[0].trim())));
+  const stageScore = companyStages.length === 0 ? 65 : stageMatched ? 85 : 50;
+
+  // 5. Check & Valuation cap check
+  const entryCap = activeMandate?.parameters.entryValuationCap ?? fp.entryPostMoney;
+  const checkMin = activeMandate?.parameters.targetCheckMin ?? fp.checkSize * 0.5;
+  const checkMax = activeMandate?.parameters.targetCheckMax ?? fp.checkSize * 1.5;
+  const entryValOk = ventureReturns.input.entryPostMoney <= entryCap;
+  const checkOk =
+    ventureReturns.input.checkSize >= checkMin && ventureReturns.input.checkSize <= checkMax;
+  const valScore = entryValOk && checkOk ? 90 : entryValOk || checkOk ? 65 : 35;
+
+  // 6. Business model & gross margin floor check
+  const gmFloor = activeMandate?.parameters.grossMarginFloorPct ?? 50;
+  const uePop = unitEconomics.input.netOrderValue > 0;
+  const gmOk = uePop && unitEconomics.input.grossMarginPct >= gmFloor;
+  const bmScore = !uePop ? 55 : gmOk ? 85 : 35;
+
+  const dimensionChecks: MandateDimensionCheckV5[] = [
+    {
+      dimension: 'sector',
+      label: 'Sector Mandate Fit',
+      status: excludedByMandate ? 'excluded' : sectorMatched ? 'aligned' : 'partial',
+      score: sectorScore,
+      weightPct: 25,
+      mandateRule: sectorMandates.length > 0 ? sectorMandates.join(', ') : `Open to ${thesis.industry}`,
+      industryObserved: `${thesis.industry} (${thesis.subSector})`,
+      impactOnVerdict: sectorMatched
+        ? 'Within fund sector focus.'
+        : 'Outside primary sector focus — requires partner exception.',
+    },
+    {
+      dimension: 'geography',
+      label: 'Geography Focus',
+      status: geoMatched ? 'aligned' : 'misaligned',
+      score: geoScore,
+      weightPct: 15,
+      mandateRule: mandateGeos.join(', '),
+      industryObserved: thesis.geography,
+      impactOnVerdict: geoMatched ? 'Matches fund geography.' : 'Geography mismatch against active mandate.',
+    },
+    {
+      dimension: 'stage',
+      label: 'Stage Discipline',
+      status: companyStages.length === 0 ? 'partial' : stageMatched ? 'aligned' : 'partial',
+      score: stageScore,
+      weightPct: 15,
+      mandateRule: mandateStages.join(', '),
+      industryObserved:
+        companyStages.length > 0 ? Array.from(new Set(thesis.companies.map((c) => c.stage))).join(', ') : 'Unverified (0 companies)',
+      impactOnVerdict: stageMatched ? 'Stage profile aligns with fund strategy.' : 'Stage drift detected in target universe.',
+    },
+    {
+      dimension: 'check_and_valuation',
+      label: 'Cheque Size & Entry Valuation Cap',
+      status: entryValOk && checkOk ? 'aligned' : entryValOk || checkOk ? 'partial' : 'misaligned',
+      score: valScore,
+      weightPct: 20,
+      mandateRule: `Cheque ${sym}${checkMin}–${checkMax} ${unit}, Entry Cap <= ${sym}${entryCap} ${unit}`,
+      industryObserved: `Modelled ${sym}${ventureReturns.input.checkSize} ${unit} @ ${sym}${ventureReturns.input.entryPostMoney} ${unit} post (${ventureReturns.expectedMoic.toFixed(2)}x MOIC)`,
+      impactOnVerdict: entryValOk
+        ? 'Entry post-money respects fund valuation cap.'
+        : `Entry valuation (${sym}${ventureReturns.input.entryPostMoney} ${unit}) breaches cap (${sym}${entryCap} ${unit}).`,
+    },
+    {
+      dimension: 'business_model',
+      label: 'Business Model & Gross Margin Floor',
+      status: !uePop ? 'partial' : gmOk ? 'aligned' : 'misaligned',
+      score: bmScore,
+      weightPct: 15,
+      mandateRule: `Gross Margin >= ${gmFloor}% (${thesis.businessModelArchetype})`,
+      industryObserved: uePop
+        ? `${unitEconomics.input.grossMarginPct}% GM · ${unitEconomics.contributionMarginPct}% CM`
+        : 'UNKNOWN (unit economics unverified)',
+      impactOnVerdict: !uePop
+        ? 'Cannot confirm gross margin floor until audited unit economics are provided.'
+        : gmOk
+          ? 'Clears fund gross margin floor.'
+          : `Gross margin (${unitEconomics.input.grossMarginPct}%) falls below ${gmFloor}% floor.`,
+    },
+    {
+      dimension: 'exclusions',
+      label: 'Hard Mandate & ESG Exclusions',
+      status: excludedByMandate ? 'excluded' : 'aligned',
+      score: excludedByMandate ? 0 : 100,
+      weightPct: 10,
+      mandateRule: exclusionRules.length > 0 ? exclusionRules.slice(0, 3).join('; ') : 'Standard institutional exclusions',
+      industryObserved: excludedByMandate ? `Triggered: ${triggeredExclusions.join('; ')}` : 'No exclusions triggered',
+      impactOnVerdict: excludedByMandate ? 'Hard pass triggered by mandate exclusion.' : 'Clears all exclusion filters.',
+    },
+  ];
+
+  const overallFitScore = excludedByMandate
+    ? 0
+    : Math.round(
+        dimensionChecks.reduce((acc, d) => acc + (d.score * d.weightPct) / 100, 0)
+      );
+
+  const alignmentVerdict: MandateAlignmentReportV5['alignmentVerdict'] = excludedByMandate
+    ? 'outside_mandate'
+    : overallFitScore >= 78
+      ? 'strong_mandate_fit'
+      : overallFitScore >= 58
+        ? 'conditional_mandate_fit'
+        : 'weak_mandate_fit';
+
+  const recommendedAction: MandateAlignmentReportV5['recommendedAction'] = excludedByMandate
+    ? 'pass_outside_mandate'
+    : alignmentVerdict === 'strong_mandate_fit' && thesis.investabilityVerdict !== 'not_investable'
+      ? 'lead_deep_diligence'
+      : alignmentVerdict === 'conditional_mandate_fit'
+        ? 'conditional_pilot_diligence'
+        : 'monitor_for_inflection';
+
+  const tailoredIcFocusPoints = dedupeStringList(
+    [
+      ...(noteText ? [`Partner Mandate Focus: ${noteText}`] : []),
+      !entryValOk
+        ? `Negotiate entry post-money at or below ${sym}${entryCap} ${unit} cap.`
+        : `Verify ${ventureReturns.expectedMoic.toFixed(2)}x expected MOIC holds under realistic follow-on dilution.`,
+      !uePop
+        ? `Validate gross margin >= ${gmFloor}% floor with audited COGS before IC vote.`
+        : `Stress-test ${unitEconomics.contributionMarginPct}% contribution margin across marketplace & offline channels.`,
+      `Confirm ${thesis.geography} distribution moat aligns with ${fundName} horizon (${fp.horizonYears}y).`,
+    ],
+    5
+  );
+
+  return {
+    evaluatedAt: now,
+    fundName,
+    currency,
+    overallFitScore,
+    alignmentVerdict,
+    excludedByMandate,
+    exclusionReasons: triggeredExclusions,
+    recommendedAction,
+    partnerHeadline: excludedByMandate
+      ? `Outside ${fundName} mandate due to hard exclusion (${triggeredExclusions[0]}).`
+      : `${fundName} Mandate Fit: ${overallFitScore}/100 (${alignmentVerdict.replace(/_/g, ' ')}) for ${thesis.industry}.`,
+    dimensionChecks,
+    tailoredIcFocusPoints,
+    verdictOverrideReason: excludedByMandate
+      ? `Hard mandate exclusion overrides sector attractiveness (${triggeredExclusions.join('; ')}).`
+      : thesis.investabilityVerdict === 'not_investable'
+        ? 'Assassination verdict (not_investable) caps capital deployment regardless of mandate fit.'
+        : undefined,
+  };
+}
+
+function buildRegeneratedResearchDepthV5(params: {
+  thesis: ThesisDocument;
+  marketSizing: MarketSizingModel;
+  unitEconomics: UnitEconomicsModel;
+  assassination: ThesisAssassinationReportV4 | undefined;
+  noteText: string;
+  now: string;
+}): ResearchDepthBriefV5 {
+  const { thesis, marketSizing, unitEconomics, assassination, noteText, now } = params;
+  const vertical: IndustryVerticalV4 =
+    thesis.v4ResearchPlan?.vertical ?? thesis.v5ResearchDepth?.vertical ?? 'general_venture';
+  const sym = thesis.rubric.fundParameters.currencySymbol;
+  const unit = thesis.rubric.fundParameters.unitLabel;
+  const msPop = marketSizing.input.baseMarketRetailValue > 0;
+  const uePop = unitEconomics.input.netOrderValue > 0;
+  const topEvidenceIds = thesis.evidenceRegister.slice(0, 4).map((e) => e.id);
+
+  const whyNowDrivers = thesis.centralThesis.whatIsChanging.slice(0, 4).map((w) => ({
+    label: w.shift,
+    detail: w.evidence,
+    epistemicClass: evidenceTagToV5Class(w.tag),
+  }));
+
+  const valueChainLayers: ValueChainLayerV5[] =
+    thesis.v5ResearchDepth?.valueChainLayers && thesis.v5ResearchDepth.valueChainLayers.length >= 4
+      ? thesis.v5ResearchDepth.valueChainLayers.map((layer) => ({ ...layer }))
+      : thesis.centralThesis.valueAccrualTable.map((row, idx) => ({
+          layer: row.layer,
+          role: row.evidenceAndClass,
+          typicalMarginStructure:
+            thesis.distribution.channelWaterfalls[idx]?.costDetail ||
+            (uePop ? `Observed pre-marketing CM ${unitEconomics.contributionMarginPct}%` : 'Margin structure pending primary verification'),
+          marginTag: evidenceTagToV5Class(row.tag),
+          incumbentControl: idx === 0 ? 'high' : 'moderate',
+          ventureCapturePotential: idx === thesis.centralThesis.valueAccrualTable.length - 1 ? 'high' : 'selective',
+          structuralInsight: row.whoCapturesValue,
+        }));
+
+  const nonObviousInsights: NonObviousInsightV5[] = [
+    {
+      id: 'noi_1',
+      headline: thesis.centralThesis.nonConsensusView.headline,
+      conventionalWisdom: `Consensus treats ${thesis.industry} as a straightforward TAM-expansion play.`,
+      nonObviousReality: thesis.centralThesis.nonConsensusView.explanation,
+      epistemicClass: evidenceTagToV5Class(thesis.centralThesis.nonConsensusView.tag),
+      implicationForSelection:
+        thesis.executiveSummary.recommendations[0] ||
+        'Back operators with verifiable repeat economics and controlled channel acquisition costs.',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+    },
+    ...(thesis.redTeamReview.questions.slice(0, 2).map((q, i) => ({
+      id: `noi_${i + 2}`,
+      headline: `${q.area}: Structural Reality Check`,
+      conventionalWisdom: q.question,
+      nonObviousReality: `${q.strongestCounter} Current position: ${q.response}`,
+      epistemicClass: 'investment_opinion' as const,
+      implicationForSelection: q.researchNeeded,
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+    }))),
+  ];
+
+  if (noteText) {
+    nonObviousInsights.push({
+      id: 'noi_partner',
+      headline: 'Partner Research Depth Refinement',
+      conventionalWisdom: 'Baseline framing prior to partner section refinement.',
+      nonObviousReality: noteText,
+      epistemicClass: 'assumption',
+      implicationForSelection: 'Validate explicitly during primary diligence interviews.',
+      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
+    });
+  }
+
+  let verifiedFacts = 0;
+  let estimates = 0;
+  let assumptions = 0;
+  let opinions = 0;
+  let unknowns = thesis.v4CompiledModel?.unknownVariablesCount ?? 0;
+  for (const ev of thesis.evidenceRegister) {
+    if (ev.tag === 'V') verifiedFacts += 1;
+    else if (ev.tag === 'S' || ev.tag === 'F') estimates += 1;
+    else if (ev.tag === 'A' || ev.tag === 'H') assumptions += 1;
+    else if (ev.tag === 'I') opinions += 1;
+    else unknowns += 1;
+  }
+
+  const topVoi = thesis.v4InformationValue?.prioritizedQuestions[0];
+
+  return {
+    generatedAt: now,
+    industry: thesis.industry,
+    geography: thesis.geography,
+    vertical,
+    thirtySecondBrief: {
+      oneSentenceHypothesis: thesis.executiveSummary.revisedAnswer.slice(0, 360),
+      whyNowDrivers:
+        whyNowDrivers.length > 0
+          ? whyNowDrivers
+          : [
+              {
+                label: 'Category Timing',
+                detail: thesis.centralThesis.whyNowAndHistory.slice(0, 200),
+                epistemicClass: 'investment_opinion',
+              },
+            ],
+      structuralCatch:
+        assassination?.fatalFlaws[0] ||
+        assassination?.challenges[0]?.strongestCounterargument ||
+        thesis.distribution.channelConclusion,
+      recommendedFirstMove:
+        noteText ||
+        (topVoi
+          ? `Close #1 VOI gap: ${topVoi.question} via ${topVoi.recommendedChannel}.`
+          : thesis.primaryResearchPlan.outstandingItems[0] ||
+            'Verify audited cohort retention and channel contribution margins.'),
+    },
+    valueChainLayers,
+    nonObviousInsights,
+    distributionAndBuyerBehavior: {
+      buyerProfile:
+        thesis.consumerEvidence.segments[0]
+          ? `${thesis.consumerEvidence.segments[0].segment} (decision maker: ${thesis.consumerEvidence.segments[0].decisionMaker})`
+          : `Target buyers in ${thesis.industry} (${thesis.geography})`,
+      purchaseCadenceAndRepeatLever: thesis.retentionAnalysis.summary,
+      pricingWallAnalysis: msPop
+        ? `Horizon Base SAM ${sym}${marketSizing.scenarios[1].samHorizonRetail.toLocaleString()} ${unit}; target brand net revenue ${sym}${marketSizing.input.targetBrandNetRevenue.toLocaleString()} ${unit} (${marketSizing.scenarios[1].shareSamLikeForLikePct}% LFL SAM share).`
+        : 'Willingness-to-pay ceiling and bottom-up TAM/SAM remain unknown until primary pricing checks complete.',
+      channelEconomicsSummary: thesis.distribution.channelConclusion,
+      epistemicClass: uePop ? 'estimate' : 'investment_opinion',
+    },
+    regulatoryAndExitLandscape: {
+      policyBarrierVsBrandMoat: `${thesis.defensibility.regulatoryTitle}: ${thesis.defensibility.regulatoryAnalysis}`,
+      strategicBuyerClasses:
+        thesis.exitComparables.length > 0
+          ? thesis.exitComparables.slice(0, 4).map((c) => c.transaction)
+          : ['Category strategic acquirers', 'Regional PE roll-ups', 'Public market listings'],
+      exitMultipleBenchmarks:
+        thesis.exitComparables.length > 0
+          ? thesis.exitComparables.slice(0, 3).map((c) => `${c.transaction} (${c.figure})`).join(' | ')
+          : 'Exit multiple benchmarks pending verified comparable transactions.',
+      epistemicClass: thesis.exitComparables.length > 0 ? 'estimate' : 'assumption',
+    },
+    epistemicBreakdown: {
+      verifiedFacts,
+      estimates,
+      assumptions,
+      opinions,
+      unknowns,
+    },
   };
 }
 
@@ -580,6 +1418,12 @@ function extractSectionPayload(thesis: ThesisDocument, section: RefinableSection
         falsificationConditions: thesis.centralThesis.falsificationConditions,
         recommendations: thesis.executiveSummary.recommendations,
       };
+    case 'v5DevilsAdvocate':
+      return thesis.v5DevilsAdvocate;
+    case 'v5MandateAlignment':
+      return thesis.v5MandateAlignment;
+    case 'v5ResearchDepth':
+      return thesis.v5ResearchDepth;
   }
 }
 
@@ -588,9 +1432,12 @@ export async function refineThesisSection(
   thesisId: string,
   request: RefineThesisSectionRequest
 ): Promise<RefineThesisSectionResult> {
+  if (!request || typeof request !== 'object') {
+    throw new Error('INVALID_REQUEST: Request payload must be an object.');
+  }
   if (request.section !== undefined && !isRefinableSection(request.section)) {
     throw new Error(
-      `INVALID_SECTION: "${String(request.section)}" is not a refinable section. Allowed sections: ${REFINABLE_SECTIONS.join(', ')}.`
+      `INVALID_SECTION: "${String(request.section)}" is not a refinable section. Allowed sections: ${ALL_REFINABLE_SECTIONS.join(', ')}.`
     );
   }
 
@@ -608,6 +1455,7 @@ export async function refineThesisSection(
 
   const section = inferSectionFromRequest(request);
   const patch = mergeAssumptionPatch(request);
+  validateRefineRequestPayload(request, patch, existing);
   const noteText = (patch.customRefinementNote || request.refinementInstruction || '').trim();
 
   if (mode === 'ask') {
@@ -652,6 +1500,9 @@ export async function refineThesisSection(
   let nextRedTeamReview = existing.redTeamReview;
   let nextExitComparables = existing.exitComparables;
   let nextUnresolvedContradictions = existing.unresolvedContradictions;
+  let nextV5DevilsAdvocate = existing.v5DevilsAdvocate;
+  let nextV5MandateAlignment = existing.v5MandateAlignment;
+  let nextV5ResearchDepth = existing.v5ResearchDepth;
 
   let needRobustnessRecompute = false;
   let needAssassinationRecompute = false;
@@ -815,7 +1666,8 @@ export async function refineThesisSection(
   if (
     needAssassinationRecompute ||
     section === 'risks_and_bear_case' ||
-    section === 'go_no_go_decision'
+    section === 'go_no_go_decision' ||
+    section === 'v5DevilsAdvocate'
   ) {
     const assas = await runThesisAssassination({
       industry: existing.industry,
@@ -838,19 +1690,26 @@ export async function refineThesisSection(
     );
   }
 
-  // 2. Targeted Prose / Commentary / Gate Refresh ONLY on the requested section!
+  // 2. Targeted Prose / Commentary / Gate / V5 Section Refresh ONLY on the requested section!
   const sym = nextRubric.fundParameters.currencySymbol;
   const unit = nextRubric.fundParameters.unitLabel;
-  const tagNote = noteText ? ` [Section Refinement v${existing.version + 1}: ${noteText}]` : '';
+  const nextVersion = existing.version + 1;
 
   switch (section) {
     case 'executive_summary': {
       const msPop = nextMarketSizing.input.baseMarketRetailValue > 0;
       const uePop = nextUnitEconomics.input.netOrderValue > 0;
       const baseScen = nextMarketSizing.scenarios[1];
+      const syncedConviction =
+        nextAssassination?.revisedConviction || existing.executiveSummary.convictionLevel;
       nextExecutiveSummary = {
         ...existing.executiveSummary,
-        revisedAnswer: `${existing.executiveSummary.revisedAnswer}${tagNote}`,
+        revisedAnswer: applyNonRepeatingRefinementTag(
+          existing.executiveSummary.revisedAnswer,
+          nextVersion,
+          noteText
+        ),
+        convictionLevel: syncedConviction,
         headlineMetricSummary: [
           {
             label: `${nextMarketSizing.input.horizonYear} Base Leader SOM`,
@@ -874,10 +1733,13 @@ export async function refineThesisSection(
           },
         ],
         recommendations: noteText
-          ? [
-              `Partner Refinement Focus (v${existing.version + 1}): ${noteText}`,
-              ...existing.executiveSummary.recommendations,
-            ].slice(0, 6)
+          ? dedupeStringList(
+              [
+                `Partner Refinement Focus (v${nextVersion}): ${noteText}`,
+                ...existing.executiveSummary.recommendations,
+              ],
+              6
+            )
           : existing.executiveSummary.recommendations,
       };
       changes.push('Regenerated Executive Summary commentary & headline metrics');
@@ -889,7 +1751,12 @@ export async function refineThesisSection(
         ...nextMarketSizing,
         input: {
           ...nextMarketSizing.input,
-          comparatorNote: `${nextMarketSizing.input.comparatorNote}${tagNote || ` [Refined v${existing.version + 1} on ${now.slice(0, 10)}]`}`,
+          comparatorNote: applyNonRepeatingRefinementTag(
+            nextMarketSizing.input.comparatorNote,
+            nextVersion,
+            noteText,
+            `[Refined v${nextVersion} on ${now.slice(0, 10)}]`
+          ),
         },
       };
       changes.push('Regenerated Market Sizing section commentary');
@@ -901,32 +1768,50 @@ export async function refineThesisSection(
         ...nextUnitEconomics,
         input: {
           ...nextUnitEconomics.input,
-          assumptionDisclosure: `${nextUnitEconomics.input.assumptionDisclosure}${tagNote || ` [Refined v${existing.version + 1}: CM ${nextUnitEconomics.contributionMarginPct}%, LTV:Paid CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(2)}x]`}`,
+          assumptionDisclosure: applyNonRepeatingRefinementTag(
+            nextUnitEconomics.input.assumptionDisclosure,
+            nextVersion,
+            noteText,
+            `[Refined v${nextVersion}: CM ${nextUnitEconomics.contributionMarginPct}%, LTV:Paid CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(2)}x]`
+          ),
         },
       };
       nextSectorFramework = {
         ...existing.sectorFramework,
-        caveatNote: `${existing.sectorFramework.caveatNote}${tagNote}`,
+        caveatNote: applyNonRepeatingRefinementTag(
+          existing.sectorFramework.caveatNote,
+          nextVersion,
+          noteText
+        ),
       };
       changes.push('Regenerated Unit Economics section disclosure & gate alignment');
       break;
     }
 
     case 'value_chain_and_distribution': {
+      const baseWcNote = existing.distribution.workingCapitalNote
+        .replace(/\s*Partner note:.*$/i, '')
+        .trim();
       nextDistribution = {
         ...existing.distribution,
-        channelConclusion: `${existing.distribution.channelConclusion}${tagNote || ` [Value-chain & channel review refined v${existing.version + 1}]`}`,
-        workingCapitalNote: noteText
-          ? `${existing.distribution.workingCapitalNote} Partner note: ${noteText}`
-          : existing.distribution.workingCapitalNote,
+        channelConclusion: applyNonRepeatingRefinementTag(
+          existing.distribution.channelConclusion,
+          nextVersion,
+          noteText,
+          `[Value-chain & channel review refined v${nextVersion}]`
+        ),
+        workingCapitalNote: noteText ? `${baseWcNote} Partner note: ${noteText}` : baseWcNote,
       };
       if (noteText) {
+        const filteredRows = existing.centralThesis.valueAccrualTable.filter(
+          (r) => r.whoCapturesValue.trim().toLowerCase() !== noteText.toLowerCase()
+        );
         nextCentralThesis = {
           ...existing.centralThesis,
           valueAccrualTable: [
-            ...existing.centralThesis.valueAccrualTable,
+            ...filteredRows,
             {
-              layer: `Partner Value-Chain Focus (v${existing.version + 1})`,
+              layer: `Partner Value-Chain Focus (v${nextVersion})`,
               whoCapturesValue: noteText,
               evidenceAndClass: 'Partner section refinement (verify empirically in diligence)',
               tag: 'A',
@@ -939,58 +1824,77 @@ export async function refineThesisSection(
     }
 
     case 'competitive_moat': {
+      const baseReg = existing.defensibility.regulatoryAnalysis
+        .replace(/\s*Partner compliance note:.*$/i, '')
+        .trim();
       nextDefensibility = {
         ...existing.defensibility,
-        whatCompounds: `${existing.defensibility.whatCompounds}${tagNote || ` [Moat audit refined v${existing.version + 1}]`}`,
-        regulatoryAnalysis: noteText
-          ? `${existing.defensibility.regulatoryAnalysis} Partner compliance note: ${noteText}`
-          : existing.defensibility.regulatoryAnalysis,
+        whatCompounds: applyNonRepeatingRefinementTag(
+          existing.defensibility.whatCompounds,
+          nextVersion,
+          noteText,
+          `[Moat audit refined v${nextVersion}]`
+        ),
+        regulatoryAnalysis: noteText ? `${baseReg} Partner compliance note: ${noteText}` : baseReg,
       };
       changes.push('Regenerated Competitive Moat & Regulatory analysis');
       break;
     }
 
     case 'startup_funnel_and_ranking': {
+      const cleanedInterpretation = existing.rankingAnalysis.interpretation
+        .replace(/^Refined Ranking \(v\d+\):[^.]+\.\s*/i, '')
+        .trim();
       nextRankingAnalysis = {
         ...existing.rankingAnalysis,
         interpretation:
           nextCompanies.length > 0
-            ? `Refined Ranking (v${existing.version + 1}): #1 ${nextCompanies[0].companyName} (Centre ${nextCompanies[0].centreScore}, band ${nextCompanies[0].minScore}–${nextCompanies[0].maxScore}, ${nextCompanies[0].knownWeightPct}% known). ${existing.rankingAnalysis.interpretation}${tagNote}`
-            : `${existing.rankingAnalysis.interpretation}${tagNote}`,
+            ? applyNonRepeatingRefinementTag(
+                `Refined Ranking (v${nextVersion}): #1 ${nextCompanies[0].companyName} (Centre ${nextCompanies[0].centreScore}, band ${nextCompanies[0].minScore}–${nextCompanies[0].maxScore}, ${nextCompanies[0].knownWeightPct}% known). ${cleanedInterpretation}`,
+                nextVersion,
+                noteText
+              )
+            : applyNonRepeatingRefinementTag(cleanedInterpretation, nextVersion, noteText),
       };
       nextScreeningFunnel = {
         ...existing.screeningFunnel,
-        funnelSummary: `${existing.screeningFunnel.funnelSummary}${tagNote}`,
+        funnelSummary: applyNonRepeatingRefinementTag(
+          existing.screeningFunnel.funnelSummary,
+          nextVersion,
+          noteText
+        ),
       };
       changes.push('Regenerated Startup Funnel & Ranking interpretation');
       break;
     }
 
     case 'risks_and_bear_case': {
-      const refreshedDowngrades = nextAssassination
-        ? [
-            `Investability Verdict: ${nextAssassination.investabilityVerdict.toUpperCase()}${nextAssassination.doNotInvest ? ' (DO NOT INVEST)' : ''} — ${nextAssassination.verdictRationale}`,
-            `Conviction Shift: ${nextAssassination.priorConviction} -> ${nextAssassination.revisedConviction}`,
-            ...nextAssassination.fatalFlaws.map((f) => `FATAL FLAW: ${f}`),
-            ...nextAssassination.challenges
-              .filter((c) => c.severity === 'fatal' || c.severity === 'severe')
-              .slice(0, 4)
-              .map((c) => `[${c.severity.toUpperCase()} · ${c.pillar}] ${c.strongestCounterargument}`),
-            ...(noteText ? [`[PARTNER RISK REFINEMENT v${existing.version + 1}] ${noteText}`] : []),
-          ]
-        : [
-            ...existing.redTeamReview.convictionDowngrades,
-            ...(noteText ? [`[PARTNER RISK REFINEMENT v${existing.version + 1}] ${noteText}`] : []),
-          ];
+      const refreshedDowngrades = dedupeStringList(
+        nextAssassination
+          ? [
+              `Investability Verdict: ${nextAssassination.investabilityVerdict.toUpperCase()}${nextAssassination.doNotInvest ? ' (DO NOT INVEST)' : ''} — ${nextAssassination.verdictRationale}`,
+              `Conviction Shift: ${nextAssassination.priorConviction} -> ${nextAssassination.revisedConviction}`,
+              ...nextAssassination.fatalFlaws.map((f) => `FATAL FLAW: ${f}`),
+              ...nextAssassination.challenges
+                .filter((c) => c.severity === 'fatal' || c.severity === 'severe')
+                .slice(0, 4)
+                .map((c) => `[${c.severity.toUpperCase()} · ${c.pillar}] ${c.strongestCounterargument}`),
+              ...(noteText ? [`[PARTNER RISK REFINEMENT v${nextVersion}] ${noteText}`] : []),
+            ]
+          : [
+              ...existing.redTeamReview.convictionDowngrades,
+              ...(noteText ? [`[PARTNER RISK REFINEMENT v${nextVersion}] ${noteText}`] : []),
+            ]
+      );
       nextRedTeamReview = {
         ...existing.redTeamReview,
         convictionDowngrades: refreshedDowngrades,
       };
       if (noteText) {
-        nextUnresolvedContradictions = [
-          `[v${existing.version + 1} Bear-Case Focus] ${noteText}`,
+        nextUnresolvedContradictions = dedupeStringList([
+          `[v${nextVersion} Bear-Case Focus] ${noteText}`,
           ...existing.unresolvedContradictions,
-        ];
+        ]);
       }
       changes.push('Regenerated Risks & Bear Case adversarial downgrades');
       break;
@@ -999,13 +1903,21 @@ export async function refineThesisSection(
     case 'exits_and_returns': {
       nextVentureReturns = {
         ...nextVentureReturns,
-        irrMethodologyNote: `${nextVentureReturns.irrMethodologyNote}${tagNote || ` [Refined v${existing.version + 1}: Expected MOIC ${nextVentureReturns.expectedMoic.toFixed(2)}x @ ${sym}${nextVentureReturns.input.entryPostMoney} ${unit} post]`}`,
+        irrMethodologyNote: applyNonRepeatingRefinementTag(
+          nextVentureReturns.irrMethodologyNote,
+          nextVersion,
+          noteText,
+          `[Refined v${nextVersion}: Expected MOIC ${nextVentureReturns.expectedMoic.toFixed(2)}x @ ${sym}${nextVentureReturns.input.entryPostMoney} ${unit} post]`
+        ),
       };
       if (noteText) {
+        const filteredComps = existing.exitComparables.filter(
+          (c) => c.adjustment.trim().toLowerCase() !== noteText.toLowerCase()
+        );
         nextExitComparables = [
-          ...existing.exitComparables,
+          ...filteredComps,
           {
-            transaction: `Partner Exit / Valuation Assumption Check (v${existing.version + 1})`,
+            transaction: `Partner Exit / Valuation Assumption Check (v${nextVersion})`,
             figure: `Expected MOIC ${nextVentureReturns.expectedMoic.toFixed(2)}x @ ${sym}${nextVentureReturns.input.entryPostMoney} ${unit} post`,
             evidenceClass: 'Partner scenario refinement (illustrative assumption)',
             adjustment: noteText,
@@ -1018,37 +1930,88 @@ export async function refineThesisSection(
     }
 
     case 'go_no_go_decision': {
-      const updatedKillConditions = Array.from(
-        new Set([
-          ...(nextAssassination?.falsificationConditions ?? []),
-          ...existing.centralThesis.falsificationConditions,
-          ...(noteText ? [`PARTNER KILL GATE (v${existing.version + 1}): ${noteText}`] : []),
-        ])
-      );
+      const updatedKillConditions = dedupeStringList([
+        ...(nextAssassination?.falsificationConditions ?? []),
+        ...existing.centralThesis.falsificationConditions,
+        ...(noteText ? [`PARTNER KILL GATE (v${nextVersion}): ${noteText}`] : []),
+      ]);
       nextCentralThesis = {
         ...existing.centralThesis,
         falsificationConditions: updatedKillConditions,
       };
-      nextSectorFramework = {
-        ...existing.sectorFramework,
-        gates: noteText
-          ? [
+      if (noteText) {
+        const existingHasGate = existing.sectorFramework.gates.some(
+          (g) => g.revisedGate.trim().toLowerCase() === noteText.toLowerCase()
+        );
+        if (!existingHasGate) {
+          nextSectorFramework = {
+            ...existing.sectorFramework,
+            gates: [
               ...existing.sectorFramework.gates,
               {
-                code: `GO-P${existing.version + 1}`,
-                label: `Partner Go / No-Go Gate (v${existing.version + 1})`,
+                code: `GO-P${nextVersion}`,
+                label: `Partner Go / No-Go Gate (v${nextVersion})`,
                 revisedGate: noteText,
                 basis: `Section refinement by ${principal.email}`,
               },
-            ]
-          : existing.sectorFramework.gates,
-      };
+            ],
+          };
+        }
+      }
       changes.push('Regenerated Go / No-Go Decision gates & kill conditions');
+      break;
+    }
+
+    case 'v5DevilsAdvocate': {
+      nextV5DevilsAdvocate = buildRegeneratedDevilsAdvocateV5({
+        thesis: existing,
+        assassination: nextAssassination,
+        marketSizing: nextMarketSizing,
+        unitEconomics: nextUnitEconomics,
+        ventureReturns: nextVentureReturns,
+        companies: nextCompanies,
+        noteText,
+        now,
+      });
+      changes.push(
+        `Regenerated V5 Devil's Advocate 7-Point Review (skepticism ${nextV5DevilsAdvocate.overallSkepticismScore}/100, impact=${nextV5DevilsAdvocate.verdictImpact})`
+      );
+      break;
+    }
+
+    case 'v5MandateAlignment': {
+      const activeMandate = await getActiveFundDnaMandate(principal).catch(() => null);
+      nextV5MandateAlignment = buildRegeneratedMandateAlignmentV5({
+        thesis: existing,
+        rubric: nextRubric,
+        unitEconomics: nextUnitEconomics,
+        ventureReturns: nextVentureReturns,
+        activeMandate,
+        noteText,
+        now,
+      });
+      changes.push(
+        `Regenerated V5 Mandate Alignment (${nextV5MandateAlignment.fundName}: ${nextV5MandateAlignment.overallFitScore}/100, ${nextV5MandateAlignment.alignmentVerdict})`
+      );
+      break;
+    }
+
+    case 'v5ResearchDepth': {
+      nextV5ResearchDepth = buildRegeneratedResearchDepthV5({
+        thesis: existing,
+        marketSizing: nextMarketSizing,
+        unitEconomics: nextUnitEconomics,
+        assassination: nextAssassination,
+        noteText,
+        now,
+      });
+      changes.push(
+        `Regenerated V5 Research Depth Brief (${nextV5ResearchDepth.valueChainLayers.length} value-chain layers, ${nextV5ResearchDepth.nonObviousInsights.length} non-obvious insights)`
+      );
       break;
     }
   }
 
-  const nextVersion = existing.version + 1;
   const diffSummary =
     changes.length > 0
       ? changes.join(' | ')
@@ -1078,6 +2041,9 @@ export async function refineThesisSection(
     redTeamReview: nextRedTeamReview,
     exitComparables: nextExitComparables,
     unresolvedContradictions: nextUnresolvedContradictions,
+    v5DevilsAdvocate: nextV5DevilsAdvocate,
+    v5MandateAlignment: nextV5MandateAlignment,
+    v5ResearchDepth: nextV5ResearchDepth,
   };
 
   const answerQuery =
@@ -1096,7 +2062,7 @@ export async function refineThesisSection(
 
   const logEntry: SectionRefinementLogEntry = {
     id: `ref_${crypto.randomBytes(4).toString('hex')}`,
-    section,
+    section: section as RefinableSectionKey,
     mode: 'regenerate',
     question: request.question?.trim() || undefined,
     refinementInstruction: request.refinementInstruction?.trim() || undefined,
