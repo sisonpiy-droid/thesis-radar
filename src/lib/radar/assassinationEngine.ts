@@ -12,6 +12,11 @@
 import { runBoundedLoop } from '../platform/agentContracts';
 import { linkEvidenceGraphNodes, upsertEvidenceGraphNode } from '../platform/evidenceGraph';
 import {
+  callGeminiDirect,
+  isGeminiDirectConfigured,
+  VERIFIED_GEMINI_DIRECT_MODELS,
+} from '../platform/geminiDirect';
+import {
   callGoogleViaOpenRouter,
   isOpenRouterConfigured,
   VERIFIED_GOOGLE_MODELS,
@@ -452,20 +457,43 @@ export async function runThesisAssassination(
     verdictRationale = 'Core unit economics, addressable SAM, and fund-return math remained resilient across downside stress tests with strong evidence backing.';
   }
 
-  // Optional Google-only OpenRouter counter-thesis note (never fabricates numbers, fails gracefully!)
+  // Optional Google AI Studio (primary) -> Google-only OpenRouter (secondary) counter-thesis note
   let llmCounterAnalysis: string | undefined;
-  if (isOpenRouterConfigured() && params.disableLiveLlm !== true) {
-    const call = await callGoogleViaOpenRouter({
-      model: VERIFIED_GOOGLE_MODELS.default,
-      systemPrompt:
-        'You are an adversarial VC Investment Committee partner trying to kill a sector thesis. In 3 crisp sentences, state the single sharpest structural reason NOT to invest based ONLY on the provided findings. Never invent statistics.',
-      userPrompt: `Industry: ${params.industry} (${params.geography}). Verdict: ${investabilityVerdict}. Fatal flaws: ${fatalChallenges.length}. Severe challenges: ${severeChallenges.map((s) => s.pillar).join(', ')}. Stressed CM: ${finalState.stressedContributionMarginPct ?? 'unknown'}%. Stressed MOIC: ${finalState.stressedExpectedMoic ?? 'unknown'}x.`,
-      maxTokens: 200,
-      temperature: 0.15,
-      timeoutMs: 9000,
-    });
-    if (call.ok && call.text) {
-      llmCounterAnalysis = call.text;
+  if (
+    params.disableLiveLlm !== true &&
+    (isGeminiDirectConfigured() || isOpenRouterConfigured())
+  ) {
+    const systemPrompt =
+      'You are an adversarial VC Investment Committee partner trying to kill a sector thesis. In 3 crisp sentences, state the single sharpest structural reason NOT to invest based ONLY on the provided findings. Never invent statistics.';
+    const userPrompt = `Industry: ${params.industry} (${params.geography}). Verdict: ${investabilityVerdict}. Fatal flaws: ${fatalChallenges.length}. Severe challenges: ${severeChallenges.map((s) => s.pillar).join(', ')}. Stressed CM: ${finalState.stressedContributionMarginPct ?? 'unknown'}%. Stressed MOIC: ${finalState.stressedExpectedMoic ?? 'unknown'}x.`;
+
+    if (isGeminiDirectConfigured()) {
+      const directCall = await callGeminiDirect({
+        model: VERIFIED_GEMINI_DIRECT_MODELS.default,
+        tier: 'default',
+        systemPrompt,
+        userPrompt,
+        maxTokens: 220,
+        temperature: 0.15,
+        timeoutMs: 9000,
+      });
+      if (directCall.ok && directCall.text) {
+        llmCounterAnalysis = directCall.text;
+      }
+    }
+
+    if (!llmCounterAnalysis && isOpenRouterConfigured()) {
+      const call = await callGoogleViaOpenRouter({
+        model: VERIFIED_GOOGLE_MODELS.default,
+        systemPrompt,
+        userPrompt,
+        maxTokens: 200,
+        temperature: 0.15,
+        timeoutMs: 9000,
+      });
+      if (call.ok && call.text) {
+        llmCounterAnalysis = call.text;
+      }
     }
   }
 
@@ -1086,5 +1114,251 @@ export function buildDevilsAdvocateReviewV5(
     fatalFlawsCount,
     unresolvedContradictionsCount,
     executiveBearSummary,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Feature #3: Optional Live Gemini Grounding Pass for Devil's Advocate V5    */
+/* -------------------------------------------------------------------------- */
+
+export interface EnrichDevilsAdvocateParamsV5 {
+  industry: string;
+  geography: string;
+  assassination?: ThesisAssassinationReportV4;
+  retrievedSources?: RetrievedSourceItemV4[];
+  evidenceRegister?: Array<{ id: string; claim: string; tag: string; source: string }>;
+  disableLiveLlm?: boolean;
+  timeoutMs?: number;
+  onUsage?: (usage: {
+    provider: 'gemini_direct' | 'openrouter_google';
+    modelUsed: string;
+    promptTokens: number;
+    completionTokens: number;
+  }) => void;
+}
+
+function extractBalancedJsonFromLlm(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fenced ? fenced[1].trim() : trimmed;
+  const start = body.indexOf('{');
+  if (start === -1) return body;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < body.length; i += 1) {
+    const ch = body[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return body.slice(start, i + 1);
+    }
+  }
+  return body.slice(start);
+}
+
+function stripUngroundedCitations(text: string, validIds: Set<string>): string {
+  return text
+    .replace(/\[((?:EV|ev|src|assn)[-_A-Za-z0-9]+(?:\s*,\s*(?:EV|ev|src|assn)[-_A-Za-z0-9]+)*)\]/g, (_full, inner: string) => {
+      const kept = inner
+        .split(',')
+        .map((t) => t.trim())
+        .filter((id) => validIds.has(id));
+      return kept.length > 0 ? `[${kept.join(', ')}]` : '';
+    })
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim();
+}
+
+/**
+ * Optional live Google Gemini grounding pass for the 7-point Devil's Advocate Review.
+ * Primary: Google AI Studio Direct (gemini-3.5-flash). Secondary fallback: Google-only OpenRouter.
+ * Sharpens the 7 Devil's Advocate answers & executiveBearSummary strictly grounded in retrieved
+ * challenges/evidence (ZERO invented figures; strictly preserves all 7 IDs, overallSkepticismScore,
+ * fatalFlawsCount, unresolvedContradictionsCount, and verdictImpact invariants!).
+ * Returns baseReview untouched on offline mode, missing keys, timeout, or invalid JSON.
+ */
+export async function enrichDevilsAdvocateWithGeminiV5(
+  baseReview: DevilsAdvocateReviewV5,
+  params: EnrichDevilsAdvocateParamsV5
+): Promise<DevilsAdvocateReviewV5> {
+  if (
+    params.disableLiveLlm === true ||
+    (!isGeminiDirectConfigured() && !isOpenRouterConfigured())
+  ) {
+    return baseReview;
+  }
+
+  const validIds = new Set<string>();
+  for (const q of baseReview.sevenPointChallenge) {
+    for (const id of q.supportingEvidenceIds) validIds.add(id);
+  }
+  for (const ch of params.assassination?.challenges ?? []) validIds.add(ch.id);
+  for (const s of params.retrievedSources ?? []) validIds.add(s.id);
+  for (const ev of params.evidenceRegister ?? []) validIds.add(ev.id);
+
+  const challengeSummary = (params.assassination?.challenges ?? [])
+    .slice(0, 8)
+    .map(
+      (c) =>
+        `[${c.id}] (${c.severity.toUpperCase()} · ${c.pillar}): ${c.strongestCounterargument.slice(0, 220)}`
+    )
+    .join('\n');
+
+  const sourceSummary = (params.retrievedSources ?? [])
+    .slice(0, 8)
+    .map((s) => `[${s.id}] ${s.publisher} (${s.publishedDate}): ${s.title} — ${s.excerpt.slice(0, 180)}`)
+    .join('\n');
+
+  const evidenceSummary = (params.evidenceRegister ?? [])
+    .slice(0, 10)
+    .map((e) => `[${e.id}] (${e.tag}, ${e.source}): ${e.claim.slice(0, 180)}`)
+    .join('\n');
+
+  const baseQuestionsBlock = baseReview.sevenPointChallenge
+    .map((q) => `- ${q.id} (${q.severity}): ${q.answer.slice(0, 320)}`)
+    .join('\n');
+
+  const systemPrompt = [
+    'You are an institutional VC Investment Committee Devil\'s Advocate partner stress-testing a sector thesis.',
+    'STRICT ZERO-FABRICATION & INVARIANT RULES:',
+    '1. Sharpen each of the 7 Devil\'s Advocate answers and executiveBearSummary using ONLY the deterministic challenges, stress results, and retrieved evidence below.',
+    '2. NEVER invent statistics, percentages, valuations, multiples, startups, or unprovided citation IDs.',
+    `3. Maintain full alignment with the deterministic verdictImpact="${baseReview.verdictImpact}", skepticism=${baseReview.overallSkepticismScore}/100, and fatalFlawsCount=${baseReview.fatalFlawsCount}. Do NOT soften fatal flaws.`,
+    'Return ONLY valid compact JSON with exact keys:',
+    '{"executiveBearSummary": string, "answers": {"why_not_invest": string, "assumptions_wrong": string, "attractive_vs_large": string, "venture_scale_startups": string, "contradicting_evidence": string, "ic_grilling_questions": string, "missing_information": string}}',
+  ].join('\n');
+
+  const userPrompt = [
+    `Industry: ${params.industry} (${params.geography})`,
+    `Deterministic Baseline Summary: ${baseReview.executiveBearSummary}`,
+    `Current 7-Point Answers:\n${baseQuestionsBlock}`,
+    challengeSummary ? `Assassination Challenges:\n${challengeSummary}` : '',
+    sourceSummary ? `Retrieved External Sources:\n${sourceSummary}` : '',
+    evidenceSummary ? `Evidence Register:\n${evidenceSummary}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const timeoutMs = Math.max(3_000, Math.min(15_000, params.timeoutMs ?? 12_000));
+  let rawText: string | undefined;
+
+  if (isGeminiDirectConfigured()) {
+    const direct = await callGeminiDirect({
+      model: VERIFIED_GEMINI_DIRECT_MODELS.default,
+      tier: 'default',
+      systemPrompt,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 1500,
+      jsonMode: true,
+      timeoutMs,
+    });
+    if (direct.ok && direct.text) {
+      rawText = direct.text;
+      if (params.onUsage && direct.usage) {
+        params.onUsage({
+          provider: 'gemini_direct',
+          modelUsed: direct.modelUsed,
+          promptTokens: direct.usage.promptTokens,
+          completionTokens: direct.usage.completionTokens,
+        });
+      }
+    }
+  }
+
+  if (!rawText && isOpenRouterConfigured()) {
+    const orCall = await callGoogleViaOpenRouter({
+      model: VERIFIED_GOOGLE_MODELS.default,
+      tier: 'default',
+      systemPrompt,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 1500,
+      jsonMode: true,
+      timeoutMs: Math.min(timeoutMs, 10_000),
+    });
+    if (orCall.ok && orCall.text) {
+      rawText = orCall.text;
+      if (params.onUsage && orCall.usage) {
+        params.onUsage({
+          provider: 'openrouter_google',
+          modelUsed: orCall.modelUsed,
+          promptTokens: orCall.usage.promptTokens,
+          completionTokens: orCall.usage.completionTokens,
+        });
+      }
+    }
+  }
+
+  if (!rawText) {
+    return baseReview;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(extractBalancedJsonFromLlm(rawText));
+  } catch {
+    return baseReview;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return baseReview;
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  let anyUpdated = false;
+
+  let nextExecutiveBearSummary = baseReview.executiveBearSummary;
+  if (typeof obj.executiveBearSummary === 'string') {
+    const clean = stripUngroundedCitations(obj.executiveBearSummary.trim(), validIds);
+    if (clean.length >= 40 && clean.length <= 950) {
+      nextExecutiveBearSummary = clean;
+      anyUpdated = true;
+    }
+  }
+
+  const answersMap =
+    obj.answers && typeof obj.answers === 'object' && !Array.isArray(obj.answers)
+      ? (obj.answers as Record<string, unknown>)
+      : null;
+
+  // Strictly preserve all 7 canonical IDs, order, severity, epistemicClass & deterministic invariants!
+  const nextChallenge: DevilsAdvocateQuestionV5[] = baseReview.sevenPointChallenge.map((item) => {
+    const candidate = answersMap?.[item.id];
+    if (typeof candidate === 'string') {
+      const clean = stripUngroundedCitations(candidate.trim(), validIds);
+      if (clean.length >= 30 && clean.length <= 1200) {
+        anyUpdated = true;
+        return {
+          ...item,
+          answer: clean,
+        };
+      }
+    }
+    return item;
+  });
+
+  if (!anyUpdated) {
+    return baseReview;
+  }
+
+  return {
+    ...baseReview,
+    // Explicitly preserve all deterministic invariants
+    overallSkepticismScore: baseReview.overallSkepticismScore,
+    verdictImpact: baseReview.verdictImpact,
+    fatalFlawsCount: baseReview.fatalFlawsCount,
+    unresolvedContradictionsCount: baseReview.unresolvedContradictionsCount,
+    sevenPointChallenge: nextChallenge,
+    executiveBearSummary: nextExecutiveBearSummary,
   };
 }

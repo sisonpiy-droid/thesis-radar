@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import type { EpistemicClassV4 } from '@/lib/platform/evidenceGraph';
 import type { CriterionScoreValue, RubricCriterionKey } from '@/lib/radar/v3Types';
@@ -31,6 +32,56 @@ import type {
 
 type ProfilesTab = 'profiles' | 'compare' | 'watchlist' | 'discover';
 type DispositionFilter = 'all' | CompanyDecisionRationaleV5['disposition'];
+
+interface DeepDiveAdapterStatusUi {
+  adapter: 'firecrawl' | 'ssrf_html' | 'exa' | 'tavily' | 'gemini';
+  label: string;
+  status: 'ok' | 'fallback' | 'unconnected' | 'degraded' | 'blocked_ssrf' | 'offline_disabled' | 'skipped';
+  itemsCount: number;
+  latencyMs: number;
+  note: string;
+  modelUsed?: string;
+}
+
+interface CompanyDeepDiveResultUi {
+  ok: true;
+  profile: CompanyIntelligenceProfileV4;
+  deepDiveAt: string;
+  adapterStatuses: DeepDiveAdapterStatusUi[];
+  sourcesRetrievedCount: number;
+  newEvidenceSourcesAdded: number;
+  signalsDelta: {
+    verifiedBefore: number;
+    verifiedAfter: number;
+    newVerified: number;
+    unverifiedBefore: number;
+    unverifiedAfter: number;
+    newUnverified: number;
+  };
+  scoreDelta: {
+    opportunityQualityBefore: number | null;
+    opportunityQualityAfter: number | null;
+    evidenceConfidenceBefore: number;
+    evidenceConfidenceAfter: number;
+    bandBefore: [number, number] | null;
+    bandAfter: [number, number];
+    bandWidthDelta: number | null;
+    bandNarrowed: boolean;
+  };
+  llmUsed: boolean;
+  modelUsed: string;
+  summary: string;
+}
+
+const ADAPTER_PILL_STYLE: Record<DeepDiveAdapterStatusUi['status'], string> = {
+  ok: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35',
+  fallback: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/35',
+  unconnected: 'bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]',
+  degraded: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/35',
+  blocked_ssrf: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/35',
+  offline_disabled: 'bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]',
+  skipped: 'bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]',
+};
 
 const DISPOSITION_META: Record<
   CompanyDecisionRationaleV5['disposition'],
@@ -130,6 +181,10 @@ export function CompanyProfilesV4View() {
   const [newStage, setNewStage] = useState('Seed');
   const [newSummary, setNewSummary] = useState('');
   const [addingManual, setAddingManual] = useState(false);
+
+  // Feature #1: 1-Click Live Startup Deep-Dive state
+  const [deepDivingId, setDeepDivingId] = useState<string | null>(null);
+  const [deepDiveById, setDeepDiveById] = useState<Record<string, CompanyDeepDiveResultUi>>({});
 
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
@@ -384,6 +439,52 @@ export function CompanyProfilesV4View() {
     }
   }
 
+  async function handleDeepDiveCompany(profile: CompanyIntelligenceProfileV4) {
+    if (deepDivingId) return;
+    setDeepDivingId(profile.id);
+    setSelectedId(profile.id);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/companies/profiles/deep-dive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profileId: profile.id,
+          companyName: profile.companyName,
+          websiteUrl: profile.websiteUrl,
+          sector: profile.sector,
+          geography: profile.geography,
+        }),
+      });
+      const data = (await res.json()) as CompanyDeepDiveResultUi & { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Company deep-dive failed.');
+
+      setDeepDiveById((prev) => ({ ...prev, [data.profile.id]: data }));
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === data.profile.id ? data.profile : p))
+      );
+
+      const sigMsg = `+${data.signalsDelta.newVerified} verified, +${data.signalsDelta.newUnverified} unverified signal(s) merged`;
+      const bandMsg = data.scoreDelta.bandNarrowed
+        ? `uncertainty band narrowed by ${Math.abs(data.scoreDelta.bandWidthDelta ?? 0)} pts → [${data.scoreDelta.bandAfter[0]}–${data.scoreDelta.bandAfter[1]}]`
+        : `band [${data.scoreDelta.bandAfter[0]}–${data.scoreDelta.bandAfter[1]}] · Confidence ${data.scoreDelta.evidenceConfidenceBefore}% → ${data.scoreDelta.evidenceConfidenceAfter}%`;
+
+      setNotice({
+        text: `Deep-Dive complete for ${data.profile.companyName}: ${sigMsg} (${data.sourcesRetrievedCount} live source(s)); ${bandMsg}.`,
+        tone: 'ok',
+      });
+      await loadProfiles();
+      setSelectedId(data.profile.id);
+    } catch (err) {
+      setNotice({
+        text: err instanceof Error ? err.message : 'Company deep-dive failed.',
+        tone: 'err',
+      });
+    } finally {
+      setDeepDivingId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -582,6 +683,7 @@ export function CompanyProfilesV4View() {
                       <th className="px-2 py-2 text-right">Conf.</th>
                       <th className="px-2 py-2 text-right">Fit</th>
                       <th className="px-2 py-2 text-right">Unk.</th>
+                      <th className="px-2 py-2 text-right">Deep-Dive</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2E8F0]">
@@ -592,6 +694,7 @@ export function CompanyProfilesV4View() {
                       const wl = WATCHLIST_LABELS[p.watchlistStatus] ?? WATCHLIST_LABELS.active;
                       const isSel = selectedProfile?.id === p.id;
                       const overrideCount = p.latestScoreV4?.overrides?.length ?? 0;
+                      const isRowDiving = deepDivingId === p.id;
                       return (
                         <tr
                           key={p.id}
@@ -645,6 +748,22 @@ export function CompanyProfilesV4View() {
                           <td className="px-2 py-2.5 text-right font-mono tabular-nums text-[#B91C1C]">
                             {p.knownUnknowns.length}
                           </td>
+                          <td className="px-2 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              disabled={Boolean(deepDivingId)}
+                              onClick={() => void handleDeepDiveCompany(p)}
+                              title={`Run 1-Click Live Deep-Dive on ${p.companyName} (Firecrawl + Exa + Gemini)`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1D4ED8]/10 hover:bg-[#1D4ED8] text-[#1D4ED8] hover:text-white border border-[#1D4ED8]/30 font-mono text-[10px] font-semibold disabled:opacity-50 transition whitespace-nowrap"
+                            >
+                              {isRowDiving ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3 w-3" />
+                              )}
+                              {isRowDiving ? 'Diving...' : 'Dive'}
+                            </button>
+                          </td>
                         </tr>
                       );
                     })}
@@ -686,20 +805,100 @@ export function CompanyProfilesV4View() {
                         </a>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {selectedProfile.latestScoreV4?.stealthProtected && (
-                        <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[9px] font-semibold text-[#0F766E]">
-                          STEALTH PROTECTED
-                        </span>
-                      )}
-                      {selectedProfile.latestScoreV4 && (
-                        <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] tabular-nums text-[#334155]">
-                          Band [{selectedProfile.latestScoreV4.scoreBandLow}–{selectedProfile.latestScoreV4.scoreBandHigh}] ·{' '}
-                          {selectedProfile.latestScoreV4.knownWeightPct}% known
-                        </span>
-                      )}
+                    <div className="flex flex-col items-end gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(deepDivingId)}
+                        onClick={() => void handleDeepDiveCompany(selectedProfile)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs shadow-sm disabled:opacity-60 transition"
+                      >
+                        {deepDivingId === selectedProfile.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        {deepDivingId === selectedProfile.id
+                          ? 'Running Live Deep-Dive...'
+                          : 'Deep-Dive Company (Firecrawl + Exa + Gemini)'}
+                      </button>
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {selectedProfile.latestScoreV4?.stealthProtected && (
+                          <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[9px] font-semibold text-[#0F766E]">
+                            STEALTH PROTECTED
+                          </span>
+                        )}
+                        {selectedProfile.latestScoreV4 && (
+                          <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] tabular-nums text-[#334155]">
+                            Band [{selectedProfile.latestScoreV4.scoreBandLow}–{selectedProfile.latestScoreV4.scoreBandHigh}] ·{' '}
+                            {selectedProfile.latestScoreV4.knownWeightPct}% known
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
+
+                  {/* Feature #1: Live Deep-Dive Source Status Pills & Delta Telemetry */}
+                  {(deepDivingId === selectedProfile.id || deepDiveById[selectedProfile.id]) && (() => {
+                    const isRunning = deepDivingId === selectedProfile.id;
+                    const lastDive = deepDiveById[selectedProfile.id];
+                    return (
+                      <div className="rounded-xl border border-[#1D4ED8]/25 bg-[#1D4ED8]/[0.04] p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#1D4ED8] flex items-center gap-1.5">
+                            {isRunning ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3 w-3" />
+                            )}
+                            {isRunning
+                              ? 'Querying Firecrawl, Exa & Gemini in parallel (SSRF-guarded)...'
+                              : `Latest Live Deep-Dive · ${lastDive.deepDiveAt.slice(0, 16).replace('T', ' ')} UTC`}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isRunning
+                              ? ['Firecrawl', 'Exa', 'Gemini'].map((lbl) => (
+                                  <span
+                                    key={lbl}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#1D4ED8]/30 bg-white font-mono text-[10px] text-[#1D4ED8] animate-pulse"
+                                  >
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                    {lbl}
+                                  </span>
+                                ))
+                              : lastDive.adapterStatuses
+                                  .filter((s) => ['firecrawl', 'exa', 'tavily', 'gemini'].includes(s.adapter))
+                                  .map((st) => (
+                                    <span
+                                      key={st.adapter}
+                                      title={st.note}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium ${ADAPTER_PILL_STYLE[st.status]}`}
+                                    >
+                                      <span>{st.label}</span>
+                                      <span className="opacity-80">
+                                        {st.status === 'ok'
+                                          ? `✓ ${st.itemsCount}`
+                                          : st.status === 'fallback'
+                                            ? `fallback (${st.itemsCount})`
+                                            : st.status.replace('_', ' ')}
+                                      </span>
+                                    </span>
+                                  ))}
+                          </div>
+                        </div>
+                        {!isRunning && lastDive && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#334155] pt-1 border-t border-[#1D4ED8]/15">
+                            <span>{lastDive.summary}</span>
+                            <span className="font-mono text-[10px] tabular-nums text-[#0F766E] font-semibold">
+                              +{lastDive.signalsDelta.newVerified} verified · +{lastDive.signalsDelta.newUnverified} unverified
+                              {lastDive.scoreDelta.bandNarrowed
+                                ? ` · Band narrowed ${Math.abs(lastDive.scoreDelta.bandWidthDelta ?? 0)} pts`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* 5 Strictly Separate V4 Dimensions */}
                   {selectedProfile.latestScoreV4 && (

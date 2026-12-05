@@ -2,9 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   BookOpen,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,17 +15,21 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
+  FileUp,
   Flame,
   FlaskConical,
   GitCompare,
   HelpCircle,
   Layers,
+  LayoutGrid,
   Loader2,
   MessageSquare,
   PanelRight,
   Presentation,
+  Radio,
   RefreshCw,
   Scale,
   Send,
@@ -30,6 +37,7 @@ import {
   SlidersHorizontal,
   Table2,
   Target,
+  Upload,
   X,
   XCircle,
 } from 'lucide-react';
@@ -53,6 +61,7 @@ import {
   type PrimaryResearchEntry,
   type RubricCriterion,
   type ThesisDocument,
+  type VentureOutcomeInput,
 } from '@/lib/radar/v3Types';
 import type {
   InformationValuePlanV4,
@@ -60,6 +69,7 @@ import type {
   ThesisAssassinationReportV4,
   ThesisEvolutionEventV4,
 } from '@/lib/radar/v4Types';
+import { MarketMapV5 } from './MarketMapV5';
 import { ThesisRefineDrawer } from './ThesisRefineDrawer';
 import {
   DevilsAdvocateScorecard,
@@ -129,6 +139,183 @@ interface IcAssistantMessage {
   gatewayMode?: string;
 }
 
+// Feature #9 API Contract: POST /api/theses/${thesis.id}/exit-comps
+interface ExitComparableLiveItem {
+  company: string;
+  transactionOrPeerType: string;
+  multipleRange: string;
+  multipleMidpoint?: number;
+  revenueOrEvNote: string;
+  relevanceToThesis: string;
+  sourceUrl: string;
+  sourceTitle: string;
+  epistemicTag: string;
+}
+
+interface ExitCompsTriangulationResponse {
+  ok: true;
+  thesisId: string;
+  sourcesQueried: string[];
+  comparables: ExitComparableLiveItem[];
+  suggestedBaseMultiple: number | null;
+  suggestedBullMultiple: number | null;
+  methodologyNote: string;
+  thesis?: ThesisDocument;
+}
+
+// Feature #7 API Contract: POST /api/theses/${thesis.id}/ingest-doc
+type PrimaryDocType =
+  | 'founder_deck'
+  | 'interview_transcript'
+  | 'survey_csv'
+  | 'financial_filing';
+
+interface IngestDocFactItem {
+  claim: string;
+  metricKey?: string;
+  numericValue?: number;
+  unit?: string;
+  tag: string;
+  excerpt: string;
+}
+
+interface IngestDocBeforeAfterDiff {
+  beforeMoic: number;
+  afterMoic: number;
+  beforeContributionMarginPct: number;
+  afterContributionMarginPct: number;
+  beforeUnknownCount: number;
+  afterUnknownCount: number;
+  beforeSkepticism: number;
+  afterSkepticism: number;
+  appliedVariables: string[];
+  summary: string;
+}
+
+interface IngestDocResponse {
+  ok: true;
+  thesisId: string;
+  readOnlyPreview: boolean;
+  extractedFacts: IngestDocFactItem[];
+  beforeAfterDiff: IngestDocBeforeAfterDiff;
+  updatedThesis: ThesisDocument;
+}
+
+// Feature #8 API Contract: POST /api/monitoring/evolution ({ action: 'scan_live_catalysts', thesisId })
+interface LiveCatalystScanResponse {
+  ok: true;
+  thesisId: string;
+  scannedAt: string;
+  sourcesQueried: string[];
+  eventsCreated: ThesisEvolutionEventV4[];
+  proposalsCreated: RevisionProposal[];
+  triggeredFalsifications: Array<{
+    condition: string;
+    signalTitle: string;
+    sourceUrl: string;
+    materiality: string;
+  }>;
+  triggeredSafeBucket: Array<{
+    companyName: string;
+    trigger: string;
+    signalTitle: string;
+    sourceUrl: string;
+  }>;
+  summary: string;
+}
+
+type CompaniesVisualMode = 'all' | 'market_map' | 'funnel_quadrant';
+
+const PRIMARY_DOC_TYPE_LABELS: Record<PrimaryDocType, string> = {
+  founder_deck: 'PDF Founder Deck',
+  interview_transcript: 'Interview Transcript',
+  survey_csv: 'Survey CSV',
+  financial_filing: 'Audited Financial Filing',
+};
+
+function isSafeHttpUrl(url?: string): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeEvidenceTag(raw?: string): EvidenceTag {
+  const clean = (raw ?? '').replace(/[\[\]\s]/g, '').toUpperCase();
+  if (
+    clean === 'V' ||
+    clean === 'F' ||
+    clean === 'S' ||
+    clean === 'I' ||
+    clean === 'A' ||
+    clean === 'H' ||
+    clean === 'U'
+  ) {
+    return clean;
+  }
+  if (clean.includes('VERIF') || clean === 'IVF' || clean === 'PSS') return 'V';
+  if (clean.includes('FOUNDER') || clean.includes('COMPANY') || clean === 'CRI' || clean === 'FRI') return 'F';
+  if (clean.includes('SECOND') || clean === 'SEC') return 'S';
+  if (clean.includes('INFER') || clean === 'INF') return 'I';
+  if (clean.includes('ASSUM') || clean === 'UPA') return 'A';
+  if (clean.includes('HYP')) return 'H';
+  return 'U';
+}
+
+function formatSignedDelta(delta: number, suffix = '', decimals = 1): string {
+  const rounded = Number(delta.toFixed(decimals));
+  if (rounded === 0) return `0${decimals > 0 ? `.${'0'.repeat(decimals)}` : ''}${suffix}`;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toFixed(decimals)}${suffix}`;
+}
+
+function buildCompsAdjustedOutcomes(
+  outcomes: VentureOutcomeInput[],
+  suggestedBase: number | null,
+  suggestedBull: number | null
+): VentureOutcomeInput[] {
+  const baseMult = suggestedBase !== null && Number.isFinite(suggestedBase) && suggestedBase > 0
+    ? Number(suggestedBase.toFixed(2))
+    : null;
+  const bullMult = suggestedBull !== null && Number.isFinite(suggestedBull) && suggestedBull > 0
+    ? Number(suggestedBull.toFixed(2))
+    : null;
+
+  if (baseMult === null && bullMult === null) return outcomes;
+
+  return outcomes.map((o) => {
+    if (o.id === 'write_off' || o.id === 'distressed' || o.exitRevenue <= 0) {
+      return o;
+    }
+    if (o.id === 'sustainable_small' && baseMult !== null) {
+      return {
+        ...o,
+        evMultiple: Math.max(0.4, Number((baseMult * 0.65).toFixed(2))),
+      };
+    }
+    if (o.id === 'moderate_success' && baseMult !== null) {
+      return {
+        ...o,
+        evMultiple: baseMult,
+      };
+    }
+    if (o.id === 'strong_exit') {
+      const target =
+        baseMult !== null && bullMult !== null
+          ? Number(((baseMult + bullMult) / 2).toFixed(2))
+          : (baseMult ?? bullMult ?? o.evMultiple);
+      return { ...o, evMultiple: target };
+    }
+    if (o.id === 'breakout') {
+      return { ...o, evMultiple: bullMult ?? baseMult ?? o.evMultiple };
+    }
+    return o;
+  });
+}
+
 const EVIDENCE_TAG_COLORS: Record<EvidenceTag, string> = {
   V: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30',
   F: 'bg-[#475569]/10 text-[#334155] border-[#475569]/25',
@@ -191,6 +378,34 @@ export function ThesisReaderV3View({
   const [vrEntryPost, setVrEntryPost] = useState(thesis.ventureReturns.input.entryPostMoney);
   const [vrCheckSize, setVrCheckSize] = useState(thesis.ventureReturns.input.checkSize);
   const [vrFollowOn, setVrFollowOn] = useState(thesis.ventureReturns.input.followOnCapital);
+  const [vrOutcomesOverride, setVrOutcomesOverride] = useState<VentureOutcomeInput[] | null>(null);
+
+  // Feature #2: Companies & Funnel visual mode toggle (Market Map | Funnel & Quadrant | All)
+  const [companiesVisualMode, setCompaniesVisualMode] = useState<CompaniesVisualMode>('all');
+
+  // Feature #9: Live Exit Comps Triangulation state (POST /api/theses/${thesis.id}/exit-comps)
+  const [exitCompsLoading, setExitCompsLoading] = useState(false);
+  const [exitCompsApplying, setExitCompsApplying] = useState(false);
+  const [exitCompsError, setExitCompsError] = useState<string | null>(null);
+  const [exitCompsData, setExitCompsData] = useState<ExitCompsTriangulationResponse | null>(null);
+  const [exitCompsAppliedNote, setExitCompsAppliedNote] = useState<string | null>(null);
+
+  // Feature #7: Primary Diligence Doc Upload + Before/After Diff (POST /api/theses/${thesis.id}/ingest-doc)
+  const [ingestMode, setIngestMode] = useState<'file' | 'paste'>('file');
+  const [ingestDocType, setIngestDocType] = useState<PrimaryDocType>('founder_deck');
+  const [ingestSourceLabel, setIngestSourceLabel] = useState('');
+  const [ingestFile, setIngestFile] = useState<File | null>(null);
+  const [ingestDragOver, setIngestDragOver] = useState(false);
+  const [ingestPasteFilename, setIngestPasteFilename] = useState('');
+  const [ingestPasteText, setIngestPasteText] = useState('');
+  const [ingestingDoc, setIngestingDoc] = useState(false);
+  const [ingestError, setIngestError] = useState<string | null>(null);
+  const [ingestResult, setIngestResult] = useState<IngestDocResponse | null>(null);
+
+  // Feature #8: Live Catalyst Scanner state (POST /api/monitoring/evolution)
+  const [scanningCatalysts, setScanningCatalysts] = useState(false);
+  const [catalystScanError, setCatalystScanError] = useState<string | null>(null);
+  const [catalystScanResult, setCatalystScanResult] = useState<LiveCatalystScanResponse | null>(null);
 
   // Interactive Live Rubric Re-Ranker + Seeded Monte Carlo
   const [liveCriteria, setLiveCriteria] = useState<RubricCriterion[]>(() =>
@@ -229,6 +444,7 @@ export function ThesisReaderV3View({
     setVrEntryPost(thesis.ventureReturns.input.entryPostMoney);
     setVrCheckSize(thesis.ventureReturns.input.checkSize);
     setVrFollowOn(thesis.ventureReturns.input.followOnCapital);
+    setVrOutcomesOverride(null);
     setLiveCriteria(thesis.rubric.criteria.map((c) => ({ ...c })));
     setAssassination(thesis.v4Assassination ?? null);
     setVoiPlan(thesis.v4InformationValue ?? null);
@@ -236,6 +452,21 @@ export function ThesisReaderV3View({
     setSelectedCompanyId(null);
     setExpandedInsightIds(new Set());
   }, [thesis]);
+
+  // Reset live panel responses only when navigating to a different thesis ID so in-place thesis updates preserve diffs
+  useEffect(() => {
+    setExitCompsData(null);
+    setExitCompsError(null);
+    setExitCompsAppliedNote(null);
+    setIngestResult(null);
+    setIngestError(null);
+    setIngestFile(null);
+    setIngestPasteText('');
+    setIngestPasteFilename('');
+    setIngestSourceLabel('');
+    setCatalystScanResult(null);
+    setCatalystScanError(null);
+  }, [thesis.id]);
 
   const loadGraphAndEvolution = useCallback(async () => {
     setLoadingEvolution(true);
@@ -287,8 +518,9 @@ export function ThesisReaderV3View({
         checkSize: vrCheckSize,
         entryPostMoney: vrEntryPost,
         followOnCapital: vrFollowOn,
+        outcomes: vrOutcomesOverride ?? thesis.ventureReturns.input.outcomes,
       }),
-    [thesis.ventureReturns.input, vrCheckSize, vrEntryPost, vrFollowOn]
+    [thesis.ventureReturns.input, vrCheckSize, vrEntryPost, vrFollowOn, vrOutcomesOverride]
   );
 
   const totalLiveWeight = useMemo(
@@ -408,11 +640,277 @@ export function ThesisReaderV3View({
           checkSize: vrCheckSize,
           entryPostMoney: vrEntryPost,
           followOnCapital: vrFollowOn,
+          ...(vrOutcomesOverride ? { outcomes: vrOutcomesOverride } : {}),
         },
         changeReason: 'Interactive Financial Lab & Rubric Weight Sensitivity Update',
       },
       'Financial & Rubric changes'
     );
+  }
+
+  // Feature #9: Live Exit Comps Triangulation (POST /api/theses/${thesis.id}/exit-comps)
+  async function handleTriangulateExitComps() {
+    setExitCompsLoading(true);
+    setExitCompsError(null);
+    setExitCompsAppliedNote(null);
+    try {
+      const res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}/exit-comps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ applyToThesis: false }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setExitCompsError(data.error || 'Could not triangulate live exit comparables.');
+        return;
+      }
+      const normalized: ExitCompsTriangulationResponse = {
+        ok: true,
+        thesisId: String(data.thesisId || thesis.id),
+        sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : [],
+        comparables: Array.isArray(data.comparables) ? data.comparables : [],
+        suggestedBaseMultiple:
+          typeof data.suggestedBaseMultiple === 'number' && Number.isFinite(data.suggestedBaseMultiple)
+            ? data.suggestedBaseMultiple
+            : null,
+        suggestedBullMultiple:
+          typeof data.suggestedBullMultiple === 'number' && Number.isFinite(data.suggestedBullMultiple)
+            ? data.suggestedBullMultiple
+            : null,
+        methodologyNote: String(data.methodologyNote || ''),
+        thesis: data.thesis as ThesisDocument | undefined,
+      };
+      setExitCompsData(normalized);
+    } catch {
+      setExitCompsError('Network error triangulating live exit comparables.');
+    } finally {
+      setExitCompsLoading(false);
+    }
+  }
+
+  async function handleApplyExitCompsToMoic() {
+    if (!exitCompsData) return;
+    const { suggestedBaseMultiple, suggestedBullMultiple } = exitCompsData;
+    if (suggestedBaseMultiple === null && suggestedBullMultiple === null) return;
+
+    setExitCompsApplying(true);
+    setExitCompsError(null);
+    setExitCompsAppliedNote(null);
+
+    try {
+      if (!thesis.readOnlyReference) {
+        const res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}/exit-comps`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ applyToThesis: true }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          setExitCompsError(data.error || 'Could not apply exit comparables to thesis MOIC model.');
+          return;
+        }
+        const typed: ExitCompsTriangulationResponse = {
+          ok: true,
+          thesisId: String(data.thesisId || thesis.id),
+          sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : exitCompsData.sourcesQueried,
+          comparables: Array.isArray(data.comparables) ? data.comparables : exitCompsData.comparables,
+          suggestedBaseMultiple:
+            typeof data.suggestedBaseMultiple === 'number' && Number.isFinite(data.suggestedBaseMultiple)
+              ? data.suggestedBaseMultiple
+              : exitCompsData.suggestedBaseMultiple,
+          suggestedBullMultiple:
+            typeof data.suggestedBullMultiple === 'number' && Number.isFinite(data.suggestedBullMultiple)
+              ? data.suggestedBullMultiple
+              : exitCompsData.suggestedBullMultiple,
+          methodologyNote: String(data.methodologyNote || exitCompsData.methodologyNote),
+          thesis: data.thesis as ThesisDocument | undefined,
+        };
+        setExitCompsData(typed);
+        if (typed.thesis) {
+          onThesisUpdated(typed.thesis);
+          setVrOutcomesOverride(null);
+          setExitCompsAppliedNote(
+            `Applied live comps (${typed.suggestedBaseMultiple !== null ? `${typed.suggestedBaseMultiple}x base` : ''}${typed.suggestedBaseMultiple !== null && typed.suggestedBullMultiple !== null ? ' / ' : ''}${typed.suggestedBullMultiple !== null ? `${typed.suggestedBullMultiple}x bull` : ''}) and persisted to thesis v${typed.thesis.version}.`
+          );
+          setMutationNotice(`Exit comparables applied to MOIC model (v${typed.thesis.version}).`);
+          return;
+        }
+      }
+
+      // Deterministic local MOIC preview update (for read-only reference case or preview-only responses)
+      const adjusted = buildCompsAdjustedOutcomes(
+        thesis.ventureReturns.input.outcomes,
+        suggestedBaseMultiple,
+        suggestedBullMultiple
+      );
+      setVrOutcomesOverride(adjusted);
+      setExitCompsAppliedNote(
+        thesis.readOnlyReference
+          ? 'Applied suggested live exit multiples to interactive MOIC preview (Reference Case is read-only — clone to persist).'
+          : 'Applied suggested live exit multiples to interactive MOIC model. Click "Save & Version Changes" to persist.'
+      );
+      setMutationNotice('Exit comparable multiples applied to interactive MOIC model.');
+    } catch {
+      setExitCompsError('Network error applying live exit comparables.');
+    } finally {
+      setExitCompsApplying(false);
+    }
+  }
+
+  // Feature #7: Primary Diligence Document Upload / Paste Ingestion (POST /api/theses/${thesis.id}/ingest-doc)
+  async function handleIngestPrimaryDoc(e: React.FormEvent) {
+    e.preventDefault();
+    setIngestError(null);
+
+    if (ingestMode === 'file' && !ingestFile) {
+      setIngestError('Select or drop a primary diligence document first, or switch to Paste Text.');
+      return;
+    }
+    if (ingestMode === 'paste' && !ingestPasteText.trim()) {
+      setIngestError('Paste primary diligence text, transcript excerpts, or CSV rows before ingesting.');
+      return;
+    }
+
+    setIngestingDoc(true);
+    try {
+      let res: Response;
+      if (ingestMode === 'file' && ingestFile) {
+        const formData = new FormData();
+        formData.append('file', ingestFile);
+        formData.append('docType', ingestDocType);
+        formData.append(
+          'sourceLabel',
+          ingestSourceLabel.trim() || `${PRIMARY_DOC_TYPE_LABELS[ingestDocType]} · ${ingestFile.name}`
+        );
+        res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}/ingest-doc`, {
+          method: 'POST',
+          body: formData,
+        });
+      } else {
+        res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}/ingest-doc`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filename: ingestPasteFilename.trim() || `${ingestDocType}.txt`,
+            textContent: ingestPasteText.trim(),
+            docType: ingestDocType,
+            sourceLabel:
+              ingestSourceLabel.trim() || `${PRIMARY_DOC_TYPE_LABELS[ingestDocType]} (Primary Excerpt)`,
+          }),
+        });
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setIngestError(data.error || 'Could not ingest primary diligence document.');
+        return;
+      }
+
+      const rawDiff = (data.beforeAfterDiff ?? {}) as Partial<IngestDocBeforeAfterDiff>;
+      const updatedThesis = (data.updatedThesis ?? thesis) as ThesisDocument;
+      const typed: IngestDocResponse = {
+        ok: true,
+        thesisId: String(data.thesisId || thesis.id),
+        readOnlyPreview: Boolean(data.readOnlyPreview),
+        extractedFacts: Array.isArray(data.extractedFacts) ? data.extractedFacts : [],
+        beforeAfterDiff: {
+          beforeMoic: typeof rawDiff.beforeMoic === 'number' ? rawDiff.beforeMoic : liveVenture.expectedMoic,
+          afterMoic: typeof rawDiff.afterMoic === 'number' ? rawDiff.afterMoic : updatedThesis.ventureReturns.expectedMoic,
+          beforeContributionMarginPct:
+            typeof rawDiff.beforeContributionMarginPct === 'number'
+              ? rawDiff.beforeContributionMarginPct
+              : liveUnitEcon.contributionMarginPct,
+          afterContributionMarginPct:
+            typeof rawDiff.afterContributionMarginPct === 'number'
+              ? rawDiff.afterContributionMarginPct
+              : updatedThesis.unitEconomics.contributionMarginPct,
+          beforeUnknownCount: typeof rawDiff.beforeUnknownCount === 'number' ? rawDiff.beforeUnknownCount : 0,
+          afterUnknownCount: typeof rawDiff.afterUnknownCount === 'number' ? rawDiff.afterUnknownCount : 0,
+          beforeSkepticism:
+            typeof rawDiff.beforeSkepticism === 'number'
+              ? rawDiff.beforeSkepticism
+              : (thesis.v5DevilsAdvocate?.overallSkepticismScore ?? 0),
+          afterSkepticism:
+            typeof rawDiff.afterSkepticism === 'number'
+              ? rawDiff.afterSkepticism
+              : (updatedThesis.v5DevilsAdvocate?.overallSkepticismScore ?? 0),
+          appliedVariables: Array.isArray(rawDiff.appliedVariables) ? rawDiff.appliedVariables : [],
+          summary: String(rawDiff.summary || 'Primary diligence facts extracted and evaluated against thesis model.'),
+        },
+        updatedThesis,
+      };
+      setIngestResult(typed);
+      if (data.updatedThesis) {
+        onThesisUpdated(updatedThesis);
+      }
+      setIngestFile(null);
+      setIngestPasteText('');
+      setMutationNotice(
+        typed.readOnlyPreview
+          ? `Extracted ${typed.extractedFacts.length} primary fact(s) in Reference Preview mode (clone workspace to persist permanently).`
+          : `Ingested ${typed.extractedFacts.length} primary fact(s) and recomputed thesis (v${updatedThesis.version}).`
+      );
+    } catch {
+      setIngestError('Network error uploading primary diligence document.');
+    } finally {
+      setIngestingDoc(false);
+    }
+  }
+
+  // Feature #8: Live Catalyst Signal Scan — Exa + Tavily (POST /api/monitoring/evolution)
+  async function handleScanLiveCatalysts() {
+    setScanningCatalysts(true);
+    setCatalystScanError(null);
+    try {
+      const res = await fetch('/api/monitoring/evolution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'scan_live_catalysts', thesisId: thesis.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setCatalystScanError(data.error || 'Could not execute live catalyst scan.');
+        return;
+      }
+      const typed: LiveCatalystScanResponse = {
+        ok: true,
+        thesisId: String(data.thesisId || thesis.id),
+        scannedAt: typeof data.scannedAt === 'string' && data.scannedAt ? data.scannedAt : new Date().toISOString(),
+        sourcesQueried: Array.isArray(data.sourcesQueried) ? data.sourcesQueried : [],
+        eventsCreated: Array.isArray(data.eventsCreated) ? data.eventsCreated : [],
+        proposalsCreated: Array.isArray(data.proposalsCreated) ? data.proposalsCreated : [],
+        triggeredFalsifications: Array.isArray(data.triggeredFalsifications) ? data.triggeredFalsifications : [],
+        triggeredSafeBucket: Array.isArray(data.triggeredSafeBucket) ? data.triggeredSafeBucket : [],
+        summary: String(data.summary || 'Live catalyst scan completed.'),
+      };
+      setCatalystScanResult(typed);
+      await loadGraphAndEvolution();
+
+      // Ensure newly created events & proposals appear even if store returned preview-only records
+      if (typed.eventsCreated.length > 0) {
+        setEvolutionEvents((prev) => {
+          const seen = new Set(prev.map((ev) => ev.id));
+          const additions = typed.eventsCreated.filter((ev) => !seen.has(ev.id));
+          return additions.length > 0 ? [...additions, ...prev] : prev;
+        });
+      }
+      if (typed.proposalsCreated.length > 0) {
+        setRevisionProposals((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          const additions = typed.proposalsCreated.filter((p) => !seen.has(p.id));
+          return additions.length > 0 ? [...additions, ...prev] : prev;
+        });
+      }
+
+      setMutationNotice(
+        typed.summary ||
+          `Live catalyst scan complete: ${typed.triggeredFalsifications.length} falsification alert(s), ${typed.triggeredSafeBucket.length} safe-bucket trigger(s).`
+      );
+    } catch {
+      setCatalystScanError('Network error scanning live signals via Exa & Tavily.');
+    } finally {
+      setScanningCatalysts(false);
+    }
   }
 
   async function handleAddPrimaryResearch(e: React.FormEvent) {
@@ -1520,37 +2018,279 @@ export function ThesisReaderV3View({
             </div>
 
             {/* 6-Outcome Venture Return Table */}
-            <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl">
-              <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-[#F3F4F6] text-[#64748B] text-[10px] uppercase">
-                  <tr>
-                    <th className="px-3 py-2">Outcome Scenario</th>
-                    <th className="px-3 py-2">Prob %</th>
-                    <th className="px-3 py-2">Exit Rev</th>
-                    <th className="px-3 py-2">EV Mult</th>
-                    <th className="px-3 py-2">Exit Own %</th>
-                    <th className="px-3 py-2">Proceeds</th>
-                    <th className="px-3 py-2">MOIC</th>
-                    <th className="px-3 py-2">Scenario IRR</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB]">
-                  {liveVenture.outcomes.map((o) => (
-                    <tr key={o.id}>
-                      <td className="px-3 py-2 font-sans text-[#0F172A]">{o.outcome}</td>
-                      <td className="px-3 py-2 text-[#B45309]">{o.probabilityPct}%</td>
-                      <td className="px-3 py-2">{sym}{o.exitRevenue}{unit}</td>
-                      <td className="px-3 py-2">{o.evMultiple}x</td>
-                      <td className="px-3 py-2">{o.ownershipAtExitPct}%</td>
-                      <td className="px-3 py-2 text-[#0F766E]">{sym}{o.proceeds}{unit}</td>
-                      <td className="px-3 py-2 font-bold">{o.moic}x</td>
-                      <td className="px-3 py-2 text-[#64748B]">{o.scenarioIrrPct !== null ? `${o.scenarioIrrPct}%` : 'n/a'}</td>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase text-[#1D4ED8] font-semibold">
+                  6-Outcome Probability-Weighted Venture Return Table
+                </span>
+                {vrOutcomesOverride && (
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] text-[#0F766E]">
+                      Live Comps Multiples Active
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVrOutcomesOverride(null);
+                        setExitCompsAppliedNote(null);
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] text-[#475569] hover:text-[#0F172A]"
+                    >
+                      Reset Multiples
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl">
+                <table className="w-full text-left text-xs font-mono tabular-nums">
+                  <thead className="bg-[#F3F4F6] text-[#64748B] text-[10px] uppercase">
+                    <tr>
+                      <th className="px-3 py-2">Outcome Scenario</th>
+                      <th className="px-3 py-2">Prob %</th>
+                      <th className="px-3 py-2">Exit Rev</th>
+                      <th className="px-3 py-2">EV Mult</th>
+                      <th className="px-3 py-2">Exit Own %</th>
+                      <th className="px-3 py-2">Proceeds</th>
+                      <th className="px-3 py-2">MOIC</th>
+                      <th className="px-3 py-2">Scenario IRR</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {liveVenture.outcomes.map((o) => (
+                      <tr key={o.id}>
+                        <td className="px-3 py-2 font-sans text-[#0F172A]">{o.outcome}</td>
+                        <td className="px-3 py-2 text-[#B45309]">{o.probabilityPct}%</td>
+                        <td className="px-3 py-2">{sym}{o.exitRevenue}{unit}</td>
+                        <td className="px-3 py-2 font-semibold text-[#1D4ED8]">{o.evMultiple}x</td>
+                        <td className="px-3 py-2">{o.ownershipAtExitPct}%</td>
+                        <td className="px-3 py-2 text-[#0F766E]">{sym}{o.proceeds}{unit}</td>
+                        <td className="px-3 py-2 font-bold">{o.moic}x</td>
+                        <td className="px-3 py-2 text-[#64748B]">{o.scenarioIrrPct !== null ? `${o.scenarioIrrPct}%` : 'n/a'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
             <p className="text-[11px] text-[#64748B]">{liveVenture.irrMethodologyNote}</p>
+
+            {/* Feature #9: Live Exit Comps Triangulation Panel (SEC + Exa + Tavily) */}
+            <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                    <Building2 className="h-3.5 w-3.5" />
+                    Exit Comparables &amp; Live Multiple Triangulation
+                  </div>
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A]">
+                    Public-Peer &amp; M&amp;A Exit Multiples Benchmark
+                  </h3>
+                  <p className="text-xs text-[#475569] max-w-2xl">
+                    Ground exit EV/Revenue multiples against live SEC filings, public peers, and M&amp;A transactions via Exa &amp; Tavily before committing to MOIC assumptions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={exitCompsLoading}
+                  onClick={() => void handleTriangulateExitComps()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition disabled:opacity-60"
+                >
+                  {exitCompsLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="h-3.5 w-3.5" />
+                  )}
+                  {exitCompsLoading
+                    ? 'Triangulating Comps...'
+                    : 'Triangulate Live Exit Comps (SEC + Exa + Tavily)'}
+                </button>
+              </div>
+
+              {exitCompsError && (
+                <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.06] px-3.5 py-2.5 text-xs text-[#B91C1C] flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{exitCompsError}</span>
+                </div>
+              )}
+
+              {exitCompsAppliedNote && (
+                <div className="rounded-xl border border-[#0F766E]/35 bg-[#0F766E]/[0.06] px-3.5 py-2.5 text-xs text-[#0F766E] flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{exitCompsAppliedNote}</span>
+                </div>
+              )}
+
+              {exitCompsData && (
+                <div className="space-y-3.5">
+                  {/* Sources Queried + Suggested Base / Bull Multiples + 1-Click Apply */}
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-xs tabular-nums">
+                        <span className="text-[#64748B] text-[10px] uppercase">Suggested Base:</span>
+                        <strong className="text-[#0F766E]">
+                          {exitCompsData.suggestedBaseMultiple !== null
+                            ? `${exitCompsData.suggestedBaseMultiple.toFixed(2)}x EV/Rev`
+                            : 'N/A'}
+                        </strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-xs tabular-nums">
+                        <span className="text-[#64748B] text-[10px] uppercase">Suggested Bull:</span>
+                        <strong className="text-[#1D4ED8]">
+                          {exitCompsData.suggestedBullMultiple !== null
+                            ? `${exitCompsData.suggestedBullMultiple.toFixed(2)}x EV/Rev`
+                            : 'N/A'}
+                        </strong>
+                      </span>
+                      {exitCompsData.sourcesQueried.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {exitCompsData.sourcesQueried.map((src) => (
+                            <span
+                              key={src}
+                              className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] text-[#475569]"
+                            >
+                              {src}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        exitCompsApplying ||
+                        (exitCompsData.suggestedBaseMultiple === null &&
+                          exitCompsData.suggestedBullMultiple === null)
+                      }
+                      onClick={() => void handleApplyExitCompsToMoic()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D655E] text-white text-xs font-semibold transition disabled:opacity-50"
+                    >
+                      {exitCompsApplying ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      )}
+                      Apply Comps to MOIC Model
+                    </button>
+                  </div>
+
+                  {exitCompsData.methodologyNote && (
+                    <p className="text-[11px] text-[#475569] leading-relaxed">
+                      <strong className="text-[#0F172A]">Methodology:</strong>{' '}
+                      {exitCompsData.methodologyNote}
+                    </p>
+                  )}
+
+                  {exitCompsData.comparables.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4 text-xs text-[#64748B]">
+                      No live public-peer or M&amp;A comparables returned by connected sources — zero synthetic multiples fabricated.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#F8FAFC] text-[#64748B] font-mono text-[10px] uppercase border-b border-[#E2E8F0]">
+                          <tr>
+                            <th className="px-3 py-2">Peer / Transaction</th>
+                            <th className="px-3 py-2">Multiple</th>
+                            <th className="px-3 py-2">Revenue / EV Note &amp; Relevance</th>
+                            <th className="px-3 py-2">Epistemic</th>
+                            <th className="px-3 py-2">Source</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E8F0]">
+                          {exitCompsData.comparables.map((comp, idx) => {
+                            const tag = normalizeEvidenceTag(comp.epistemicTag);
+                            return (
+                              <tr key={`${comp.company}-${idx}`} className="hover:bg-[#F8FAFC]">
+                                <td className="px-3 py-2.5 align-top">
+                                  <div className="font-semibold text-[#0F172A]">{comp.company}</div>
+                                  <div className="font-mono text-[10px] text-[#64748B]">
+                                    {comp.transactionOrPeerType}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5 align-top font-mono tabular-nums whitespace-nowrap">
+                                  <div className="font-bold text-[#1D4ED8]">{comp.multipleRange}</div>
+                                  {typeof comp.multipleMidpoint === 'number' &&
+                                    Number.isFinite(comp.multipleMidpoint) && (
+                                      <div className="text-[10px] text-[#64748B]">
+                                        Mid: {comp.multipleMidpoint.toFixed(2)}x
+                                      </div>
+                                    )}
+                                </td>
+                                <td className="px-3 py-2.5 align-top space-y-1 max-w-md">
+                                  <div className="text-[#0F172A]">{comp.revenueOrEvNote}</div>
+                                  <div className="text-[11px] text-[#475569]">
+                                    {comp.relevanceToThesis}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5 align-top">
+                                  <span
+                                    title={EVIDENCE_TAG_LABELS[tag]}
+                                    className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold ${EVIDENCE_TAG_COLORS[tag]}`}
+                                  >
+                                    [{tag}]
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 align-top">
+                                  {isSafeHttpUrl(comp.sourceUrl) ? (
+                                    <a
+                                      href={comp.sourceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] text-[#1D4ED8] hover:underline max-w-[180px]"
+                                      title={comp.sourceTitle || comp.sourceUrl}
+                                    >
+                                      <span className="truncate">
+                                        {comp.sourceTitle || 'Source'}
+                                      </span>
+                                      <ExternalLink className="h-3 w-3 shrink-0" />
+                                    </a>
+                                  ) : (
+                                    <span className="text-[11px] text-[#64748B]">
+                                      {comp.sourceTitle || 'Recorded source'}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Existing Thesis Baseline Exit Comparables */}
+              {thesis.exitComparables.length > 0 && (
+                <div className="space-y-2 pt-1 border-t border-[#E2E8F0]">
+                  <div className="font-mono text-[10px] uppercase text-[#64748B]">
+                    Recorded Thesis Exit Comparables ({thesis.exitComparables.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {thesis.exitComparables.map((ec, i) => (
+                      <div
+                        key={i}
+                        className="rounded-xl bg-white border border-[#E2E8F0] p-3 text-xs space-y-1"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-[#0F172A]">{ec.transaction}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] shrink-0 ${EVIDENCE_TAG_COLORS[ec.tag]}`}
+                          >
+                            [{ec.tag}]
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-[#0F766E] tabular-nums">
+                          {ec.figure}
+                        </div>
+                        <div className="text-[11px] text-[#475569]">{ec.adjustment}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* 2D Sensitivity Grid: AOV vs CAC */}
             <div className="space-y-2">
@@ -1623,25 +2363,76 @@ export function ThesisReaderV3View({
         </div>
       )}
 
-      {/* TAB 3: COMPANY UNIVERSE, SCREENING FUNNEL & LIVE RUBRIC RE-RANKER */}
+      {/* TAB 3: COMPANY UNIVERSE, VISUAL MARKET MAP, SCREENING FUNNEL & LIVE RUBRIC RE-RANKER */}
       {readingMode !== 'partner_brief' && activeTab === 'companies' && (
         <div className="space-y-5">
-          {/* Interactive Multi-Gate Screening Funnel Visualizer */}
-          <ScreeningFunnelVisualizer
-            screeningFunnel={thesis.screeningFunnel}
-            companies={liveCompanies}
-            safeBucket={thesis.rankingAnalysis.safeBucket}
-            v4Scoring={thesis.v4Scoring}
-            onSelectCompany={(id) => setSelectedCompanyId(id)}
-          />
+          {/* View Toggle: Market Map | Funnel & Quadrant | All */}
+          <div className="espresso-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E2E8F0]">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="h-4 w-4 text-[#1D4ED8]" />
+              <span className="text-xs font-semibold text-[#0F172A]">
+                Universe Visualization Mode
+              </span>
+              <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                ({liveCompanies.length} indexed)
+              </span>
+            </div>
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
+              {(
+                [
+                  { id: 'all', label: 'All Views' },
+                  { id: 'market_map', label: 'Market Map' },
+                  { id: 'funnel_quadrant', label: 'Funnel & Quadrant' },
+                ] as Array<{ id: CompaniesVisualMode; label: string }>
+              ).map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setCompaniesVisualMode(mode.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                    companiesVisualMode === mode.id
+                      ? 'bg-white text-[#1D4ED8] font-semibold border border-[#E2E8F0] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          {/* Interactive Opportunity vs. Data Confidence Quadrant Scatter */}
-          <OpportunityConfidenceQuadrantChart
-            companies={liveCompanies}
-            v4Scoring={thesis.v4Scoring}
-            selectedCompanyId={selectedCompanyId}
-            onSelectCompany={(id) => setSelectedCompanyId(id)}
-          />
+          {/* Feature #2: Interactive Visual Market Map */}
+          {(companiesVisualMode === 'all' || companiesVisualMode === 'market_map') && (
+            <MarketMapV5
+              companies={liveCompanies}
+              v4Scoring={thesis.v4Scoring}
+              industry={thesis.industry}
+              selectedCompanyId={selectedCompanyId}
+              onSelectCompany={(id) =>
+                setSelectedCompanyId((prev) => (prev === id ? null : id))
+              }
+            />
+          )}
+
+          {/* Interactive Multi-Gate Screening Funnel & Quadrant Scatter */}
+          {(companiesVisualMode === 'all' || companiesVisualMode === 'funnel_quadrant') && (
+            <>
+              <ScreeningFunnelVisualizer
+                screeningFunnel={thesis.screeningFunnel}
+                companies={liveCompanies}
+                safeBucket={thesis.rankingAnalysis.safeBucket}
+                v4Scoring={thesis.v4Scoring}
+                onSelectCompany={(id) => setSelectedCompanyId(id)}
+              />
+
+              <OpportunityConfidenceQuadrantChart
+                companies={liveCompanies}
+                v4Scoring={thesis.v4Scoring}
+                selectedCompanyId={selectedCompanyId}
+                onSelectCompany={(id) => setSelectedCompanyId(id)}
+              />
+            </>
+          )}
 
           {/* Click-to-Inspect Company Decision Rationale Drawer */}
           {selectedCompanyDetail && (
@@ -2293,49 +3084,433 @@ export function ThesisReaderV3View({
         </div>
       )}
 
-      {/* TAB 7: EVIDENCE REGISTER */}
+      {/* TAB 7: EVIDENCE REGISTER & PRIMARY DILIGENCE DOCUMENT INGESTION (FEATURE #7) */}
       {readingMode !== 'partner_brief' && activeTab === 'evidence' && (
-        <div className="espresso-card rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-bold text-[#0F172A]">
-              Inspectable Evidence Register ({filteredEvidence.length})
-            </h2>
-            <div className="flex flex-wrap gap-1">
-              {(['ALL', 'V', 'F', 'S', 'I', 'A', 'H', 'U'] as const).map((t) => (
+        <div className="space-y-5">
+          {/* Feature #7: Primary Diligence Document Upload + Paste Fallback + Before/After Diff */}
+          <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4 bg-white border border-[#E2E8F0]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                  <FileUp className="h-3.5 w-3.5" />
+                  Primary Diligence Ingestion Engine (POST /api/theses/[id]/ingest-doc)
+                </span>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#0F172A]">
+                  Upload Primary Diligence Document &amp; Measure Thesis Impact
+                </h2>
+                <p className="text-xs text-[#475569] max-w-2xl">
+                  Ingest a PDF founder deck, customer/channel interview transcript, survey CSV, or audited financial filing. Extracts strictly tagged facts (<code className="font-mono">[V]</code>/<code className="font-mono">[F]</code>/<code className="font-mono">[S]</code>) and computes a deterministic Before → After diff across MOIC, Contribution Margin, Unknowns, and Devil&apos;s Advocate Skepticism.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => setTagFilter(t)}
-                  className={`px-2 py-1 rounded font-mono text-[10px] ${
-                    tagFilter === t ? 'bg-[#1D4ED8] text-white font-semibold' : 'bg-[#F3F4F6] text-[#475569]'
+                  onClick={() => setIngestMode('file')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                    ingestMode === 'file'
+                      ? 'bg-white text-[#1D4ED8] font-semibold border border-[#E2E8F0] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
-                  {t === 'ALL' ? 'ALL' : `[${t}] ${EVIDENCE_TAG_LABELS[t]}`}
+                  Upload File
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setIngestMode('paste')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                    ingestMode === 'paste'
+                      ? 'bg-white text-[#1D4ED8] font-semibold border border-[#E2E8F0] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Paste Text
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleIngestPrimaryDoc(e)} className="space-y-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-[#64748B]">
+                    Document Type
+                  </span>
+                  <select
+                    value={ingestDocType}
+                    onChange={(e) => setIngestDocType(e.target.value as PrimaryDocType)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A]"
+                  >
+                    <option value="founder_deck">PDF Founder Deck (founder_deck)</option>
+                    <option value="interview_transcript">Interview Transcript (interview_transcript)</option>
+                    <option value="survey_csv">Survey CSV (survey_csv)</option>
+                    <option value="financial_filing">Audited Financial Filing (financial_filing)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="block font-mono text-[10px] uppercase text-[#64748B]">
+                    Source Provenance Label
+                  </span>
+                  <input
+                    type="text"
+                    value={ingestSourceLabel}
+                    onChange={(e) => setIngestSourceLabel(e.target.value)}
+                    placeholder="e.g. FY25 Audited MCA Filing / 40-Parent Repeat Survey"
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A]"
+                  />
+                </label>
+              </div>
+
+              {ingestMode === 'file' ? (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIngestDragOver(true);
+                  }}
+                  onDragLeave={() => setIngestDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIngestDragOver(false);
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (dropped) {
+                      setIngestFile(dropped);
+                      setIngestError(null);
+                    }
+                  }}
+                  className={`rounded-xl border-2 border-dashed p-5 text-center transition ${
+                    ingestDragOver
+                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/[0.04]'
+                      : 'border-[#CBD5E1] bg-[#F8FAFC]'
+                  }`}
+                >
+                  <input
+                    id={`ingest-doc-input-${thesis.id}`}
+                    type="file"
+                    accept=".pdf,.txt,.md,.csv,.tsv,.json,.doc,.docx"
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] ?? null;
+                      setIngestFile(picked);
+                      setIngestError(null);
+                    }}
+                    className="sr-only"
+                  />
+                  <label
+                    htmlFor={`ingest-doc-input-${thesis.id}`}
+                    className="cursor-pointer flex flex-col items-center gap-1.5"
+                  >
+                    <Upload className="h-5 w-5 text-[#1D4ED8]" />
+                    {ingestFile ? (
+                      <>
+                        <span className="text-xs font-semibold text-[#0F172A]">
+                          {ingestFile.name}{' '}
+                          <span className="font-mono text-[10.5px] text-[#64748B] tabular-nums">
+                            ({(ingestFile.size / 1024).toFixed(1)} KB)
+                          </span>
+                        </span>
+                        <span className="text-[11px] text-[#1D4ED8]">
+                          Click to replace file or drop another document
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-[#0F172A]">
+                          Drop a PDF, CSV, TXT, or transcript here — or click to browse
+                        </span>
+                        <span className="text-[11px] text-[#64748B]">
+                          Supports PDF Founder Decks, Interview Transcripts, Survey CSVs, and Financial Filings
+                        </span>
+                      </>
+                    )}
+                  </label>
+                </div>
+              ) : (
+                <div className="space-y-2.5 text-xs">
+                  <input
+                    type="text"
+                    value={ingestPasteFilename}
+                    onChange={(e) => setIngestPasteFilename(e.target.value)}
+                    placeholder={`Filename (optional, e.g. ${ingestDocType}.txt)`}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A]"
+                  />
+                  <textarea
+                    rows={5}
+                    value={ingestPasteText}
+                    onChange={(e) => setIngestPasteText(e.target.value)}
+                    placeholder="Paste founder deck text, customer interview transcript, CSV survey rows, or financial filing notes (e.g. gross margin 61%, net AOV 1150, paid CAC 420, 12m repeat 2.4x)..."
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-xs font-mono text-[#0F172A]"
+                  />
+                </div>
+              )}
+
+              {ingestError && (
+                <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.06] px-3.5 py-2.5 text-xs text-[#B91C1C] flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{ingestError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="font-mono text-[10px] text-[#64748B]">
+                  {thesis.readOnlyReference
+                    ? 'Reference Benchmark Case: uploads run in non-destructive Reference Preview mode (clone workspace to persist).'
+                    : 'Editable Workspace: extracted metrics update the thesis model and create a new version snapshot.'}
+                </span>
+                <button
+                  type="submit"
+                  disabled={
+                    ingestingDoc ||
+                    (ingestMode === 'file' ? !ingestFile : !ingestPasteText.trim())
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition disabled:opacity-50"
+                >
+                  {ingestingDoc ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileUp className="h-3.5 w-3.5" />
+                  )}
+                  {ingestingDoc
+                    ? 'Extracting & Recomputing...'
+                    : 'Ingest Primary Document & Compute Diff'}
+                </button>
+              </div>
+            </form>
+
+            {/* Side-by-Side Before -> After Primary Evidence Diff Card + Extracted Facts */}
+            {ingestResult && (
+              <div className="rounded-2xl border border-[#1D4ED8]/35 bg-[#F8FAFC] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E2E8F0]">
+                  <div className="space-y-0.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                      Before → After Primary Evidence Impact Diff
+                    </div>
+                    <p className="text-xs text-[#0F172A] font-medium">
+                      {ingestResult.beforeAfterDiff.summary}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ingestResult.readOnlyPreview ? (
+                      <>
+                        <span className="px-2.5 py-1 rounded-md bg-[#B45309]/10 border border-[#B45309]/30 font-mono text-[10px] font-semibold text-[#B45309]">
+                          Reference Preview (Not Persisted)
+                        </span>
+                        {thesis.readOnlyReference && (
+                          <button
+                            type="button"
+                            disabled={isCloningRef}
+                            onClick={onCloneReference}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-semibold disabled:opacity-60"
+                          >
+                            <Copy className="h-3 w-3" />
+                            Clone to Persist
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-md bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] font-semibold text-[#0F766E]">
+                        Persisted · Thesis v{ingestResult.updatedThesis.version}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4 Side-by-Side Before -> After Metric Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono tabular-nums">
+                  {(() => {
+                    const diff = ingestResult.beforeAfterDiff;
+                    const moicDelta = diff.afterMoic - diff.beforeMoic;
+                    const cmDelta = diff.afterContributionMarginPct - diff.beforeContributionMarginPct;
+                    const unkDelta = diff.afterUnknownCount - diff.beforeUnknownCount;
+                    const skepDelta = diff.afterSkepticism - diff.beforeSkepticism;
+
+                    const cards = [
+                      {
+                        label: 'Expected MOIC',
+                        before: `${diff.beforeMoic.toFixed(2)}x`,
+                        after: `${diff.afterMoic.toFixed(2)}x`,
+                        deltaStr: formatSignedDelta(moicDelta, 'x', 2),
+                        tone:
+                          moicDelta > 0.005
+                            ? 'text-[#0F766E] bg-[#0F766E]/10 border-[#0F766E]/25'
+                            : moicDelta < -0.005
+                              ? 'text-[#B91C1C] bg-[#B91C1C]/10 border-[#B91C1C]/25'
+                              : 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]',
+                      },
+                      {
+                        label: 'Contribution Margin %',
+                        before: `${diff.beforeContributionMarginPct.toFixed(1)}%`,
+                        after: `${diff.afterContributionMarginPct.toFixed(1)}%`,
+                        deltaStr: formatSignedDelta(cmDelta, ' pts', 1),
+                        tone:
+                          cmDelta > 0.05
+                            ? 'text-[#0F766E] bg-[#0F766E]/10 border-[#0F766E]/25'
+                            : cmDelta < -0.05
+                              ? 'text-[#B91C1C] bg-[#B91C1C]/10 border-[#B91C1C]/25'
+                              : 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]',
+                      },
+                      {
+                        label: 'Unknown Variables',
+                        before: `${diff.beforeUnknownCount}`,
+                        after: `${diff.afterUnknownCount}`,
+                        deltaStr: formatSignedDelta(unkDelta, '', 0),
+                        tone:
+                          unkDelta < 0
+                            ? 'text-[#0F766E] bg-[#0F766E]/10 border-[#0F766E]/25'
+                            : unkDelta > 0
+                              ? 'text-[#B45309] bg-[#B45309]/10 border-[#B45309]/25'
+                              : 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]',
+                      },
+                      {
+                        label: "Devil's Adv. Skepticism",
+                        before: `${diff.beforeSkepticism}/100`,
+                        after: `${diff.afterSkepticism}/100`,
+                        deltaStr: formatSignedDelta(skepDelta, ' pts', 0),
+                        tone:
+                          skepDelta < 0
+                            ? 'text-[#0F766E] bg-[#0F766E]/10 border-[#0F766E]/25'
+                            : skepDelta > 0
+                              ? 'text-[#B91C1C] bg-[#B91C1C]/10 border-[#B91C1C]/25'
+                              : 'text-[#475569] bg-[#F1F5F9] border-[#E2E8F0]',
+                      },
+                    ];
+
+                    return cards.map((card) => (
+                      <div
+                        key={card.label}
+                        className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] uppercase text-[#64748B]">{card.label}</span>
+                          <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold ${card.tone}`}>
+                            {card.deltaStr}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="text-[#64748B]">{card.before}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0" />
+                          <span className="font-bold text-[#0F172A]">{card.after}</span>
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+
+                {/* Applied Model Variables */}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="font-mono text-[10px] uppercase text-[#64748B]">
+                    Applied Variables:
+                  </span>
+                  {ingestResult.beforeAfterDiff.appliedVariables.length === 0 ? (
+                    <span className="text-[11px] text-[#64748B]">
+                      None overwritten — facts recorded directly in Evidence Register.
+                    </span>
+                  ) : (
+                    ingestResult.beforeAfterDiff.appliedVariables.map((v) => (
+                      <span
+                        key={v}
+                        className="px-2 py-0.5 rounded-md bg-white border border-[#1D4ED8]/30 font-mono text-[10px] text-[#1D4ED8]"
+                      >
+                        {v}
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                {/* Extracted Facts with Epistemic Tags */}
+                <div className="space-y-2">
+                  <div className="font-mono text-[10px] uppercase text-[#0F766E] font-semibold">
+                    Extracted Primary Facts ({ingestResult.extractedFacts.length})
+                  </div>
+                  {ingestResult.extractedFacts.length === 0 ? (
+                    <div className="rounded-xl bg-white border border-dashed border-[#CBD5E1] p-3 text-xs text-[#64748B]">
+                      No structured facts extracted from this document.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {ingestResult.extractedFacts.map((fact, idx) => {
+                        const tag = normalizeEvidenceTag(fact.tag);
+                        return (
+                          <div
+                            key={idx}
+                            className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 text-xs space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <span className="font-semibold text-[#0F172A] leading-snug">
+                                {fact.claim}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {fact.metricKey && (
+                                  <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] text-[#1D4ED8] tabular-nums">
+                                    {fact.metricKey}
+                                    {typeof fact.numericValue === 'number'
+                                      ? `: ${fact.numericValue}${fact.unit ? ` ${fact.unit}` : ''}`
+                                      : ''}
+                                  </span>
+                                )}
+                                <span
+                                  title={EVIDENCE_TAG_LABELS[tag]}
+                                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-semibold ${EVIDENCE_TAG_COLORS[tag]}`}
+                                >
+                                  [{tag}] {EVIDENCE_TAG_LABELS[tag]}
+                                </span>
+                              </div>
+                            </div>
+                            {fact.excerpt && (
+                              <blockquote className="pl-3 border-l-2 border-[#CBD5E1] text-[11px] text-[#475569] italic leading-relaxed">
+                                &ldquo;{fact.excerpt}&rdquo;
+                              </blockquote>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Inspectable Evidence Register */}
+          <div className="espresso-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                Inspectable Evidence Register ({filteredEvidence.length})
+              </h2>
+              <div className="flex flex-wrap gap-1">
+                {(['ALL', 'V', 'F', 'S', 'I', 'A', 'H', 'U'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTagFilter(t)}
+                    className={`px-2 py-1 rounded font-mono text-[10px] ${
+                      tagFilter === t ? 'bg-[#1D4ED8] text-white font-semibold' : 'bg-[#F3F4F6] text-[#475569]'
+                    }`}
+                  >
+                    {t === 'ALL' ? 'ALL' : `[${t}] ${EVIDENCE_TAG_LABELS[t]}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {filteredEvidence.map((item) => (
+                <div key={item.id} className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] text-[#64748B]">
+                      {item.id} · {item.period}
+                    </span>
+                    <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[item.tag]}`}>
+                      [{item.tag}] {EVIDENCE_TAG_LABELS[item.tag]}
+                    </span>
+                  </div>
+                  <div className="text-[#0F172A]">{item.claim}</div>
+                  <div className="text-[11px] text-[#64748B]">Source: {item.source}</div>
+                </div>
               ))}
             </div>
-          </div>
-
-          <div className="space-y-2">
-            {filteredEvidence.map((item) => (
-              <div key={item.id} className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 text-xs space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-[#64748B]">
-                    {item.id} · {item.period}
-                  </span>
-                  <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[item.tag]}`}>
-                    [{item.tag}] {EVIDENCE_TAG_LABELS[item.tag]}
-                  </span>
-                </div>
-                <div className="text-[#0F172A]">{item.claim}</div>
-                <div className="text-[11px] text-[#64748B]">Source: {item.source}</div>
-              </div>
-            ))}
           </div>
         </div>
       )}
 
-      {/* TAB 8 (V4): THESIS EVOLUTION, REVISION PROPOSALS & VERSION HISTORY */}
+      {/* TAB 8 (V4): THESIS EVOLUTION, LIVE CATALYST SCANNER, REVISION PROPOSALS & VERSION HISTORY */}
       {readingMode !== 'partner_brief' && activeTab === 'versions' && (
         <div className="space-y-4">
           <section className="espresso-card rounded-2xl p-5 space-y-4">
@@ -2348,7 +3523,22 @@ export function ThesisReaderV3View({
                   Belief Evolution &amp; Incremental Revision Proposals
                 </h2>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={scanningCatalysts}
+                  onClick={() => void handleScanLiveCatalysts()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition disabled:opacity-60"
+                >
+                  {scanningCatalysts ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Radio className="h-3.5 w-3.5" />
+                  )}
+                  {scanningCatalysts
+                    ? 'Scanning Exa & Tavily...'
+                    : 'Check for New Signals (Exa + Tavily)'}
+                </button>
                 <button
                   type="button"
                   disabled={seedingGraph}
@@ -2367,6 +3557,147 @@ export function ThesisReaderV3View({
                 </button>
               </div>
             </div>
+
+            {catalystScanError && (
+              <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.06] px-3.5 py-2.5 text-xs text-[#B91C1C] flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{catalystScanError}</span>
+              </div>
+            )}
+
+            {/* Feature #8: Live Catalyst Scan Results (Falsification Alerts + Safe-Bucket Bring-Back Triggers) */}
+            {catalystScanResult && (
+              <div className="rounded-2xl border border-[#1D4ED8]/35 bg-[#F8FAFC] p-4 space-y-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-[#E2E8F0]">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
+                        Live Catalyst Scan Report
+                      </span>
+                      <span className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                        Scanned {catalystScanResult.scannedAt.slice(0, 19).replace('T', ' ')} UTC
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#0F172A] leading-relaxed">
+                      {catalystScanResult.summary}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                    {catalystScanResult.sourcesQueried.map((src) => (
+                      <span
+                        key={src}
+                        className="px-2 py-0.5 rounded bg-white border border-[#E2E8F0] text-[#334155]"
+                      >
+                        {src}
+                      </span>
+                    ))}
+                    <span className="px-2 py-0.5 rounded bg-[#0F766E]/10 border border-[#0F766E]/25 text-[#0F766E]">
+                      +{catalystScanResult.eventsCreated.length} events
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#1D4ED8]/10 border border-[#1D4ED8]/25 text-[#1D4ED8]">
+                      +{catalystScanResult.proposalsCreated.length} proposals
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                  {/* Triggered Falsification Alerts */}
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase font-semibold text-[#B91C1C] inline-flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Triggered Falsification Alerts ({catalystScanResult.triggeredFalsifications.length})
+                      </span>
+                    </div>
+                    {catalystScanResult.triggeredFalsifications.length === 0 ? (
+                      <div className="rounded-lg bg-[#0F766E]/[0.05] border border-[#0F766E]/20 px-3 py-2 text-[11px] text-[#0F766E]">
+                        0 falsification conditions triggered across live Exa &amp; Tavily signals.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {catalystScanResult.triggeredFalsifications.map((alert, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-[#B91C1C]/30 bg-[#B91C1C]/[0.04] p-3 space-y-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-semibold text-[#0F172A] leading-snug">
+                                {alert.signalTitle}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#B91C1C]/15 text-[#B91C1C] font-mono text-[9.5px] uppercase shrink-0">
+                                {alert.materiality}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#B91C1C]">
+                              <strong>Condition Matched:</strong> {alert.condition}
+                            </div>
+                            {isSafeHttpUrl(alert.sourceUrl) && (
+                              <a
+                                href={alert.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-[10px] text-[#1D4ED8] hover:underline"
+                              >
+                                Inspect Live Source <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Safe-Bucket Bring-Back Triggers */}
+                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase font-semibold text-[#B45309] inline-flex items-center gap-1.5">
+                        <Target className="h-3.5 w-3.5" />
+                        Safe-Bucket Bring-Back Triggers ({catalystScanResult.triggeredSafeBucket.length})
+                      </span>
+                    </div>
+                    {catalystScanResult.triggeredSafeBucket.length === 0 ? (
+                      <div className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-2 text-[11px] text-[#64748B]">
+                        0 safe-bucket bring-back milestones triggered in this scan.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {catalystScanResult.triggeredSafeBucket.map((item, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-[#B45309]/30 bg-[#B45309]/[0.05] p-3 space-y-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-semibold text-[#0F172A]">
+                                {item.companyName}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#0F766E]/10 text-[#0F766E] border border-[#0F766E]/25 font-mono text-[9.5px] uppercase shrink-0">
+                                Re-Evaluate
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#334155]">
+                              <strong>Signal:</strong> {item.signalTitle}
+                            </div>
+                            <div className="text-[11px] text-[#B45309]">
+                              <strong>Trigger Matched:</strong> {item.trigger}
+                            </div>
+                            {isSafeHttpUrl(item.sourceUrl) && (
+                              <a
+                                href={item.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-[10px] text-[#1D4ED8] hover:underline"
+                              >
+                                Inspect Live Source <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {revisionProposals.length > 0 && (
               <div className="space-y-2">

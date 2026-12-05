@@ -11,6 +11,16 @@
 //     NEVER 'verified_fact'.
 //  3. Zero cross-vertical contamination (e.g., toy terms never leak into non-toy industries).
 
+import {
+  callGeminiDirect,
+  isGeminiDirectConfigured,
+  VERIFIED_GEMINI_DIRECT_MODELS,
+} from '../platform/geminiDirect';
+import {
+  callGoogleViaOpenRouter,
+  isOpenRouterConfigured,
+  VERIFIED_GOOGLE_MODELS,
+} from '../platform/openrouter';
 import type {
   BusinessModelArchetype,
   EvidenceRegisterItem,
@@ -2284,5 +2294,301 @@ export function buildResearchDepthBriefV5(
     distributionAndBuyerBehavior,
     regulatoryAndExitLandscape,
     epistemicBreakdown,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Feature #3: Optional Live Gemini Synthesis Enrichment (Strictly Grounded)  */
+/* -------------------------------------------------------------------------- */
+
+export interface EnrichResearchDepthParamsV5 {
+  industry: string;
+  subSector?: string;
+  geography: string;
+  evidenceRegister: EvidenceRegisterItem[];
+  fundParameters?: FundParameters;
+  disableLiveLlm?: boolean;
+  timeoutMs?: number;
+  onUsage?: (usage: {
+    provider: 'gemini_direct' | 'openrouter_google';
+    modelUsed: string;
+    promptTokens: number;
+    completionTokens: number;
+  }) => void;
+}
+
+function extractBalancedJsonObject(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fenced ? fenced[1].trim() : trimmed;
+  const start = body.indexOf('{');
+  if (start === -1) return body;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < body.length; i += 1) {
+    const ch = body[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return body.slice(start, i + 1);
+    }
+  }
+  return body.slice(start);
+}
+
+/** Strips any inline [EV-...] / [ev_...] bracket citations whose ID is not present in validIds. */
+function stripUngroundedInlineCitations(text: string, validIds: Set<string>): string {
+  return text
+    .replace(/\[((?:EV|ev|src)[-_A-Za-z0-9]+(?:\s*,\s*(?:EV|ev|src)[-_A-Za-z0-9]+)*)\]/g, (full, inner: string) => {
+      const kept = inner
+        .split(',')
+        .map((t) => t.trim())
+        .filter((id) => validIds.has(id));
+      return kept.length > 0 ? `[${kept.join(', ')}]` : '';
+    })
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])/g, '$1')
+    .trim();
+}
+
+/**
+ * Optional live Google Gemini synthesis enrichment for ResearchDepthBriefV5.
+ * Primary: Google AI Studio Direct (gemini-3.5-flash). Secondary fallback: Google-only OpenRouter.
+ * Sharpens thirtySecondBrief.oneSentenceHypothesis, structuralCatch, and nonObviousInsights
+ * strictly grounded in the provided evidenceRegister IDs (stripping any fabricated IDs).
+ * Returns baseBrief untouched on offline mode, missing keys, timeout, or schema mismatch.
+ */
+export async function enrichResearchDepthWithGeminiV5(
+  baseBrief: ResearchDepthBriefV5,
+  params: EnrichResearchDepthParamsV5
+): Promise<ResearchDepthBriefV5> {
+  if (
+    params.disableLiveLlm === true ||
+    !Array.isArray(params.evidenceRegister) ||
+    params.evidenceRegister.length === 0 ||
+    (!isGeminiDirectConfigured() && !isOpenRouterConfigured())
+  ) {
+    return baseBrief;
+  }
+
+  const validEvidenceIds = new Set(params.evidenceRegister.map((e) => e.id));
+  const prioritizedEvidence = [...params.evidenceRegister]
+    .sort((a, b) => tagRank(b.tag) - tagRank(a.tag))
+    .slice(0, 16);
+
+  const evidenceBlock = prioritizedEvidence
+    .map(
+      (ev) =>
+        `[${ev.id}] (tag=${ev.tag}, source=${ev.source}, period=${ev.period}): ${ev.claim.slice(0, 240)}`
+    )
+    .join('\n');
+
+  const baseInsightsSummary = baseBrief.nonObviousInsights
+    .map(
+      (ins) =>
+        `- id="${ins.id}" | headline="${ins.headline}" | conventionalWisdom="${ins.conventionalWisdom}" | nonObviousReality="${ins.nonObviousReality}" | implication="${ins.implicationForSelection}" | currentIds=${JSON.stringify(ins.supportingEvidenceIds)}`
+    )
+    .join('\n');
+
+  const systemPrompt = [
+    'You are an institutional Venture Capital Managing Partner sharpening a sector investment research brief.',
+    'STRICT EPISTEMIC RULES:',
+    '1. Ground EVERY sharpened claim strictly in the provided evidenceRegister entries and deterministic baseline.',
+    '2. NEVER invent market sizes, percentages, valuations, multiples, startup names, funding rounds, or sources.',
+    '3. ONLY cite supportingEvidenceIds that appear VERBATIM in the evidenceRegister IDs below. If no evidence ID applies, return [].',
+    '4. Preserve every existing insight id verbatim.',
+    'Return ONLY valid compact JSON matching:',
+    '{"oneSentenceHypothesis": string, "structuralCatch": string, "nonObviousInsights": [{"id": string, "headline": string, "conventionalWisdom": string, "nonObviousReality": string, "implicationForSelection": string, "supportingEvidenceIds": string[]}]}',
+  ].join('\n');
+
+  const userPrompt = [
+    `Industry: ${params.industry}${params.subSector ? ` (${params.subSector})` : ''} | Geography: ${params.geography}`,
+    `Current oneSentenceHypothesis: ${baseBrief.thirtySecondBrief.oneSentenceHypothesis}`,
+    `Current structuralCatch: ${baseBrief.thirtySecondBrief.structuralCatch}`,
+    `Current nonObviousInsights:\n${baseInsightsSummary}`,
+    `Allowed Evidence Register IDs (${prioritizedEvidence.map((e) => e.id).join(', ')}):\n${evidenceBlock}`,
+  ].join('\n\n');
+
+  const timeoutMs = Math.max(3_000, Math.min(15_000, params.timeoutMs ?? 12_000));
+  let rawText: string | undefined;
+
+  if (isGeminiDirectConfigured()) {
+    const direct = await callGeminiDirect({
+      model: VERIFIED_GEMINI_DIRECT_MODELS.default,
+      tier: 'default',
+      systemPrompt,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 1400,
+      jsonMode: true,
+      timeoutMs,
+    });
+    if (direct.ok && direct.text) {
+      rawText = direct.text;
+      if (params.onUsage && direct.usage) {
+        params.onUsage({
+          provider: 'gemini_direct',
+          modelUsed: direct.modelUsed,
+          promptTokens: direct.usage.promptTokens,
+          completionTokens: direct.usage.completionTokens,
+        });
+      }
+    }
+  }
+
+  if (!rawText && isOpenRouterConfigured()) {
+    const orCall = await callGoogleViaOpenRouter({
+      model: VERIFIED_GOOGLE_MODELS.default,
+      tier: 'default',
+      systemPrompt,
+      userPrompt,
+      temperature: 0.15,
+      maxTokens: 1400,
+      jsonMode: true,
+      timeoutMs: Math.min(timeoutMs, 10_000),
+    });
+    if (orCall.ok && orCall.text) {
+      rawText = orCall.text;
+      if (params.onUsage && orCall.usage) {
+        params.onUsage({
+          provider: 'openrouter_google',
+          modelUsed: orCall.modelUsed,
+          promptTokens: orCall.usage.promptTokens,
+          completionTokens: orCall.usage.completionTokens,
+        });
+      }
+    }
+  }
+
+  if (!rawText) {
+    return baseBrief;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(extractBalancedJsonObject(rawText));
+  } catch {
+    return baseBrief;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return baseBrief;
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  let anyUpdated = false;
+
+  let nextHypothesis = baseBrief.thirtySecondBrief.oneSentenceHypothesis;
+  if (typeof obj.oneSentenceHypothesis === 'string') {
+    const clean = stripUngroundedInlineCitations(obj.oneSentenceHypothesis.trim(), validEvidenceIds);
+    if (clean.length >= 30 && clean.length <= 650) {
+      nextHypothesis = clean;
+      anyUpdated = true;
+    }
+  }
+
+  let nextCatch = baseBrief.thirtySecondBrief.structuralCatch;
+  if (typeof obj.structuralCatch === 'string') {
+    const clean = stripUngroundedInlineCitations(obj.structuralCatch.trim(), validEvidenceIds);
+    if (clean.length >= 30 && clean.length <= 750) {
+      nextCatch = clean;
+      anyUpdated = true;
+    }
+  }
+
+  let nextInsights = baseBrief.nonObviousInsights;
+  if (Array.isArray(obj.nonObviousInsights) && obj.nonObviousInsights.length > 0) {
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const entry of obj.nonObviousInsights) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.id === 'string' && rec.id.trim()) {
+          byId.set(rec.id.trim(), rec);
+        }
+      }
+    }
+
+    nextInsights = baseBrief.nonObviousInsights.map((baseIns, idx) => {
+      const match =
+        byId.get(baseIns.id) ??
+        (obj.nonObviousInsights &&
+        Array.isArray(obj.nonObviousInsights) &&
+        obj.nonObviousInsights.length === baseBrief.nonObviousInsights.length &&
+        obj.nonObviousInsights[idx] &&
+        typeof obj.nonObviousInsights[idx] === 'object'
+          ? (obj.nonObviousInsights[idx] as Record<string, unknown>)
+          : undefined);
+
+      if (!match) return baseIns;
+
+      const pickStr = (val: unknown, fallback: string, minLen: number, maxLen: number): string => {
+        if (typeof val !== 'string') return fallback;
+        const clean = stripUngroundedInlineCitations(val.trim(), validEvidenceIds);
+        if (clean.length >= minLen && clean.length <= maxLen) {
+          anyUpdated = true;
+          return clean;
+        }
+        return fallback;
+      };
+
+      // Strictly strip any cited ID not present in evidenceRegister!
+      const rawCited = Array.isArray(match.supportingEvidenceIds)
+        ? match.supportingEvidenceIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter((id) => validEvidenceIds.has(id))
+        : [];
+      const dedupedCited = Array.from(new Set(rawCited)).slice(0, 4);
+      const finalEvidenceIds =
+        dedupedCited.length > 0
+          ? dedupedCited
+          : baseIns.supportingEvidenceIds.filter((id) => validEvidenceIds.has(id));
+
+      const fallbackNonVerified: Exclude<EpistemicFourClassV5, 'verified_fact'> =
+        baseIns.epistemicClass === 'verified_fact' ? 'estimate' : baseIns.epistemicClass;
+      const nextEpistemicClass = resolveEpistemicClass(
+        params.evidenceRegister,
+        finalEvidenceIds,
+        fallbackNonVerified,
+        baseIns.epistemicClass === 'verified_fact'
+      );
+
+      return {
+        ...baseIns,
+        headline: pickStr(match.headline, baseIns.headline, 12, 180),
+        conventionalWisdom: pickStr(match.conventionalWisdom, baseIns.conventionalWisdom, 18, 420),
+        nonObviousReality: pickStr(match.nonObviousReality, baseIns.nonObviousReality, 25, 600),
+        implicationForSelection: pickStr(
+          match.implicationForSelection,
+          baseIns.implicationForSelection,
+          20,
+          420
+        ),
+        supportingEvidenceIds: finalEvidenceIds,
+        epistemicClass: nextEpistemicClass,
+      };
+    });
+  }
+
+  if (!anyUpdated) {
+    return baseBrief;
+  }
+
+  return {
+    ...baseBrief,
+    thirtySecondBrief: {
+      ...baseBrief.thirtySecondBrief,
+      oneSentenceHypothesis: nextHypothesis,
+      structuralCatch: nextCatch,
+    },
+    nonObviousInsights: nextInsights,
   };
 }

@@ -28,11 +28,13 @@ import {
   upsertDomainRecord,
 } from '../platform/store';
 import * as modelGateway from '../platform/modelGateway';
+import { isGeminiDirectConfigured } from '../platform/geminiDirect';
 import { isOpenRouterConfigured } from '../platform/openrouter';
 import { getPerfCacheStats } from '../platform/perfCache';
 import type { RequestPrincipal } from '../platform/types';
 import {
   buildDevilsAdvocateReviewV5,
+  enrichDevilsAdvocateWithGeminiV5,
   runThesisAssassination,
 } from './assassinationEngine';
 import {
@@ -45,6 +47,10 @@ import {
   persistStartupRankingsV4,
 } from './evidenceScoringV4';
 import {
+  applyExitCompsToThesisDocument,
+  triangulateExitCompsV5,
+} from './exitCompsEngineV5';
+import {
   computeMarketSizingModel,
   computeUnitEconomicsModel,
   computeVentureReturnModel,
@@ -54,13 +60,22 @@ import { getActiveFundDnaMandate } from './fundDnaStore';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { computeInformationValuePlan } from './informationValueEngine';
 import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
-import { buildResearchDepthBriefV5 } from './researchDepthV5';
+import {
+  buildResearchDepthBriefV5,
+  enrichResearchDepthWithGeminiV5,
+} from './researchDepthV5';
 import {
   buildDynamicResearchPlan,
   executeResearchLoopV4,
+  extractObservationsFromSources,
   normalizeResearchModeV4,
   RESEARCH_MODE_BUDGETS_V4,
 } from './researchEngineV4';
+import {
+  deduplicateSyndicatedSources,
+  queryLicensedProviderIfConfigured,
+  scrapeUrlWithFirecrawl,
+} from './sourceRouterV4';
 import {
   createDefaultFundParameters,
   createDefaultRubric,
@@ -111,6 +126,7 @@ import type {
   ResearchDepthBriefV5,
   ResearchExecutionResultV4,
   ResearchModeV4,
+  RetrievedSourceItemV4,
   ThesisAssassinationReportV4,
   UniverseScoringReportV4,
   UserModelInputOverrideV4,
@@ -245,6 +261,7 @@ export interface GenerateThesisInput {
   userAssumptions?: UserModelInputOverrideV4[];
   explicitScenarioAssumptions?: UserModelInputOverrideV4[];
   enableLivePublicDiscovery?: boolean;
+  disableLiveNetwork?: boolean;
   primaryContextNotes?: string;
   disableLiveLlm?: boolean;
   seed?: number;
@@ -818,13 +835,34 @@ function applyMandateAndDevilsAdvocateVerdictGate(params: {
   return { effectiveVerdict, effectiveAssassination, downgradedByMandate: true };
 }
 
+function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), timeoutMs);
+    if (timer && typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+interface LiveSynthesisUsageAccumulator {
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  modelsUsed: Set<string>;
+}
+
 function collectPipelineTelemetryV5(params: {
   ctx: StepExecutionContext;
   synthStartPerfMs: number;
   disableLiveLlm: boolean;
   baseline?: TelemetryBaselineSnapshot;
+  liveSynthesisUsage?: LiveSynthesisUsageAccumulator;
 }): PipelineTelemetryV5 {
-  const { ctx, synthStartPerfMs, disableLiveLlm, baseline } = params;
+  const { ctx, synthStartPerfMs, disableLiveLlm, baseline, liveSynthesisUsage } = params;
   const stepDurationsMs: Record<string, number> = {};
   let stepsPromptTokens = 0;
   let stepsCompletionTokens = 0;
@@ -871,10 +909,12 @@ function collectPipelineTelemetryV5(params: {
   }
 
   const gw = readGatewayUsageSnapshotSafely();
-  const llmCallsCount = Math.max(
-    0,
-    (Number(gw?.llmCallsCount ?? gw?.totalCalls ?? 0) || 0) - (baseline?.gatewayCalls ?? 0)
-  );
+  const liveDirectCalls = liveSynthesisUsage?.calls ?? 0;
+  const llmCallsCount =
+    Math.max(
+      0,
+      (Number(gw?.llmCallsCount ?? gw?.totalCalls ?? 0) || 0) - (baseline?.gatewayCalls ?? 0)
+    ) + liveDirectCalls;
   const llmFallbackCount = Math.max(
     0,
     (Number(gw?.llmFallbackCount ?? gw?.fallbackCount ?? 0) || 0) - (baseline?.gatewayFallbacks ?? 0)
@@ -897,10 +937,17 @@ function collectPipelineTelemetryV5(params: {
       if (typeof m === 'string' && m.trim()) modelsSet.add(m.trim());
     }
   }
+  if (liveSynthesisUsage) {
+    for (const m of liveSynthesisUsage.modelsUsed) {
+      if (m.trim()) modelsSet.add(m.trim());
+    }
+  }
   const modelsUsed = modelsSet.size > 0 ? [...modelsSet] : ['deterministic-local-v5'];
 
   const gatewayMode: PipelineTelemetryV5['gatewayMode'] =
-    gw?.gatewayMode === 'openrouter_google_only' || (!disableLiveLlm && isOpenRouterConfigured())
+    gw?.gatewayMode === 'openrouter_google_only' ||
+    liveDirectCalls > 0 ||
+    (!disableLiveLlm && (isGeminiDirectConfigured() || isOpenRouterConfigured()))
       ? 'openrouter_google_only'
       : 'deterministic_local';
 
@@ -913,8 +960,9 @@ function collectPipelineTelemetryV5(params: {
     deduplicatedRequests,
     llmCallsCount,
     llmFallbackCount,
-    promptTokens: Math.max(stepsPromptTokens, gwPromptDelta),
-    completionTokens: Math.max(stepsCompletionTokens, gwCompletionDelta),
+    promptTokens: Math.max(stepsPromptTokens, gwPromptDelta) + (liveSynthesisUsage?.promptTokens ?? 0),
+    completionTokens:
+      Math.max(stepsCompletionTokens, gwCompletionDelta) + (liveSynthesisUsage?.completionTokens ?? 0),
     estimatedCostUsd: Number(Math.max(stepsCostUsd, gwCostDelta).toFixed(6)),
     gatewayMode,
     modelsUsed,
@@ -990,7 +1038,8 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
   const industry = String(planOut.industry || input.industry || 'Technology');
   const geography = String(planOut.geography || input.geography || 'Global');
   const currency: 'INR' | 'USD' = planOut.currency === 'INR_CR' ? 'INR' : 'USD';
-  const enableLive = input.enableLivePublicDiscovery !== false;
+  const enableLive =
+    input.enableLivePublicDiscovery !== false && input.disableLiveNetwork !== true;
   const targetUrls = Array.isArray(input.targetUrls)
     ? input.targetUrls.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
     : [];
@@ -998,15 +1047,143 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
     ? input.rssFeedUrls.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
     : [];
 
-  const execution = await executeResearchLoopV4({
-    plan: v4Plan,
-    principal: buildStepPrincipal(ctx),
-    enableLiveNetwork: enableLive,
-    targetUrls,
-    rssFeedUrls,
-    primaryContextNotes: input.primaryContextNotes,
-    currency,
-  });
+  const primaryQuery =
+    v4Plan.queriesByPhase.discoveryQueries[0] || `${industry} ${geography}`;
+  const runExtraExa =
+    enableLive && Boolean(process.env.EXA_API_KEY?.trim()) && v4Plan.researchMode !== 'ic_grade';
+  const firecrawlUrls =
+    enableLive && Boolean(process.env.FIRECRAWL_API_KEY?.trim())
+      ? targetUrls.slice(0, 2)
+      : [];
+
+  const [baseExecution, extraExaSettled, firecrawlSettled] = await Promise.all([
+    executeResearchLoopV4({
+      plan: v4Plan,
+      principal: buildStepPrincipal(ctx),
+      enableLiveNetwork: enableLive,
+      targetUrls,
+      rssFeedUrls,
+      primaryContextNotes: input.primaryContextNotes,
+      currency,
+    }),
+    runExtraExa
+      ? Promise.allSettled([
+          queryLicensedProviderIfConfigured('exa', primaryQuery, {
+            limit: 4,
+            timeoutMs: 6_500,
+          }),
+        ])
+      : Promise.resolve(null),
+    firecrawlUrls.length > 0
+      ? Promise.allSettled(
+          firecrawlUrls.map((u) => scrapeUrlWithFirecrawl(u, { timeoutMs: 7_500 }))
+        )
+      : Promise.resolve(null),
+  ]);
+
+  let execution = baseExecution;
+  const extraLiveSources: RetrievedSourceItemV4[] = [];
+  const extraLogs: ResearchExecutionResultV4['adapterLogs'] = [];
+
+  if (extraExaSettled && extraExaSettled[0]) {
+    const res = extraExaSettled[0];
+    if (res.status === 'fulfilled') {
+      extraLiveSources.push(...res.value.items);
+      extraLogs.push({
+        adapter: 'exa_search',
+        category: 'market_research_reports',
+        status: res.value.status,
+        itemsCount: res.value.items.length,
+        note: res.value.note,
+      });
+    } else {
+      extraLogs.push({
+        adapter: 'exa_search',
+        category: 'market_research_reports',
+        status: 'degraded',
+        itemsCount: 0,
+        note: `Exa error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+      });
+    }
+  }
+
+  if (firecrawlSettled && firecrawlUrls.length > 0) {
+    const now = new Date().toISOString();
+    for (let i = 0; i < firecrawlSettled.length; i += 1) {
+      const targetUrl = firecrawlUrls[i];
+      const res = firecrawlSettled[i];
+      if (res.status === 'fulfilled' && res.value.ok) {
+        const scraped = res.value;
+        const host = (() => {
+          try {
+            return new URL(scraped.sourceUrl).hostname.replace(/^www\./, '');
+          } catch {
+            return 'Firecrawl Source';
+          }
+        })();
+        const contentHash = crypto
+          .createHash('sha256')
+          .update(`firecrawl|${scraped.sourceUrl}|${(scraped.excerpt || '').slice(0, 200)}`)
+          .digest('hex')
+          .slice(0, 24);
+        extraLiveSources.push({
+          id: `src_fc_${contentHash.slice(0, 10)}`,
+          category: 'company_websites_catalogues',
+          adapterKey: 'firecrawl',
+          title: scraped.title || host,
+          url: scraped.sourceUrl,
+          publisher: host,
+          publishedDate: now.slice(0, 10),
+          retrievedAt: now,
+          excerpt: (scraped.excerpt || scraped.markdown || host).slice(0, 1200),
+          epistemicClass: 'company_reported_information',
+          verificationStatus: 'self_reported_unverified',
+          reliabilityScore: 76,
+          contentHash,
+          metadata: { markdownCharCount: scraped.markdown?.length ?? 0 },
+        });
+        extraLogs.push({
+          adapter: `firecrawl:${targetUrl}`,
+          category: 'company_websites_catalogues',
+          status: 'ok',
+          itemsCount: 1,
+          note: scraped.notice || `Firecrawl scraped ${host}.`,
+        });
+      } else if (res.status === 'fulfilled') {
+        extraLogs.push({
+          adapter: `firecrawl:${targetUrl}`,
+          category: 'company_websites_catalogues',
+          status:
+            res.value.status === 'blocked_ssrf'
+              ? 'blocked_ssrf'
+              : res.value.status === 'unconnected'
+                ? 'unconnected'
+                : 'degraded',
+          itemsCount: 0,
+          note: res.value.notice || `Firecrawl returned ${res.value.status}.`,
+        });
+      }
+    }
+  }
+
+  if (extraLiveSources.length > 0 || extraLogs.length > 0) {
+    const mergedDedup = deduplicateSyndicatedSources([
+      ...baseExecution.deduplication.allItemsTagged,
+      ...extraLiveSources,
+    ]);
+    const mergedObservations = extractObservationsFromSources(
+      mergedDedup.canonicalItems,
+      currency,
+      v4Plan.geography
+    );
+    execution = {
+      ...baseExecution,
+      adapterLogs: [...baseExecution.adapterLogs, ...extraLogs],
+      deduplication: mergedDedup,
+      independentSourceCount: mergedDedup.independentSourceCount,
+      observations: mergedObservations,
+    };
+  }
 
   const evidenceItems: EvidenceRegisterItem[] = [];
   const recordedIds: string[] = [];
@@ -1082,7 +1259,8 @@ async function handleDiscoverStartups(ctx: StepExecutionContext): Promise<StepEx
   const v4Plan = planOut.v4Plan as DynamicResearchPlanV4;
   const industry = String(planOut.industry || input.industry || 'Technology');
   const geography = String(planOut.geography || input.geography || 'Global');
-  const enableLive = input.enableLivePublicDiscovery !== false;
+  const enableLive =
+    input.enableLivePublicDiscovery !== false && input.disableLiveNetwork !== true;
   const fp = (planOut.fundParameters as FundParameters) || createDefaultFundParameters();
   const activeFundDna =
     (planOut.activeFundDna as FundDnaMandateV4 | null | undefined) ??
@@ -1359,7 +1537,10 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
     ventureReturns: vr,
     fundParameters: fp,
     retrievedSources: v4Execution?.deduplication.canonicalItems ?? [],
-    enableLiveCounterSearch: input.enableLivePublicDiscovery !== false && v4Plan.modeBudget.runCounterEvidenceSearch,
+    enableLiveCounterSearch:
+      input.enableLivePublicDiscovery !== false &&
+      input.disableLiveNetwork !== true &&
+      v4Plan.modeBudget.runCounterEvidenceSearch,
     disableLiveLlm: input.disableLiveLlm,
     principal: buildStepPrincipal(ctx),
     entityScopeId: ctx.run.id,
@@ -1527,7 +1708,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   const ueCompiled = (finOut.unitEconomicsModelCompiled as UnitEconomicsModel | null | undefined) ?? null;
   const marketSizing = finOut.marketSizing as MarketSizingModel;
   const unitEconomics = finOut.unitEconomics as UnitEconomicsModel;
-  const ventureReturns = finOut.ventureReturns as VentureReturnModel;
+  let ventureReturns = finOut.ventureReturns as VentureReturnModel;
   const scalingModel = finOut.scalingModel as ScalingModel;
   const rubric = scoreOut.rubric as InvestmentRubric;
   const v4Scoring = scoreOut.v4Scoring as UniverseScoringReportV4;
@@ -1561,7 +1742,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
       ventureReturns,
       companies,
     });
-  const v5DevilsAdvocate: DevilsAdvocateReviewV5 =
+  let v5DevilsAdvocate: DevilsAdvocateReviewV5 =
     (redOut.v5DevilsAdvocate as DevilsAdvocateReviewV5 | undefined) ??
     buildDevilsAdvocateReviewV5({
       industry,
@@ -1590,7 +1771,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   const v4Assassination: ThesisAssassinationReportV4 =
     redOut.effectiveInvestabilityVerdict ? rawV4Assassination : verdictGate.effectiveAssassination;
   const questions = (redOut.questions as RedTeamQuestion[] | undefined) ?? [];
-  const convictionDowngrades = (redOut.convictionDowngrades as string[] | undefined) ?? [];
+  let convictionDowngrades = [...((redOut.convictionDowngrades as string[] | undefined) ?? [])];
   const llmAdversarialNote = typeof redOut.llmAdversarialNote === 'string' ? redOut.llmAdversarialNote : undefined;
   const watchlist = (discOut.reconsiderationWatchlist as Array<{ companyName: string; cutReason: string; bringBackTrigger: string }> | undefined) ?? [];
 
@@ -1776,8 +1957,8 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     `Compliance Kill Gate: Any unresolved licensing, safety, recall, or statutory filing deficiency triggers immediate NO-GO regardless of top-line growth.`,
   ].join(' ');
 
-  // Build Flagship V5 Institutional Research Depth Brief & Pipeline Telemetry
-  const v5ResearchDepth: ResearchDepthBriefV5 = buildResearchDepthBriefV5({
+  // Build Flagship V5 Institutional Research Depth Brief
+  let v5ResearchDepth: ResearchDepthBriefV5 = buildResearchDepthBriefV5({
     industry,
     subSector: subSector || undefined,
     geography,
@@ -1793,11 +1974,115 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     assassination: v4Assassination,
   });
 
+  let exitComparables: ThesisDocument['exitComparables'] = structuralTemplate.exitComparables;
+  const liveSynthesisUsage: LiveSynthesisUsageAccumulator = {
+    calls: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    modelsUsed: new Set<string>(),
+  };
+  const recordLiveUsage = (u: {
+    provider: 'gemini_direct' | 'openrouter_google';
+    modelUsed: string;
+    promptTokens: number;
+    completionTokens: number;
+  }) => {
+    liveSynthesisUsage.calls += 1;
+    liveSynthesisUsage.promptTokens += u.promptTokens;
+    liveSynthesisUsage.completionTokens += u.completionTokens;
+    if (u.modelUsed) liveSynthesisUsage.modelsUsed.add(u.modelUsed);
+  };
+
+  // Features #3 & #9: Optional live Gemini synthesis + real Exit Comps triangulation
+  // Runs in parallel via Promise.allSettled bounded strictly to 12s when live LLM & live network are enabled!
+  const disableLiveLlm = input.disableLiveLlm === true;
+  const disableLiveNetwork =
+    input.disableLiveNetwork === true || input.enableLivePublicDiscovery === false;
+
+  if (!disableLiveLlm && !disableLiveNetwork) {
+    const LIVE_SYNTH_TIMEOUT_MS = 12_000;
+    const [depthSettled, daSettled, compsSettled] = await withHardTimeout(
+      Promise.allSettled([
+        enrichResearchDepthWithGeminiV5(v5ResearchDepth, {
+          industry,
+          subSector: subSector || undefined,
+          geography,
+          evidenceRegister,
+          fundParameters: fp,
+          disableLiveLlm: false,
+          timeoutMs: 11_500,
+          onUsage: recordLiveUsage,
+        }),
+        enrichDevilsAdvocateWithGeminiV5(v5DevilsAdvocate, {
+          industry,
+          geography,
+          assassination: v4Assassination,
+          retrievedSources: v4Execution?.deduplication.canonicalItems ?? [],
+          evidenceRegister,
+          disableLiveLlm: false,
+          timeoutMs: 11_500,
+          onUsage: recordLiveUsage,
+        }),
+        triangulateExitCompsV5({
+          industry,
+          geography,
+          archetype,
+          currency: fp.currency,
+          existingSources: v4Execution?.deduplication.canonicalItems ?? [],
+          disableLiveNetwork: false,
+          disableLiveLlm: false,
+          timeoutMs: 10_500,
+          onUsage: recordLiveUsage,
+        }),
+      ]),
+      LIVE_SYNTH_TIMEOUT_MS,
+      [
+        { status: 'fulfilled' as const, value: v5ResearchDepth },
+        { status: 'fulfilled' as const, value: v5DevilsAdvocate },
+        { status: 'rejected' as const, reason: new Error('Exit comps live timeout reached') },
+      ]
+    );
+
+    if (depthSettled.status === 'fulfilled' && depthSettled.value) {
+      v5ResearchDepth = depthSettled.value;
+    }
+    if (daSettled.status === 'fulfilled' && daSettled.value) {
+      v5DevilsAdvocate = daSettled.value;
+      const daIdx = convictionDowngrades.findIndex((line) =>
+        line.startsWith("Devil's Advocate 7-Point Review:")
+      );
+      if (daIdx !== -1) {
+        convictionDowngrades[daIdx] = `Devil's Advocate 7-Point Review: Skepticism ${v5DevilsAdvocate.overallSkepticismScore}/100 (${v5DevilsAdvocate.verdictImpact.replace(/_/g, ' ')}) — ${v5DevilsAdvocate.executiveBearSummary}`;
+      }
+    }
+    if (compsSettled.status === 'fulfilled' && compsSettled.value.comparables.length > 0) {
+      const tempDoc = {
+        version: 1,
+        updatedAt: nowIso,
+        exitComparables,
+        evidenceRegister,
+        ventureReturns,
+        v5ResearchDepth,
+        companies,
+        marketSizing,
+        versionHistory: [],
+      } as unknown as ThesisDocument;
+      const appliedComps = applyExitCompsToThesisDocument(tempDoc, compsSettled.value);
+      exitComparables = appliedComps.thesis.exitComparables;
+      evidenceRegister.splice(0, evidenceRegister.length, ...appliedComps.thesis.evidenceRegister);
+      ventureReturns = appliedComps.thesis.ventureReturns;
+      if (appliedComps.thesis.v5ResearchDepth) {
+        v5ResearchDepth = appliedComps.thesis.v5ResearchDepth;
+      }
+    }
+  }
+
   const v5Telemetry: PipelineTelemetryV5 = collectPipelineTelemetryV5({
     ctx,
     synthStartPerfMs,
-    disableLiveLlm: input.disableLiveLlm === true,
+    disableLiveLlm,
     baseline: telemetryBaseline,
+    liveSynthesisUsage,
   });
 
   const mandateRestricted =
@@ -2019,7 +2304,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     investmentMemos,
     scalingModel,
     ventureReturns,
-    exitComparables: structuralTemplate.exitComparables,
+    exitComparables,
     robustnessLab,
 
     redTeamReview: {

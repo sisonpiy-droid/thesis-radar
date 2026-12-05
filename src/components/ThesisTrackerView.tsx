@@ -1,10 +1,25 @@
 'use client';
 
-// Thesis Tracker: is the thesis still true? Falsification scorecard, catalyst calendar, conviction log.
-// Only thesis text, logged monitoring events and analyst entries are shown. Nothing is estimated.
+// Thesis Tracker & Feature #8 Live Catalyst Alert Monitor:
+// Keeps a thesis falsifiable with live Exa + Tavily + SEC/RSS catalyst scans,
+// crimson Falsification Alerts, emerald Safe-Bucket Bring-Back Triggers,
+// 1-click Approve/Dismiss on Revision Proposals, catalyst calendar, and conviction log.
+// Only thesis text, retrieved cited sources, logged monitoring events, and analyst entries are shown. Nothing is fabricated.
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  ExternalLink,
+  Loader2,
+  Radar,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type { EpistemicClassV4, RevisionProposal } from '@/lib/platform/evidenceGraph';
+import type { ThesisEvolutionEventV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
 
 type CondStatus = 'untested' | 'holding' | 'triggered';
@@ -23,6 +38,52 @@ interface Payload {
   events: { id?: string; createdAt: string; materiality: string; whatChanged?: string }[];
 }
 
+interface CatalystSourceStatusUi {
+  source: 'exa' | 'tavily' | 'sec_edgar' | 'public_rss';
+  label: string;
+  status: 'ok' | 'unconnected' | 'degraded' | 'offline_disabled';
+  itemsCount: number;
+  note: string;
+}
+
+interface TriggeredFalsificationAlertUi {
+  condition: string;
+  signalTitle: string;
+  evidenceSummary: string;
+  sourceUrl: string;
+  sourceDate: string;
+  epistemicClass: EpistemicClassV4;
+  materiality: ThesisEvolutionEventV4['materiality'];
+  eventId?: string;
+  proposalId?: string;
+}
+
+interface TriggeredSafeBucketAlertUi {
+  companyName: string;
+  bringBackTrigger: string;
+  signalTitle: string;
+  evidenceSummary: string;
+  sourceUrl: string;
+  sourceDate: string;
+  epistemicClass: EpistemicClassV4;
+  eventId?: string;
+  proposalId?: string;
+}
+
+interface LiveCatalystScanUi {
+  ok: true;
+  thesisId: string;
+  scannedAt: string;
+  sourcesQueried: CatalystSourceStatusUi[];
+  eventsCreated: ThesisEvolutionEventV4[];
+  proposalsCreated: RevisionProposal[];
+  triggeredFalsifications: TriggeredFalsificationAlertUi[];
+  triggeredSafeBucket: TriggeredSafeBucketAlertUi[];
+  summary: string;
+  llmUsed: boolean;
+  modelUsed: string;
+}
+
 const STATE_STYLE: Record<Status['state'], string> = {
   broken: 'border-[#B3261E] text-[#B3261E]',
   challenged: 'border-[#8A5A12] text-[#8A5A12]',
@@ -31,6 +92,20 @@ const STATE_STYLE: Record<Status['state'], string> = {
 };
 const STATE_LABEL: Record<Status['state'], string> = {
   broken: 'Broken', challenged: 'Challenged', stale: 'Stale', holding: 'Holding',
+};
+
+const SOURCE_PILL_STYLE: Record<CatalystSourceStatusUi['status'], string> = {
+  ok: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35',
+  unconnected: 'bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]',
+  degraded: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/35',
+  offline_disabled: 'bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]',
+};
+
+const MATERIALITY_BADGE: Record<string, string> = {
+  critical: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/35',
+  high: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/35',
+  medium: 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/30',
+  low: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
 };
 
 // Same hash as the server (sha1, 10 hex) is not needed: the server keys by text, so we look up by text via a map the API returns.
@@ -56,19 +131,50 @@ export function ThesisTrackerView({
   const [cat, setCat] = useState({ date: '', event: '', expectedImpact: 'unknown' });
   const [conv, setConv] = useState({ conviction: 'Medium', note: '' });
 
-  const load = useCallback(async (id: string) => {
+  // Feature #8: Live Catalyst Monitor & Revision Proposals state
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<LiveCatalystScanUi | null>(null);
+  const [evolutionEvents, setEvolutionEvents] = useState<ThesisEvolutionEventV4[]>([]);
+  const [pendingProposals, setPendingProposals] = useState<RevisionProposal[]>([]);
+  const [reviewingProposalId, setReviewingProposalId] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
+  const load = useCallback(async (id: string, opts?: { preserveScan?: boolean }) => {
     if (!id) return;
     setLoading(true);
     setError(null);
+    if (!opts?.preserveScan) {
+      setScanResult(null);
+      setScanNotice(null);
+    }
     try {
-      const res = await fetch(`/api/thesis-tracker?thesisId=${encodeURIComponent(id)}`);
+      const [res, evoRes] = await Promise.all([
+        fetch(`/api/thesis-tracker?thesisId=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+        fetch(`/api/monitoring/evolution?thesisId=${encodeURIComponent(id)}`, { cache: 'no-store' }).catch(
+          () => null
+        ),
+      ]);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Could not load the tracker.');
       setData(json);
       const entries = await Promise.all((json.conditions as string[]).map(async (c) => [c, await sha1Key(c)] as const));
       setKeys(Object.fromEntries(entries));
+
+      if (evoRes && evoRes.ok) {
+        const evoJson = (await evoRes.json()) as {
+          events?: ThesisEvolutionEventV4[];
+          pendingProposals?: RevisionProposal[];
+        };
+        setEvolutionEvents(Array.isArray(evoJson.events) ? evoJson.events : []);
+        setPendingProposals(Array.isArray(evoJson.pendingProposals) ? evoJson.pendingProposals : []);
+      } else {
+        setEvolutionEvents([]);
+        setPendingProposals([]);
+      }
     } catch (e) {
       setData(null);
+      setEvolutionEvents([]);
+      setPendingProposals([]);
       setError(e instanceof Error ? e.message : 'Could not load the tracker.');
     } finally {
       setLoading(false);
@@ -80,6 +186,9 @@ export function ThesisTrackerView({
       if (thesisId) {
         setThesisId('');
         setData(null);
+        setEvolutionEvents([]);
+        setPendingProposals([]);
+        setScanResult(null);
       }
       return;
     }
@@ -107,6 +216,69 @@ export function ThesisTrackerView({
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleScanLiveCatalysts() {
+    if (!thesisId || scanning) return;
+    setScanning(true);
+    setError(null);
+    setScanNotice(null);
+    try {
+      const res = await fetch('/api/monitoring/evolution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'scan_live_catalysts',
+          thesisId,
+        }),
+      });
+      const json = (await res.json()) as LiveCatalystScanUi & { error?: string };
+      if (!res.ok) throw new Error(json.error || 'Live catalyst scan failed.');
+      setScanResult(json);
+      setScanNotice({ text: json.summary, tone: 'ok' });
+      await load(thesisId, { preserveScan: true });
+    } catch (e) {
+      setScanNotice({
+        text: e instanceof Error ? e.message : 'Live catalyst scan failed.',
+        tone: 'err',
+      });
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function handleReviewProposal(proposalId: string, decision: 'accepted' | 'rejected') {
+    if (reviewingProposalId) return;
+    setReviewingProposalId(proposalId);
+    setScanNotice(null);
+    try {
+      const res = await fetch('/api/evidence-graph', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'review_proposal',
+          proposalId,
+          decision,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(json.error || 'Proposal review failed.');
+      setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
+      setScanNotice({
+        text:
+          decision === 'accepted'
+            ? `Approved Revision Proposal ${proposalId} — queued for next thesis version.`
+            : `Dismissed Revision Proposal ${proposalId} — audit trail preserved.`,
+        tone: 'ok',
+      });
+    } catch (e) {
+      setScanNotice({
+        text: e instanceof Error ? e.message : 'Proposal review failed.',
+        tone: 'err',
+      });
+    } finally {
+      setReviewingProposalId(null);
     }
   }
 
@@ -141,6 +313,18 @@ export function ThesisTrackerView({
         </div>
       )}
       {error && <div role="alert" className="border border-[#B3261E] text-[#B3261E] px-3 py-2 text-xs">{error}</div>}
+      {scanNotice && (
+        <div
+          role="status"
+          className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+            scanNotice.tone === 'ok'
+              ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#0F172A]'
+              : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#0F172A]'
+          }`}
+        >
+          {scanNotice.text}
+        </div>
+      )}
       {loading && <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading tracker...</div>}
 
       {data && !loading && (
@@ -154,7 +338,16 @@ export function ThesisTrackerView({
                   {data.status.reasons.map((r, i) => <li key={i}>{r}</li>)}
                 </ul>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={scanning || busy}
+                  onClick={() => void handleScanLiveCatalysts()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition"
+                >
+                  {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
+                  {scanning ? 'Scanning Live Catalysts...' : 'Check for New Signals (Exa + Tavily)'}
+                </button>
                 <button type="button" className={btn} disabled={busy || readOnly} onClick={() => void act({ action: 'mark_reviewed' })}>Mark reviewed</button>
                 <button type="button" className={btn} onClick={() => onOpenThesis(data.thesis.id)}>Open thesis</button>
                 <a className={btn} href={`/api/thesis-tracker?thesisId=${encodeURIComponent(data.thesis.id)}&format=markdown`}>
@@ -167,6 +360,261 @@ export function ThesisTrackerView({
               {data.record.lastReviewedAt && <>Last reviewed {data.record.lastReviewedAt.slice(0, 10)}.</>}
             </div>
           </section>
+
+          {/* Feature #8: Live Catalyst Scan Results — Crimson Falsification Alerts & Emerald Safe-Bucket Bring-Back Triggers */}
+          {(scanning || scanResult) && (
+            <section className="espresso-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {scanning ? (
+                    <Loader2 className="h-4 w-4 text-[#1D4ED8] animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-[#1D4ED8]" />
+                  )}
+                  <h2 className="font-display text-base font-bold text-[#0F172A]">
+                    {scanning
+                      ? 'Scanning Live Watchlist Catalysts (Exa + Tavily + SEC EDGAR + Public RSS)...'
+                      : `Live Catalyst Scan Report · ${scanResult!.scannedAt.slice(0, 16).replace('T', ' ')} UTC`}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {scanning
+                    ? ['Exa', 'Tavily', 'SEC EDGAR', 'Public RSS'].map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#1D4ED8]/30 bg-[#1D4ED8]/5 font-mono text-[10px] text-[#1D4ED8] animate-pulse"
+                        >
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          {lbl}
+                        </span>
+                      ))
+                    : scanResult && (
+                        <>
+                          {scanResult.sourcesQueried.map((s) => (
+                            <span
+                              key={s.source}
+                              title={s.note}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium ${SOURCE_PILL_STYLE[s.status]}`}
+                            >
+                              <span>{s.label}</span>
+                              <span>
+                                {s.status === 'ok' ? `✓ ${s.itemsCount}` : s.status.replace('_', ' ')}
+                              </span>
+                            </span>
+                          ))}
+                          <span className="px-2 py-0.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] font-mono text-[10px] text-[#334155]">
+                            {scanResult.llmUsed ? `Gemini (${scanResult.modelUsed})` : 'Deterministic'}
+                          </span>
+                        </>
+                      )}
+                </div>
+              </div>
+
+              {!scanning && scanResult && (
+                <div className="space-y-4">
+                  {/* Triggered Falsification Alerts (Crimson) */}
+                  <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.04] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        Triggered Falsification Alerts ({scanResult.triggeredFalsifications.length})
+                      </span>
+                      <span className="font-mono text-[10px] text-[#B91C1C]">
+                        Disconfirming Signals vs. Kill Criteria
+                      </span>
+                    </div>
+                    {scanResult.triggeredFalsifications.length === 0 ? (
+                      <p className="text-xs text-[#475569]">
+                        No retrieved external signals triggered a thesis falsification condition during this scan.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {scanResult.triggeredFalsifications.map((alert, idx) => (
+                          <div
+                            key={`${alert.sourceUrl}-${idx}`}
+                            className="rounded-lg bg-white border border-[#B91C1C]/30 p-3 space-y-1.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="font-semibold text-[#B91C1C]">{alert.signalTitle}</div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded border border-[#B91C1C]/35 bg-[#B91C1C]/10 font-mono text-[9px] uppercase font-semibold text-[#B91C1C]">
+                                  {alert.materiality}
+                                </span>
+                                <span className="font-mono text-[10px] text-[#64748B]">
+                                  {alert.sourceDate}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-[11px] text-[#0F172A]">
+                              <span className="font-mono uppercase text-[10px] text-[#B91C1C] font-semibold">
+                                Matched Kill Condition:{' '}
+                              </span>
+                              {alert.condition}
+                            </div>
+                            <p className="text-[11px] text-[#334155] leading-relaxed">
+                              {alert.evidenceSummary}
+                            </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <a
+                                href={alert.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-mono text-[10px] text-[#B91C1C] hover:underline break-all"
+                              >
+                                Verify Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                              </a>
+                              {!readOnly && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void act({
+                                      action: 'set_condition',
+                                      conditionText: alert.condition,
+                                      status: 'triggered',
+                                      note: `${alert.signalTitle} (${alert.sourceUrl})`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold text-[10px] disabled:opacity-50 transition"
+                                >
+                                  Mark Condition Triggered
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Safe-Bucket Bring-Back Triggers (Emerald) */}
+                  <div className="rounded-xl border border-[#0F766E]/35 bg-[#0F766E]/[0.04] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#0F766E] flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Safe-Bucket Bring-Back Triggers ({scanResult.triggeredSafeBucket.length})
+                      </span>
+                      <span className="font-mono text-[10px] text-[#0F766E]">
+                        Re-Entry Watchlist Signals
+                      </span>
+                    </div>
+                    {scanResult.triggeredSafeBucket.length === 0 ? (
+                      <p className="text-xs text-[#475569]">
+                        No Safe-Bucket company matched a live bring-back trigger in this scan.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {scanResult.triggeredSafeBucket.map((sb, idx) => (
+                          <div
+                            key={`${sb.companyName}-${idx}`}
+                            className="rounded-lg bg-white border border-[#0F766E]/30 p-3 space-y-1.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[#0F766E]">
+                                {sb.companyName} — {sb.signalTitle}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#64748B]">
+                                {sb.sourceDate}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#0F172A]">
+                              <span className="font-mono uppercase text-[10px] text-[#0F766E] font-semibold">
+                                Bring-Back Trigger:{' '}
+                              </span>
+                              {sb.bringBackTrigger}
+                            </div>
+                            <p className="text-[11px] text-[#334155] leading-relaxed">
+                              {sb.evidenceSummary}
+                            </p>
+                            <a
+                              href={sb.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0F766E] hover:underline break-all"
+                            >
+                              Inspect Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Pending Revision Proposals — 1-Click Approve / Dismiss */}
+          {pendingProposals.length > 0 && (
+            <section className="espresso-card rounded-2xl p-5 space-y-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-[#14171A]">
+                  Pending Revision Proposals ({pendingProposals.length})
+                </h2>
+                <p className="text-xs text-[#3F4542] mt-0.5">
+                  Version-preserving revision proposals generated by incremental evidence-graph propagation. Approve to adopt or dismiss while preserving audit history.
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                {pendingProposals.map((prop) => {
+                  const isReviewing = reviewingProposalId === prop.id;
+                  const matCls = MATERIALITY_BADGE[prop.materiality] ?? MATERIALITY_BADGE.medium;
+                  return (
+                    <div
+                      key={prop.id}
+                      className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase font-semibold ${matCls}`}
+                            >
+                              {prop.materiality}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#64748B]">
+                              {prop.id} · {prop.createdAt.slice(0, 10)}
+                            </span>
+                          </div>
+                          <div className="font-medium text-[#0F172A] leading-snug">{prop.summary}</div>
+                          {(prop.affectedHypotheses.length > 0 || prop.affectedModels.length > 0) && (
+                            <div className="text-[11px] text-[#475569]">
+                              Impacts {prop.affectedHypotheses.length} hypothesis/recommendation node(s) ·{' '}
+                              {prop.affectedModels.length} model input(s)
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={Boolean(reviewingProposalId)}
+                            onClick={() => void handleReviewProposal(prop.id, 'accepted')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition"
+                          >
+                            {isReviewing ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Check className="h-3 w-3" />
+                            )}
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(reviewingProposalId)}
+                            onClick={() => void handleReviewProposal(prop.id, 'rejected')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#B91C1C]/35 font-semibold text-xs disabled:opacity-50 transition"
+                          >
+                            <X className="h-3 w-3" />
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="espresso-card p-5">
             <h2 className="font-display text-base font-bold text-[#14171A]">Falsification scorecard</h2>
@@ -281,10 +729,54 @@ export function ThesisTrackerView({
           </div>
 
           <section className="espresso-card p-5">
-            <h2 className="font-display text-base font-bold text-[#14171A]">Evidence log</h2>
-            {data.events.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-[#14171A]">
+                Thesis Evolution &amp; Evidence Log ({evolutionEvents.length || data.events.length})
+              </h2>
+              <span className="font-mono text-[10px] text-[#64748B]">
+                What We Believed → What We Learned → Decision Implication
+              </span>
+            </div>
+            {evolutionEvents.length > 0 ? (
+              <ul className="mt-3 divide-y divide-[#E2E8F0]">
+                {evolutionEvents.map((ev) => {
+                  const matCls = MATERIALITY_BADGE[ev.materiality] ?? MATERIALITY_BADGE.medium;
+                  return (
+                    <li key={ev.id} className="py-3 space-y-1 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-mono text-[9px] uppercase font-semibold ${matCls}`}
+                          >
+                            {ev.materiality}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#475569] uppercase">
+                            {ev.sourceCategory.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-[#64748B]">
+                          {ev.createdAt.slice(0, 10)}
+                        </span>
+                      </div>
+                      <div className="text-[#334155]">
+                        <strong className="text-[#0F172A]">Believed:</strong> {ev.whatWeBelieved}
+                      </div>
+                      <div className="text-[#0F172A]">
+                        <strong>Learned:</strong> {ev.whatWeLearned}
+                      </div>
+                      <div className="text-[#475569]">
+                        <strong className="text-[#0F172A]">Changed:</strong> {ev.whatChanged}
+                      </div>
+                      <div className="text-[#1D4ED8] font-medium">
+                        <strong>Implication:</strong> {ev.decisionImplication}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : data.events.length === 0 ? (
               <p className="mt-2 text-xs text-[#3F4542]">
-                No monitoring updates yet. Log a signal from the thesis reader and it will appear here.
+                No monitoring updates yet. Click &ldquo;Check for New Signals (Exa + Tavily)&rdquo; above or log a signal from the thesis reader and it will appear here.
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-[#B8C2BD]">

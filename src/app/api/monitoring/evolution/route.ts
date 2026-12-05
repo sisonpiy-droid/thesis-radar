@@ -1,7 +1,9 @@
-// Project Ascension V4 — Continuous Thesis Monitoring & Evolution Engine API
+// Project Ascension V4/V5 — Continuous Thesis Monitoring, Live Catalyst Scanner & Evolution Engine API
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import { queryEvidenceGraph, type EpistemicClassV4 } from '@/lib/platform/evidenceGraph';
+import { scanThesisLiveCatalystsV5 } from '@/lib/radar/catalystMonitorV5';
 import {
   listThesisEvolutionEvents,
   recordThesisEvolutionSignal,
@@ -11,6 +13,7 @@ import { getOrgThesis } from '@/lib/radar/thesisGenerator';
 import type { ThesisEvolutionEventV4 } from '@/lib/radar/v4Types';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
@@ -32,6 +35,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.reason || 'Cross-origin mutation rejected.' },
+      { status: 403 }
+    );
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated) {
     try {
@@ -58,6 +69,19 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (action === 'scan_live_catalysts') {
+      const thesis = await getOrgThesis(principal, thesisId);
+      if (!thesis) {
+        return NextResponse.json({ error: 'Thesis not found.' }, { status: 404 });
+      }
+      const scanResult = await scanThesisLiveCatalystsV5(principal, {
+        thesis,
+        disableLiveNetwork: body.disableLiveNetwork === true,
+        disableLiveLlm: body.disableLiveLlm === true,
+      });
+      return NextResponse.json(scanResult, { status: 200 });
+    }
+
     if (action === 'seed_graph') {
       const thesis = await getOrgThesis(principal, thesisId);
       if (!thesis) {

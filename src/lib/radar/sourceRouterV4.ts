@@ -13,7 +13,11 @@
 import crypto from 'node:crypto';
 import { getRelationalDb } from '../platform/db';
 import { cachedDeduplicatedFetch } from '../platform/perfCache';
-import { extractCanonicalReadableText, safeFetchExternal } from '../platform/ssrf';
+import {
+  assertSafeExternalUrl,
+  extractCanonicalReadableText,
+  safeFetchExternal,
+} from '../platform/ssrf';
 import { ensureOrgExists } from '../platform/store';
 import type { RequestPrincipal } from '../platform/types';
 import { harvestGithubSearch, harvestHackerNewsShowHn } from './sourceAdapters';
@@ -801,6 +805,7 @@ const CACHE_TTL_ACADEMIC_MS = 15 * 60_000;
 const CACHE_TTL_FILINGS_MS = 10 * 60_000;
 const CACHE_TTL_RSS_MS = 5 * 60_000;
 const CACHE_TTL_METADATA_MS = 10 * 60_000;
+const CACHE_TTL_FIRECRAWL_MS = 10 * 60_000;
 const CACHE_TTL_LICENSED_MS = 8 * 60_000;
 const CACHE_TTL_TECH_MS = 10 * 60_000;
 
@@ -1404,17 +1409,174 @@ export async function searchHackerNewsTechOnly(
   );
 }
 
+export interface FirecrawlScrapeResultV4 {
+  ok: boolean;
+  status: 'ok' | 'unconnected' | 'blocked_ssrf' | 'error';
+  title?: string;
+  markdown?: string;
+  excerpt?: string;
+  sourceUrl: string;
+  notice?: string;
+}
+
+/**
+ * SSRF-guarded Firecrawl v1 markdown scrape helper.
+ * Always enforces assertSafeExternalUrl(url) BEFORE checking credentials or calling Firecrawl.
+ * Reads FIRECRAWL_API_KEY strictly from env; cached for 10m via cachedDeduplicatedFetch and bounded to 8s.
+ */
+export async function scrapeUrlWithFirecrawl(
+  url: string,
+  options?: { timeoutMs?: number; fetchImpl?: FetchLike }
+): Promise<FirecrawlScrapeResultV4> {
+  let parsedUrl: URL;
+  try {
+    parsedUrl = await assertSafeExternalUrl(url);
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'blocked_ssrf',
+      sourceUrl: url,
+      notice: err instanceof Error ? err.message : 'SSRF_BLOCKED: URL failed safety validation.',
+    };
+  }
+
+  const canonicalUrl = parsedUrl.toString();
+  const apiKey = process.env.FIRECRAWL_API_KEY?.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      status: 'unconnected',
+      sourceUrl: canonicalUrl,
+      notice: 'Firecrawl API is unconnected (missing FIRECRAWL_API_KEY).',
+    };
+  }
+
+  const timeoutMs = Math.max(500, Math.min(20_000, Math.round(options?.timeoutMs ?? 8_000)));
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const cacheKey = `src:firecrawl:${getFetchScopeKey(options?.fetchImpl)}:${canonicalUrl}`;
+
+  return cachedDeduplicatedFetch(
+    cacheKey,
+    CACHE_TTL_FIRECRAWL_MS,
+    async () => {
+      const { signal, cleanup } = createBoundedTimeoutSignal(timeoutMs);
+      try {
+        const res = await fetchImpl('https://api.firecrawl.dev/v1/scrape', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            url: canonicalUrl,
+            formats: ['markdown'],
+            onlyMainContent: true,
+          }),
+          signal,
+        });
+
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: 'error' as const,
+            sourceUrl: canonicalUrl,
+            notice: `Firecrawl API returned HTTP ${res.status}.`,
+          };
+        }
+
+        const payload = (await res.json()) as {
+          success?: boolean;
+          data?: {
+            markdown?: string;
+            metadata?: {
+              title?: string;
+              description?: string;
+              sourceURL?: string;
+            };
+          };
+          error?: string;
+        };
+
+        const rawMarkdown =
+          typeof payload.data?.markdown === 'string' ? payload.data.markdown.trim() : '';
+        const rawDescription =
+          typeof payload.data?.metadata?.description === 'string'
+            ? payload.data.metadata.description.trim()
+            : '';
+
+        if (payload.success === false || (!rawMarkdown && !rawDescription)) {
+          return {
+            ok: false,
+            status: 'error' as const,
+            sourceUrl: canonicalUrl,
+            notice: payload.error || 'Firecrawl returned empty markdown content.',
+          };
+        }
+
+        const host = parsedUrl.hostname.replace(/^www\./, '');
+        const title = payload.data?.metadata?.title?.trim() || host;
+        const markdown = rawMarkdown.slice(0, 24_000);
+        const excerpt = (
+          rawDescription ||
+          markdown
+            .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            .replace(/[#*_`>|]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+        ).slice(0, 1200);
+
+        return {
+          ok: true,
+          status: 'ok' as const,
+          title,
+          markdown,
+          excerpt: excerpt || title,
+          sourceUrl: canonicalUrl,
+          notice: `Firecrawl scraped ${markdown.length} chars of markdown from ${host}.`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 'error' as const,
+          sourceUrl: canonicalUrl,
+          notice: `Firecrawl scrape error: ${err instanceof Error ? err.message : 'network error'}`,
+        };
+      } finally {
+        cleanup();
+      }
+    },
+    { shouldCache: (r) => r.ok }
+  );
+}
+
 /** Credential-gated licensed provider query — honestly returns 'unconnected' when key is absent! */
 export async function queryLicensedProviderIfConfigured(
-  providerKey: 'tavily_search' | 'exa_search' | 'tracxn' | 'harmonic' | 'pitchbook' | 'dealroom',
+  providerKey:
+    | 'tavily_search'
+    | 'tavily'
+    | 'exa_search'
+    | 'exa'
+    | 'tracxn'
+    | 'harmonic'
+    | 'pitchbook'
+    | 'dealroom',
   query: string,
-  opts?: { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
+  opts?: number | { limit?: number; timeoutMs?: number; fetchImpl?: FetchLike }
 ): Promise<{
   items: RetrievedSourceItemV4[];
   status: 'ok' | 'unconnected' | 'degraded';
   note: string;
 }> {
-  const spec = LICENSED_RESEARCH_PROVIDERS_V4.find((p) => p.providerKey === providerKey);
+  const normalizedKey =
+    providerKey === 'exa'
+      ? 'exa_search'
+      : providerKey === 'tavily'
+        ? 'tavily_search'
+        : providerKey;
+  const normalizedOpts = typeof opts === 'number' ? { limit: opts } : opts;
+
+  const spec = LICENSED_RESEARCH_PROVIDERS_V4.find((p) => p.providerKey === normalizedKey);
   if (!spec) {
     return { items: [], status: 'unconnected', note: `Unknown provider "${providerKey}".` };
   }
@@ -1427,12 +1589,12 @@ export async function queryLicensedProviderIfConfigured(
     };
   }
 
-  const limit = Math.max(1, Math.min(10, opts?.limit ?? 5));
-  const fetchImpl = opts?.fetchImpl ?? fetch;
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_LICENSED_ADAPTER_TIMEOUT_MS;
+  const limit = Math.max(1, Math.min(10, normalizedOpts?.limit ?? 5));
+  const fetchImpl = normalizedOpts?.fetchImpl ?? fetch;
+  const timeoutMs = normalizedOpts?.timeoutMs ?? DEFAULT_LICENSED_ADAPTER_TIMEOUT_MS;
 
-  if (providerKey === 'tavily_search') {
-    const cacheKey = `src:tavily:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  if (normalizedKey === 'tavily_search') {
+    const cacheKey = `src:tavily:${getFetchScopeKey(normalizedOpts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
     return cachedDeduplicatedFetch(
       cacheKey,
       CACHE_TTL_LICENSED_MS,
@@ -1503,8 +1665,8 @@ export async function queryLicensedProviderIfConfigured(
     );
   }
 
-  if (providerKey === 'exa_search') {
-    const cacheKey = `src:exa:${getFetchScopeKey(opts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
+  if (normalizedKey === 'exa_search') {
+    const cacheKey = `src:exa:${getFetchScopeKey(normalizedOpts?.fetchImpl)}:${limit}:${normalizeCacheQuery(query)}`;
     return cachedDeduplicatedFetch(
       cacheKey,
       CACHE_TTL_LICENSED_MS,
@@ -1516,9 +1678,14 @@ export async function queryLicensedProviderIfConfigured(
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-api-key': process.env.EXA_API_KEY || '',
+              'x-api-key': process.env.EXA_API_KEY?.trim() || '',
             },
-            body: JSON.stringify({ query, numResults: limit, contents: { text: { maxCharacters: 450 } } }),
+            body: JSON.stringify({
+              query,
+              type: 'auto',
+              numResults: limit,
+              contents: { text: { maxCharacters: 1200 } },
+            }),
             signal,
           });
           if (!res.ok) {
@@ -1530,9 +1697,9 @@ export async function queryLicensedProviderIfConfigured(
           const items: RetrievedSourceItemV4[] = (data.results ?? [])
             .filter((r) => Boolean(r.url))
             .map((r) => {
-              const url = String(r.url);
-              const title = String(r.title || url);
-              const excerpt = String(r.text || title).slice(0, 450);
+              const url = String(r.url).trim();
+              const title = String(r.title || url).trim();
+              const excerpt = String(r.text || title).replace(/\s+/g, ' ').trim().slice(0, 1200);
               const host = (() => {
                 try {
                   return new URL(url).hostname.replace(/^www\./, '');
@@ -1540,10 +1707,11 @@ export async function queryLicensedProviderIfConfigured(
                   return 'Exa Web Source';
                 }
               })();
+              const isWire = PR_WIRE_MARKERS.some((m) => `${host} ${title} ${excerpt}`.toLowerCase().includes(m));
               const contentHash = hashContent(['exa', url, title]);
               return {
                 id: `src_exa_${contentHash.slice(0, 10)}`,
-                category: 'market_research_reports',
+                category: isWire ? 'press_releases_syndication' : 'market_research_reports',
                 adapterKey: 'exa_search',
                 title,
                 url,
@@ -1551,9 +1719,9 @@ export async function queryLicensedProviderIfConfigured(
                 publishedDate: r.publishedDate?.slice(0, 10) || now.slice(0, 10),
                 retrievedAt: now,
                 excerpt,
-                epistemicClass: 'secondary_estimate',
+                epistemicClass: isWire ? 'company_reported_information' : 'secondary_estimate',
                 verificationStatus: 'unverified_extracted',
-                reliabilityScore: 70,
+                reliabilityScore: isWire ? 45 : 72,
                 contentHash,
               };
             });
