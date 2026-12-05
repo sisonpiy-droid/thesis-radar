@@ -1516,9 +1516,9 @@ export function ThesisRadarApp({
   const showSecondaryStrip = subNavItems.length > 0 || activeView !== 'home';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#111318] overflow-x-clip">
       {/* Single Calm 56px Sticky Institutional Top Bar */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0]">
+      <header className="sticky top-0 z-30 h-16 bg-[#FAF9F6]/90 backdrop-blur-xl border-b border-[#E7E5E0]/85">
         <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Cobalt Radar Aperture Emblem + Wordmark */}
           <button
