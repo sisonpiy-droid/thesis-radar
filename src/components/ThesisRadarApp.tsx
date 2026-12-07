@@ -110,6 +110,12 @@ import {
 } from '@/lib/navigation/sessionThesisCache';
 import { CompanyProfilesV4View } from './CompanyProfilesV4View';
 import { ProviderCenterV4View } from './ProviderCenterV4View';
+import { CommercialSignalRadarView } from './modules/CommercialSignalRadarView';
+import { DealIntelligenceView } from './modules/DealIntelligenceView';
+import { IcFinancialModellingView } from './modules/IcFinancialModellingView';
+import { IcPackExportsView } from './modules/IcPackExportsView';
+import { SecurityTrustCentreView } from './modules/SecurityTrustCentreView';
+import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import {
   AscensionPlatformDock,
@@ -191,6 +197,11 @@ export function ThesisRadarApp({
         thesisId?: string | null;
         tab?: string | null;
         industry?: string | null;
+        companyId?: string | null;
+        companyName?: string | null;
+        dealId?: string | null;
+        modelId?: string | null;
+        packId?: string | null;
         replace?: boolean;
       }
     ) => {
@@ -202,6 +213,11 @@ export function ThesisRadarApp({
         thesisId: opts?.thesisId,
         tab: opts?.tab,
         industry: opts?.industry,
+        companyId: opts?.companyId,
+        companyName: opts?.companyName,
+        dealId: opts?.dealId,
+        modelId: opts?.modelId,
+        packId: opts?.packId,
       });
       if (opts?.replace) {
         router.replace(href);
@@ -210,6 +226,49 @@ export function ThesisRadarApp({
       }
     },
     [router]
+  );
+
+  const moduleLaunchContext = useMemo<CrossModuleLaunchContext>(
+    () => ({
+      companyId: parsedRoute.companyId,
+      companyName: parsedRoute.companyName,
+      thesisId: parsedRoute.thesisId,
+      dealId: parsedRoute.dealId,
+      modelId: parsedRoute.modelId,
+      packId: parsedRoute.packId,
+    }),
+    [
+      parsedRoute.companyId,
+      parsedRoute.companyName,
+      parsedRoute.dealId,
+      parsedRoute.modelId,
+      parsedRoute.packId,
+      parsedRoute.thesisId,
+    ]
+  );
+
+  const handleCrossModuleNavigate = useCallback(
+    (
+      target:
+        | 'commercial-signals'
+        | 'deal-intelligence'
+        | 'financial-modelling'
+        | 'ic-pack'
+        | 'reader'
+        | 'tracker'
+        | 'security',
+      ctx: CrossModuleLaunchContext
+    ) => {
+      navigateTo(target, {
+        thesisId: ctx.thesisId,
+        companyId: ctx.companyId,
+        companyName: ctx.companyName,
+        dealId: ctx.dealId,
+        modelId: ctx.modelId,
+        packId: ctx.packId,
+      });
+    },
+    [navigateTo]
   );
 
   // Back-compatible wrappers so every child view automatically updates real browser URL & History
@@ -2111,6 +2170,7 @@ export function ThesisRadarApp({
                   }}
                   onCloneReference={() => void handleCloneReference()}
                   isCloningRef={isCloningRef}
+                  onOpenCrossModule={handleCrossModuleNavigate}
                 />
               ) : (
                 <ResearchLibraryView
@@ -2152,9 +2212,43 @@ export function ThesisRadarApp({
             />
           )}
 
+          {activeView === 'commercial-signals' && (
+            <CommercialSignalRadarView
+              launchContext={moduleLaunchContext}
+              orgTheses={orgTheses}
+              onNavigateModule={handleCrossModuleNavigate}
+            />
+          )}
+
+          {activeView === 'deal-intelligence' && (
+            <DealIntelligenceView
+              launchContext={moduleLaunchContext}
+              orgTheses={orgTheses}
+              onNavigateModule={handleCrossModuleNavigate}
+            />
+          )}
+
+          {activeView === 'financial-modelling' && (
+            <IcFinancialModellingView
+              launchContext={moduleLaunchContext}
+              onNavigateModule={handleCrossModuleNavigate}
+            />
+          )}
+
+          {activeView === 'ic-pack' && (
+            <IcPackExportsView
+              launchContext={moduleLaunchContext}
+              orgTheses={orgTheses}
+              onNavigateModule={handleCrossModuleNavigate}
+            />
+          )}
+
+          {activeView === 'security' && <SecurityTrustCentreView />}
+
           {activeView === 'company-profiles' && (
             <CompanyProfilesV4View
               onOpenReferenceBenchmark={() => void handleOpenThesis(referenceCaseSummary.id, 'companies')}
+              onOpenCrossModule={handleCrossModuleNavigate}
             />
           )}
 

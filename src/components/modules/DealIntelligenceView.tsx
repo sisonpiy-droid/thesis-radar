@@ -1,0 +1,834 @@
+'use client';
+
+// Module 3 — Deal Intelligence (Independent Document-Driven Deal Room)
+// Ingests Pitch Decks (PDF/text), MIS Spreadsheets (XLSX/CSV), and Founder Call Notes,
+// attaches exact page/slide/sheet/row/cell citations, detects cross-document contradictions,
+// evaluates Sauce.vc mandate gates, generates VOI diligence questions & editable Partner Pre-Read.
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Briefcase,
+  Calculator,
+  CheckCircle2,
+  FileOutput,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  HelpCircle,
+  Loader2,
+  Plus,
+  Radio,
+  Save,
+  Search,
+  XCircle,
+} from 'lucide-react';
+import type { DealDocumentKind, DealRoomRecord } from '@/lib/modules/dealIntelligence';
+import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
+import type { ThesisSummaryCard } from '@/components/HomeWorkspaceView';
+
+interface DealIntelligenceViewProps {
+  launchContext?: CrossModuleLaunchContext;
+  orgTheses: ThesisSummaryCard[];
+  onNavigateModule: (
+    target: 'commercial-signals' | 'financial-modelling' | 'ic-pack' | 'reader',
+    ctx: CrossModuleLaunchContext
+  ) => void;
+}
+
+export function DealIntelligenceView({
+  launchContext,
+  orgTheses,
+  onNavigateModule,
+}: DealIntelligenceViewProps) {
+  const [rooms, setRooms] = useState<DealRoomRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedDealId, setSelectedDealId] = useState<string | null>(launchContext?.dealId ?? null);
+  const [search, setSearch] = useState('');
+
+  // Create Deal Room form
+  const [newCompany, setNewCompany] = useState(launchContext?.companyName ?? '');
+  const [newSector, setNewSector] = useState('Indian Consumer Brands');
+  const [newStage, setNewStage] = useState('Seed');
+  const [newThesisId, setNewThesisId] = useState(launchContext?.thesisId ?? '');
+  const [creating, setCreating] = useState(false);
+
+  // Document upload / text ingest state
+  const [docKind, setDocKind] = useState<DealDocumentKind>('pitch_deck');
+  const [docName, setDocName] = useState('');
+  const [docText, setDocText] = useState('');
+  const [ingesting, setIngesting] = useState(false);
+
+  // Editable Partner Pre-Read state
+  const [takeaway, setTakeaway] = useState('');
+  const [nextStep, setNextStep] = useState<DealRoomRecord['partnerPreRead']['suggestedNextStep']>(
+    'Targeted Diligence First'
+  );
+  const [savingPreRead, setSavingPreRead] = useState(false);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+
+  const loadRooms = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/deal-intelligence', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data.dealRooms) ? (data.dealRooms as DealRoomRecord[]) : [];
+        setRooms(list);
+        setSelectedDealId((prev) => {
+          if (launchContext?.dealId && list.some((r) => r.id === launchContext.dealId)) {
+            return launchContext.dealId;
+          }
+          if (launchContext?.companyId) {
+            const byComp = list.find((r) => r.companyId === launchContext.companyId);
+            if (byComp) return byComp.id;
+          }
+          if (prev && list.some((r) => r.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
+      }
+    } catch {
+      setNotice({ tone: 'err', text: 'Could not load Deal Rooms.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [launchContext?.companyId, launchContext?.dealId]);
+
+  useEffect(() => {
+    void loadRooms();
+  }, [loadRooms]);
+
+  useEffect(() => {
+    if (launchContext?.companyName) setNewCompany(launchContext.companyName);
+    if (launchContext?.thesisId) setNewThesisId(launchContext.thesisId);
+  }, [launchContext?.companyName, launchContext?.thesisId]);
+
+  const filteredRooms = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rooms;
+    return rooms.filter(
+      (r) =>
+        r.companyName.toLowerCase().includes(q) ||
+        r.sector.toLowerCase().includes(q) ||
+        r.stage.toLowerCase().includes(q)
+    );
+  }, [rooms, search]);
+
+  const selectedRoom = useMemo(
+    () => rooms.find((r) => r.id === selectedDealId) ?? filteredRooms[0] ?? null,
+    [rooms, selectedDealId, filteredRooms]
+  );
+
+  useEffect(() => {
+    if (selectedRoom) {
+      setTakeaway(selectedRoom.partnerPreRead.executiveTakeaway);
+      setNextStep(selectedRoom.partnerPreRead.suggestedNextStep);
+    }
+  }, [selectedRoom]);
+
+  async function handleCreateRoom(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCompany.trim()) return;
+    setCreating(true);
+    setNotice(null);
+    try {
+      const thesisMatch = orgTheses.find((t) => t.id === newThesisId);
+      const res = await fetch('/api/deal-intelligence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          companyId: newCompany.trim() === launchContext?.companyName ? launchContext.companyId : undefined,
+          companyName: newCompany.trim(),
+          sector: newSector.trim() || 'Indian Consumer Brands',
+          stage: newStage,
+          linkedThesisId: newThesisId || undefined,
+          linkedThesisTitle:
+            newThesisId === 'ref_indian_kids_toys_2026_12_02'
+              ? "Indian Kids' Toys — Reference Benchmark"
+              : thesisMatch?.title,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ tone: 'err', text: json.error || 'Could not open Deal Room.' });
+        return;
+      }
+      const room = json.dealRoom as DealRoomRecord;
+      setRooms((prev) => [room, ...prev.filter((r) => r.id !== room.id)]);
+      setSelectedDealId(room.id);
+      setNewCompany('');
+      setNotice({ tone: 'ok', text: `Deal Room ready for ${room.companyName}. Upload Pitch Deck, MIS, or Call Notes below.` });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error creating Deal Room.' });
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleFileUpload(file: File) {
+    if (!selectedRoom) return;
+    setIngesting(true);
+    setNotice(null);
+    try {
+      const fd = new FormData();
+      fd.set('dealId', selectedRoom.id);
+      fd.set('kind', docKind);
+      fd.set('file', file);
+      const res = await fetch('/api/deal-intelligence', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ tone: 'err', text: json.error || 'File upload failed.' });
+        return;
+      }
+      const updated = json.dealRoom as DealRoomRecord;
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setNotice({
+        tone: json.deduplicated ? 'warn' : 'ok',
+        text: json.deduplicated
+          ? `${file.name} was already ingested into this Deal Room (duplicate processing prevented).`
+          : `Processed ${file.name}: extracted ${json.newlyExtractedCount} cited metric(s), ${updated.contradictions.length} contradiction(s) flagged.`,
+      });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error uploading file.' });
+    } finally {
+      setIngesting(false);
+    }
+  }
+
+  async function handleTextIngest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedRoom || !docText.trim()) return;
+    setIngesting(true);
+    setNotice(null);
+    try {
+      const defaultFileName =
+        docKind === 'pitch_deck'
+          ? 'Pitch-Deck-Excerpt.txt'
+          : docKind === 'mis_spreadsheet'
+            ? 'Monthly-MIS-Extract.csv'
+            : 'Founder-Call-Notes.txt';
+      const res = await fetch('/api/deal-intelligence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ingest_text',
+          dealId: selectedRoom.id,
+          kind: docKind,
+          name: docName.trim() || defaultFileName,
+          rawText: docText.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ tone: 'err', text: json.error || 'Document processing failed.' });
+        return;
+      }
+      const updated = json.dealRoom as DealRoomRecord;
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setDocText('');
+      setDocName('');
+      setNotice({
+        tone: json.deduplicated ? 'warn' : 'ok',
+        text: json.deduplicated
+          ? 'Identical document content already processed (idempotent dedup).'
+          : `Extracted ${json.newlyExtractedCount} cited metric(s); ${updated.contradictions.length} cross-document contradiction(s) detected.`,
+      });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error processing notes.' });
+    } finally {
+      setIngesting(false);
+    }
+  }
+
+  async function handleSavePreRead() {
+    if (!selectedRoom) return;
+    setSavingPreRead(true);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/deal-intelligence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_preread',
+          dealId: selectedRoom.id,
+          expectedVersion: selectedRoom.version,
+          executiveTakeaway: takeaway,
+          suggestedNextStep: nextStep,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ tone: 'err', text: json.error || 'Failed to save Partner Pre-Read.' });
+        return;
+      }
+      const updated = json.dealRoom as DealRoomRecord;
+      setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setNotice({ tone: 'ok', text: `Partner Pre-Read saved (v${updated.version}).` });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error saving Partner Pre-Read.' });
+    } finally {
+      setSavingPreRead(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Module Header & New Standalone / Linked Deal Room Creator */}
+      <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#1D4ED8] font-semibold">
+              <Briefcase className="h-3.5 w-3.5" />
+              <span>Module 3 · Independent Product</span>
+            </div>
+            <h1 className="editorial-heading text-[28px] leading-tight text-[#111318] font-normal">
+              Deal Intelligence
+            </h1>
+            <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
+              Evaluate individual startups directly from uploaded Pitch Decks (PDF), MIS spreadsheets (XLSX/CSV) and Founder Call Notes — with exact slide/sheet/cell citations, cross-document contradiction detection, Sauce mandate gating and editable Partner Pre-Reads. Works with or without a Thesis.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] font-mono text-[11px] text-[#3F3F46]">
+            {rooms.length} Active Deal Room{rooms.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <form
+          onSubmit={(e) => void handleCreateRoom(e)}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]"
+        >
+          <input
+            type="text"
+            required
+            value={newCompany}
+            onChange={(e) => setNewCompany(e.target.value)}
+            placeholder="Startup name to open Deal Room..."
+            className="lg:col-span-4 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+          />
+          <input
+            type="text"
+            value={newSector}
+            onChange={(e) => setNewSector(e.target.value)}
+            placeholder="Sector"
+            className="lg:col-span-2 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+          />
+          <select
+            value={newStage}
+            onChange={(e) => setNewStage(e.target.value)}
+            className="lg:col-span-2 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+          >
+            <option value="Pre-Seed">Pre-Seed</option>
+            <option value="Seed">Seed</option>
+            <option value="Pre-Series A">Pre-Series A</option>
+            <option value="Series A">Series A</option>
+          </select>
+          <select
+            value={newThesisId}
+            onChange={(e) => setNewThesisId(e.target.value)}
+            className="lg:col-span-2 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+          >
+            <option value="">Standalone (No Thesis)</option>
+            <option value="ref_indian_kids_toys_2026_12_02">Indian Kids&apos; Toys (Benchmark)</option>
+            {orgTheses.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title.slice(0, 38)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={creating}
+            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-60"
+          >
+            {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+            Open Deal Room
+          </button>
+        </form>
+      </header>
+
+      {notice && (
+        <div
+          className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
+            notice.tone === 'ok'
+              ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+              : notice.tone === 'warn'
+                ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} className="font-mono text-[10px] underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Deal Room Sidebar */}
+        <aside className="lg:col-span-3 rounded-2xl bg-white border border-[#E6E4DE] p-4 space-y-3">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 text-[#71717A] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search deal rooms..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+            />
+          </div>
+
+          {loading ? (
+            <div className="py-6 text-center text-xs text-[#71717A]">Loading Deal Rooms...</div>
+          ) : filteredRooms.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#71717A] space-y-1.5">
+              <Briefcase className="h-5 w-5 mx-auto text-[#A1A1AA]" />
+              <div>No Deal Rooms yet.</div>
+              <div className="text-[11px]">Create a standalone Deal Room above or launch one from Thesis Tracker.</div>
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[680px] overflow-y-auto">
+              {filteredRooms.map((rm) => {
+                const active = rm.id === selectedRoom?.id;
+                return (
+                  <button
+                    key={rm.id}
+                    type="button"
+                    onClick={() => setSelectedDealId(rm.id)}
+                    className={`w-full text-left rounded-xl border p-3 transition ${
+                      active
+                        ? 'bg-[#111318] text-white border-[#111318]'
+                        : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold truncate">{rm.companyName}</span>
+                      <span className="font-mono text-[10px] opacity-75">v{rm.version}</span>
+                    </div>
+                    <div className={`text-[10.5px] mt-0.5 truncate ${active ? 'text-white/70' : 'text-[#71717A]'}`}>
+                      {rm.stage} · {rm.documents.length} docs · {rm.extractedMetrics.length} metrics
+                    </div>
+                    {rm.contradictions.length > 0 && (
+                      <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] font-mono text-[9.5px] font-semibold">
+                        <AlertTriangle className="h-2.5 w-2.5" />
+                        {rm.contradictions.length} Contradiction{rm.contradictions.length > 1 ? 's' : ''}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+
+        {/* Active Deal Room Workspace */}
+        <div className="lg:col-span-9 space-y-5 min-w-0">
+          {!selectedRoom ? (
+            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] p-10 text-center space-y-2">
+              <Briefcase className="h-7 w-7 text-[#71717A] mx-auto" />
+              <div className="text-sm font-medium text-[#111318]">Select or Open a Deal Room</div>
+              <p className="text-xs text-[#71717A] max-w-md mx-auto">
+                Upload a Pitch Deck PDF, MIS Excel/CSV, and Founder Call Notes to extract cited unit economics, catch contradictions, check Sauce.vc gates, and generate a Partner Pre-Read.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Deal Room Header + Cross-Module Handoffs */}
+              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-xl font-semibold text-[#111318]">
+                        {selectedRoom.companyName}
+                      </h2>
+                      <span className="px-2 py-0.5 rounded bg-[#F4F2EC] border border-[#E2DFD7] font-mono text-[10px] text-[#3F3F46]">
+                        {selectedRoom.stage} · {selectedRoom.sector}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#71717A]">
+                        v{selectedRoom.version} · {selectedRoom.documents.length} doc(s)
+                      </span>
+                    </div>
+                    {selectedRoom.linkedThesisTitle && (
+                      <div className="text-xs text-[#1D4ED8] mt-1">
+                        Linked Thesis: {selectedRoom.linkedThesisTitle}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cross-Module Contextual Actions */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedRoom.linkedThesisId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNavigateModule('reader', { thesisId: selectedRoom.linkedThesisId! })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
+                      >
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                        Compare with Thesis
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigateModule('commercial-signals', {
+                          companyId: selectedRoom.companyId,
+                          companyName: selectedRoom.companyName,
+                          thesisId: selectedRoom.linkedThesisId ?? null,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                    >
+                      <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
+                      Commercial Signals
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigateModule('financial-modelling', {
+                          companyId: selectedRoom.companyId,
+                          companyName: selectedRoom.companyName,
+                          thesisId: selectedRoom.linkedThesisId ?? null,
+                          dealId: selectedRoom.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                    >
+                      <Calculator className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                      Send Metrics to Model
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigateModule('ic-pack', {
+                          companyId: selectedRoom.companyId,
+                          companyName: selectedRoom.companyName,
+                          thesisId: selectedRoom.linkedThesisId ?? null,
+                          dealId: selectedRoom.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium"
+                    >
+                      <FileOutput className="h-3.5 w-3.5" />
+                      Generate IC Pack
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Document Upload & Text Ingestion Dock */}
+              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
+                    <FileUp className="h-3.5 w-3.5" />
+                    Ingest Deal Documents (PDF Pitch Deck · XLSX/CSV MIS · Call Notes)
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        ['pitch_deck', 'Pitch Deck'],
+                        ['mis_spreadsheet', 'MIS Sheet'],
+                        ['founder_call_notes', 'Founder Call Notes'],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setDocKind(k)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border ${
+                          docKind === k
+                            ? 'bg-[#111318] text-white border-[#111318]'
+                            : 'bg-[#FAF9F6] text-[#52525B] border-[#E2DFD7]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  {/* Direct File Drop / Picker */}
+                  <label className="md:col-span-5 rounded-xl border border-dashed border-[#D4D4D8] bg-[#FAF9F6] hover:border-[#111318] p-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition">
+                    <FileSpreadsheet className="h-6 w-6 text-[#52525B]" />
+                    <div className="text-xs font-medium text-[#111318]">
+                      Upload PDF, XLSX, CSV or TXT
+                    </div>
+                    <div className="text-[10.5px] text-[#71717A]">
+                      Parsed server-side with exact Slide/Page &amp; Sheet!Cell citations
+                    </div>
+                    <input
+                      type="file"
+                      accept=".pdf,.xlsx,.xls,.csv,.txt,.md"
+                      disabled={ingesting}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleFileUpload(f);
+                        e.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+
+                  {/* Paste Notes / Deck / MIS Text */}
+                  <form onSubmit={(e) => void handleTextIngest(e)} className="md:col-span-7 space-y-2">
+                    <input
+                      type="text"
+                      value={docName}
+                      onChange={(e) => setDocName(e.target.value)}
+                      placeholder="Document label (e.g. Seed-Deck-v3.pdf or Q3-MIS.csv)"
+                      className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+                    />
+                    <textarea
+                      rows={3}
+                      value={docText}
+                      onChange={(e) => setDocText(e.target.value)}
+                      placeholder="Or paste slide text / MIS rows / founder call notes (e.g. Slide 6: Annualised Revenue ₹18 cr, Brand Gross Margin 58%, 12m Repeat Rate 34%, CAC Payback 9 months, Pre-Money Valuation ₹65 cr)..."
+                      className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={ingesting || !docText.trim()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {ingesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                        Extract &amp; Reconcile
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Uploaded Documents List */}
+                {selectedRoom.documents.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-[#F0EEE8]">
+                    {selectedRoom.documents.map((d) => (
+                      <div
+                        key={d.id}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] text-[11px] flex items-center gap-2"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-[#52525B]" />
+                        <span className="font-medium text-[#111318]">{d.name}</span>
+                        <span className="font-mono text-[9.5px] uppercase text-[#71717A]">
+                          {d.kind.replace(/_/g, ' ')} · {d.pageOrSheetCount}p
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Contradictions Alert Banner */}
+              {selectedRoom.contradictions.length > 0 && (
+                <section className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4" />
+                    Cross-Document Contradictions Detected ({selectedRoom.contradictions.length})
+                  </div>
+                  <div className="space-y-2.5">
+                    {selectedRoom.contradictions.map((c) => (
+                      <div key={c.id} className="rounded-xl bg-white border border-[#FECACA] p-3.5 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#991B1B]">{c.metricLabel} — {c.deltaPct}% Divergence</span>
+                          <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C]">
+                            {c.severity} severity
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E6E4DE]">
+                            <div className="font-mono text-[10px] text-[#71717A]">
+                              {c.claimA.source} · {c.claimA.location}
+                            </div>
+                            <div className="text-sm font-bold text-[#111318] mt-0.5">{c.claimA.value}</div>
+                            <p className="text-[11px] text-[#52525B] line-clamp-2 mt-0.5">&ldquo;{c.claimA.excerpt}&rdquo;</p>
+                          </div>
+                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E6E4DE]">
+                            <div className="font-mono text-[10px] text-[#71717A]">
+                              {c.claimB.source} · {c.claimB.location}
+                            </div>
+                            <div className="text-sm font-bold text-[#111318] mt-0.5">{c.claimB.value}</div>
+                            <p className="text-[11px] text-[#52525B] line-clamp-2 mt-0.5">&ldquo;{c.claimB.excerpt}&rdquo;</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Cited Financial Metrics + Sauce Mandate Gate Matrix */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                {/* Extracted Metrics with Exact Citations */}
+                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                    Cited Extracted Metrics ({selectedRoom.extractedMetrics.length})
+                  </div>
+                  {selectedRoom.extractedMetrics.length === 0 ? (
+                    <p className="text-xs text-[#71717A]">
+                      No metrics extracted yet. Upload a Pitch Deck, MIS spreadsheet, or Call Notes above.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F0EEE8]">
+                      {selectedRoom.extractedMetrics.map((m) => (
+                        <div key={m.id} className="py-2.5 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[#111318]">{m.label}</span>
+                            <span className="font-mono text-sm font-bold text-[#111318] tabular-nums">
+                              {m.formattedValue}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            <span className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] font-mono">
+                              {m.citation.documentName} · {m.citation.location}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#F4F2EC] text-[#52525B] font-mono">
+                              {m.epistemicTag.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-[#71717A] line-clamp-1">
+                            &ldquo;{m.citation.verbatimExcerpt}&rdquo;
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {selectedRoom.missingMetrics.length > 0 && (
+                    <div className="pt-3 border-t border-[#F0EEE8] space-y-1.5">
+                      <div className="font-mono text-[10px] uppercase text-[#B45309] font-semibold">
+                        Missing Required VC Metrics ({selectedRoom.missingMetrics.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedRoom.missingMetrics.map((mm) => (
+                          <span
+                            key={mm.metricKey}
+                            title={mm.whyRequired}
+                            className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[10.5px] text-[#92400E]"
+                          >
+                            {mm.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Sauce.vc Mandate Evaluation */}
+                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                    Sauce.vc Mandate Evaluation
+                  </div>
+                  <div className="space-y-2.5">
+                    {selectedRoom.mandateEvaluation.map((row) => (
+                      <div
+                        key={row.gate}
+                        className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3 flex items-start justify-between gap-2.5 text-xs"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-semibold text-[#111318]">
+                            {row.gate} <span className="font-mono text-[10.5px] font-normal text-[#71717A]">({row.mandateRule})</span>
+                          </div>
+                          <div className="text-[11px] text-[#3F3F46]">{row.observed}</div>
+                          <div className="text-[10.5px] text-[#71717A]">{row.note}</div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-semibold uppercase shrink-0 ${
+                            row.status === 'pass'
+                              ? 'bg-[#ECFDF5] text-[#0F766E] border-[#A7F3D0]'
+                              : row.status === 'fail'
+                                ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                                : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                          }`}
+                        >
+                          {row.status === 'pass' && <CheckCircle2 className="h-3 w-3" />}
+                          {row.status === 'fail' && <XCircle className="h-3 w-3" />}
+                          {row.status === 'unknown' && <HelpCircle className="h-3 w-3" />}
+                          {row.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              {/* VOI Diligence Questions + Editable Partner Pre-Read */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                    High-Value Diligence Questions ({selectedRoom.diligenceQuestions.length})
+                  </div>
+                  <div className="space-y-2.5">
+                    {selectedRoom.diligenceQuestions.map((dq, idx) => (
+                      <div key={dq.id} className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase text-[#52525B]">
+                            Q{idx + 1} · {dq.category.replace(/_/g, ' ')}
+                          </span>
+                          <span
+                            className={`font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded ${
+                              dq.priority === 'high'
+                                ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                                : 'bg-[#FFFBEB] text-[#B45309]'
+                            }`}
+                          >
+                            {dq.priority}
+                          </span>
+                        </div>
+                        <div className="font-medium text-[#111318] leading-snug">{dq.question}</div>
+                        <div className="text-[10.5px] text-[#71717A]">Evidence needed: {dq.evidenceNeeded}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                      Editable Partner Pre-Read
+                    </div>
+                    <select
+                      value={nextStep}
+                      onChange={(e) =>
+                        setNextStep(e.target.value as DealRoomRecord['partnerPreRead']['suggestedNextStep'])
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium"
+                    >
+                      <option value="Advance to Partner Meeting">Advance to Partner Meeting</option>
+                      <option value="Targeted Diligence First">Targeted Diligence First</option>
+                      <option value="Watchlist">Watchlist</option>
+                      <option value="Pass">Pass</option>
+                    </select>
+                  </div>
+                  <textarea
+                    rows={6}
+                    value={takeaway}
+                    onChange={(e) => setTakeaway(e.target.value)}
+                    className="w-full p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#71717A]">
+                    <span>
+                      {selectedRoom.partnerPreRead.editedBy
+                        ? `Last edited by ${selectedRoom.partnerPreRead.editedBy}`
+                        : 'Auto-synthesised from uploaded documents'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingPreRead}
+                      onClick={() => void handleSavePreRead()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50"
+                    >
+                      {savingPreRead ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                      Save Pre-Read
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

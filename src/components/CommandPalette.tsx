@@ -41,6 +41,11 @@ export type ActiveView =
   | 'research-workspace'
   | 'tracker'
   | 'sauce'
+  | 'commercial-signals'
+  | 'deal-intelligence'
+  | 'financial-modelling'
+  | 'ic-pack'
+  | 'security'
   | 'company-profiles'
   | 'fund-dna'
   | 'rubrics'
@@ -263,11 +268,56 @@ export function CommandPalette({
       {
         id: 'nav-tracker',
         group: 'Navigation',
-        title: 'Thesis Tracker',
-        subtitle: 'Falsification scorecard, catalyst calendar and conviction log for a thesis',
-        keywords: 'tracker thesis falsification catalyst conviction monitor stale review',
+        title: 'Thesis Tracker (Hero Product)',
+        subtitle: 'Flagship thesis tracking, falsification gates, catalysts & conviction history',
+        keywords: 'tracker thesis falsification catalyst conviction monitor stale review hero',
         icon: Activity,
         onSelect: () => onNavigate('tracker'),
+      },
+      {
+        id: 'nav-commercial-signals',
+        group: 'Navigation',
+        title: 'Commercial Signal Radar',
+        subtitle: 'India consumer brand marketplace, Q-comm, ad & regulatory signal observations',
+        keywords: 'commercial signal radar amazon blinkit zepto nykaa flipkart fssai bis mca traction',
+        icon: Radar,
+        onSelect: () => onNavigate('commercial-signals'),
+      },
+      {
+        id: 'nav-deal-intelligence',
+        group: 'Navigation',
+        title: 'Deal Intelligence',
+        subtitle: 'Document-driven Deal Rooms: pitch deck, MIS & call notes extraction, contradictions & pre-read',
+        keywords: 'deal intelligence room pitch deck mis excel pdf extraction contradiction diligence pre-read',
+        icon: FileSpreadsheet,
+        onSelect: () => onNavigate('deal-intelligence'),
+      },
+      {
+        id: 'nav-financial-modelling',
+        group: 'Navigation',
+        title: 'IC Financial Modelling',
+        subtitle: 'Ownership, dilution, Bear/Base/Bull exit scenarios, MOIC, IRR, sensitivity & formula XLSX',
+        keywords: 'financial model valuation moic irr dilution sensitivity excel workbook scenario',
+        icon: Scale,
+        onSelect: () => onNavigate('financial-modelling'),
+      },
+      {
+        id: 'nav-ic-pack',
+        group: 'Navigation',
+        title: 'IC Pack & Exports',
+        subtitle: 'Generate & version 1-page Pre-Read PDF, 10-slide IC PPTX & formula Excel workbooks',
+        keywords: 'ic pack export pdf pptx deck memo pre-read investment committee presentation',
+        icon: Download,
+        onSelect: () => onNavigate('ic-pack'),
+      },
+      {
+        id: 'nav-security',
+        group: 'Navigation',
+        title: 'Security & Trust Centre',
+        subtitle: 'Verified PostgreSQL durability, org isolation, RBAC, ACLs, encryption & audit logs',
+        keywords: 'security trust centre rbac acl encryption audit logs backup compliance',
+        icon: SlidersHorizontal,
+        onSelect: () => onNavigate('security'),
       },
       {
         id: 'nav-company-profiles',

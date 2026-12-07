@@ -4,13 +4,16 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   BookOpen,
+  Briefcase,
   Building2,
+  Calculator,
   Check,
   ChevronDown,
   ChevronRight,
   Compass,
   Cpu,
   Dna,
+  FileOutput,
   FlaskConical,
   Globe,
   History,
@@ -23,8 +26,10 @@ import {
   Plug,
   Plus,
   Radar,
+  Radio,
   Scale,
   ServerCog,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Webhook,
@@ -44,6 +49,7 @@ export interface SidebarNavItem {
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
   sauceAccent?: boolean;
+  heroProduct?: boolean;
 }
 
 export interface SidebarNavGroup {
@@ -114,9 +120,27 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const coreNavGroups: SidebarNavGroup[] = [
     {
-      label: 'Workspace',
+      label: '1 · Hero Product — Thesis Tracker',
       items: [
         { id: 'overview', view: 'home', label: 'Overview', icon: Home },
+        {
+          id: 'tracker',
+          view: 'tracker',
+          label: 'Thesis Tracker',
+          icon: ListChecks,
+          badge: 'HERO',
+          heroProduct: true,
+        },
+        {
+          id: 'library',
+          view: 'library',
+          libraryMode: 'saved',
+          label: 'Thesis Library',
+          icon: Library,
+          badge: orgThesesCount > 0 ? String(orgThesesCount) : undefined,
+        },
+        { id: 'create', view: 'new-thesis', label: 'Create Thesis', icon: Plus },
+        { id: 'compare', view: 'library', libraryMode: 'compare', label: 'Compare Theses', icon: Scale },
         {
           id: 'sauce',
           view: 'sauce',
@@ -126,29 +150,48 @@ export function AppSidebar({
           sauceAccent: true,
         },
         { id: 'industries', view: 'industries', label: 'Industries', icon: Layers },
-      ],
-    },
-    {
-      label: 'Investment Thesis',
-      items: [
-        { id: 'create', view: 'new-thesis', label: 'Create Thesis', icon: Plus },
-        {
-          id: 'library',
-          view: 'library',
-          libraryMode: 'saved',
-          label: 'Thesis Library',
-          icon: Library,
-          badge: orgThesesCount > 0 ? String(orgThesesCount) : undefined,
-        },
-        { id: 'tracker', view: 'tracker', label: 'Thesis Tracker', icon: ListChecks },
-        { id: 'compare', view: 'library', libraryMode: 'compare', label: 'Compare', icon: Scale },
-      ],
-    },
-    {
-      label: 'Deal Flow & Mandate',
-      items: [
         { id: 'companies', view: 'company-profiles', label: 'Companies', icon: Building2 },
         { id: 'fund-dna', view: 'fund-dna', label: 'Fund DNA', icon: Dna },
+      ],
+    },
+    {
+      label: '2–5 · Specialised Product Modules',
+      items: [
+        {
+          id: 'commercial-signals',
+          view: 'commercial-signals',
+          label: 'Commercial Signal Radar',
+          icon: Radio,
+        },
+        {
+          id: 'deal-intelligence',
+          view: 'deal-intelligence',
+          label: 'Deal Intelligence',
+          icon: Briefcase,
+        },
+        {
+          id: 'financial-modelling',
+          view: 'financial-modelling',
+          label: 'IC Financial Modelling',
+          icon: Calculator,
+        },
+        {
+          id: 'ic-pack',
+          view: 'ic-pack',
+          label: 'IC Pack & Exports',
+          icon: FileOutput,
+        },
+      ],
+    },
+    {
+      label: '6 · Administration & Trust',
+      items: [
+        {
+          id: 'security',
+          view: 'security',
+          label: 'Security & Trust Centre',
+          icon: ShieldCheck,
+        },
         { id: 'settings', view: 'settings', label: 'Settings', icon: SlidersHorizontal },
       ],
     },
@@ -493,11 +536,15 @@ export function AppSidebar({
                   {!isCollapsed && item.badge && (
                     <span
                       className={`font-mono text-[10px] px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
-                        active && useSauceTone
-                          ? 'bg-white/15 text-white'
-                          : item.sauceAccent
-                            ? 'bg-[#2B0D2C]/10 text-[#2B0D2C]'
-                            : 'bg-[#ECEAE3] text-[#52525B]'
+                        item.heroProduct
+                          ? active
+                            ? 'bg-[#0F766E] text-white font-semibold'
+                            : 'bg-[#0F766E]/12 text-[#0F766E] font-semibold'
+                          : active && useSauceTone
+                            ? 'bg-white/15 text-white'
+                            : item.sauceAccent
+                              ? 'bg-[#2B0D2C]/10 text-[#2B0D2C]'
+                              : 'bg-[#ECEAE3] text-[#52525B]'
                       }`}
                     >
                       {item.badge}

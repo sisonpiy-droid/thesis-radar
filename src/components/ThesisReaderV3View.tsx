@@ -92,6 +92,8 @@ import {
   ValueChainMarginMap,
 } from './ThesisVisualizationsV5';
 
+import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
+
 interface ThesisReaderV3ViewProps {
   thesis: ThesisDocument;
   onBack: () => void;
@@ -100,6 +102,10 @@ interface ThesisReaderV3ViewProps {
   isCloningRef: boolean;
   initialTab?: string | null;
   onTabChange?: (tab: string) => void;
+  onOpenCrossModule?: (
+    target: 'commercial-signals' | 'deal-intelligence' | 'financial-modelling' | 'ic-pack',
+    ctx: CrossModuleLaunchContext
+  ) => void;
 }
 
 type ReadingMode = 'partner_brief' | 'full_thesis' | 'analyst_workspace';
@@ -355,6 +361,7 @@ export function ThesisReaderV3View({
   isCloningRef,
   initialTab,
   onTabChange,
+  onOpenCrossModule,
 }: ThesisReaderV3ViewProps) {
   const [readingMode, setReadingMode] = useState<ReadingMode>('full_thesis');
   const [activeTab, setActiveTabState] = useState<ReaderTab>(() =>
@@ -2771,6 +2778,63 @@ export function ThesisReaderV3View({
                   </button>
                 </div>
               </div>
+
+              {/* Cross-Module Contextual Handoffs (Zero Re-Entry Across All 6 Products) */}
+              {onOpenCrossModule && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-[#E2E8F0]/80 text-[11px]">
+                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#64748B] mr-1">
+                    Open in Module:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCrossModule('commercial-signals', {
+                        companyName: selectedCompanyDetail.company.companyName,
+                        thesisId: thesis.id,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] font-medium transition"
+                  >
+                    Commercial Signals →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCrossModule('deal-intelligence', {
+                        companyName: selectedCompanyDetail.company.companyName,
+                        thesisId: thesis.id,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] text-[#1D4ED8] font-medium transition"
+                  >
+                    Evaluate in Deal Room →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCrossModule('financial-modelling', {
+                        companyName: selectedCompanyDetail.company.companyName,
+                        thesisId: thesis.id,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#111318] text-[#111318] font-medium transition"
+                  >
+                    Model Investment →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCrossModule('ic-pack', {
+                        companyName: selectedCompanyDetail.company.companyName,
+                        thesisId: thesis.id,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-white font-medium transition"
+                  >
+                    Create IC Pack →
+                  </button>
+                </div>
+              )}
 
               {/* 4 Explicit Investment Diligence Blocks (Never Drop Missing Info / Unknowns!) */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">

@@ -13,6 +13,11 @@ export interface ParsedAppRoute {
   readerTab: string | null;
   sauceIndustry: string | null;
   sauceTab: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  dealId: string | null;
+  modelId: string | null;
+  packId: string | null;
 }
 
 export interface RouteMeta {
@@ -68,8 +73,38 @@ export const VIEW_ROUTE_META: Record<ActiveView, RouteMeta> = {
   tracker: {
     path: '/thesis/tracker',
     title: 'Thesis Tracker',
-    section: 'Research',
-    subtitle: 'Falsification gates, catalyst monitor & conviction history',
+    section: 'Thesis Tracker (Hero)',
+    subtitle: 'Flagship thesis tracking, falsification gates, catalysts & conviction history',
+  },
+  'commercial-signals': {
+    path: '/commercial-signals',
+    title: 'Commercial Signal Radar',
+    section: 'Product Modules',
+    subtitle: 'India consumer marketplace, Q-commerce, brand activity & regulatory traction signals',
+  },
+  'deal-intelligence': {
+    path: '/deal-intelligence',
+    title: 'Deal Intelligence',
+    section: 'Product Modules',
+    subtitle: 'Document-driven Deal Rooms: pitch deck, MIS & call notes extraction, reconciliation & pre-read',
+  },
+  'financial-modelling': {
+    path: '/financial-modelling',
+    title: 'IC Financial Modelling',
+    section: 'Product Modules',
+    subtitle: 'Transparent VC ownership, dilution, Bear/Base/Bull exit scenarios, MOIC, IRR & formula XLSX',
+  },
+  'ic-pack': {
+    path: '/ic-pack',
+    title: 'IC Pack & Exports',
+    section: 'Product Modules',
+    subtitle: 'Decision-ready 1-page Pre-Read PDF, 10-slide IC Deck PPTX & formula Excel workbooks',
+  },
+  security: {
+    path: '/security',
+    title: 'Security & Trust Centre',
+    section: 'Administration',
+    subtitle: 'Verified multi-tenant isolation, RBAC, ACLs, encryption posture, AI disclosures & audit logs',
   },
   'company-profiles': {
     path: '/companies',
@@ -214,10 +249,15 @@ export function parseAppRoute(
   const base: ParsedAppRoute = {
     view: 'home',
     libraryMode: modeParam === 'compare' ? 'compare' : 'saved',
-    thesisId: null,
+    thesisId: searchParams?.get('thesisId') || null,
     readerTab: tab,
     sauceIndustry: industry,
     sauceTab: tab,
+    companyId: searchParams?.get('companyId') || null,
+    companyName: searchParams?.get('company') || null,
+    dealId: searchParams?.get('dealId') || null,
+    modelId: searchParams?.get('modelId') || null,
+    packId: searchParams?.get('packId') || null,
   };
 
   if (cleanPath === '/' || cleanPath === '/dashboard') {
@@ -225,6 +265,21 @@ export function parseAppRoute(
   }
   if (cleanPath === '/sauce') {
     return { ...base, view: 'sauce' };
+  }
+  if (cleanPath === '/commercial-signals') {
+    return { ...base, view: 'commercial-signals' };
+  }
+  if (cleanPath === '/deal-intelligence') {
+    return { ...base, view: 'deal-intelligence' };
+  }
+  if (cleanPath === '/financial-modelling') {
+    return { ...base, view: 'financial-modelling' };
+  }
+  if (cleanPath === '/ic-pack') {
+    return { ...base, view: 'ic-pack' };
+  }
+  if (cleanPath === '/security') {
+    return { ...base, view: 'security' };
   }
   if (cleanPath === '/industries') {
     return { ...base, view: 'industries' };
@@ -309,6 +364,11 @@ export function buildAppHref(
     thesisId?: string | null;
     tab?: string | null;
     industry?: string | null;
+    companyId?: string | null;
+    companyName?: string | null;
+    dealId?: string | null;
+    modelId?: string | null;
+    packId?: string | null;
   }
 ): string {
   if (view === 'library' && opts?.libraryMode === 'compare') {
@@ -324,6 +384,24 @@ export function buildAppHref(
     if (opts?.tab) sp.set('tab', opts.tab);
     const qs = sp.toString();
     return qs ? `/sauce?${qs}` : '/sauce';
+  }
+  if (
+    view === 'commercial-signals' ||
+    view === 'deal-intelligence' ||
+    view === 'financial-modelling' ||
+    view === 'ic-pack' ||
+    view === 'tracker'
+  ) {
+    const sp = new URLSearchParams();
+    if (opts?.companyId) sp.set('companyId', opts.companyId);
+    if (opts?.companyName) sp.set('company', opts.companyName);
+    if (opts?.thesisId) sp.set('thesisId', opts.thesisId);
+    if (opts?.dealId) sp.set('dealId', opts.dealId);
+    if (opts?.modelId) sp.set('modelId', opts.modelId);
+    if (opts?.packId) sp.set('packId', opts.packId);
+    const qs = sp.toString();
+    const base = VIEW_ROUTE_META[view]?.path ?? '/dashboard';
+    return qs ? `${base}?${qs}` : base;
   }
   return VIEW_ROUTE_META[view]?.path ?? '/dashboard';
 }
