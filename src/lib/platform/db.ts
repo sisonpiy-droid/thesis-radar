@@ -10,7 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Pool } from 'pg';
 import { APP_PLATFORM_CONFIG } from './appConfig';
-import type { DatabaseStatus } from './types';
+import type {
+  DatabasePoolStats,
+  DatabaseRoundTripProbe,
+  DatabaseStatus,
+  StorageDurabilityMeta,
+  WriteIntegrityMode,
+} from './types';
 
 export const SCHEMA_VERSION = '0002_ascension_v3_normalized';
 export const V4_SCHEMA_VERSION = '0003_ascension_v4_intelligence';
@@ -348,17 +354,90 @@ let activePgPool: Pool | null = null;
 let pgInitPromise: Promise<RelationalDb> | null = null;
 let sqliteInitPromise: Promise<RelationalDb> | null = null;
 let lastPgError: string | null = null;
+let lastPgErrorCode: string | null = null;
+let lastPgErrorAt: string | null = null;
+let lastPgConnectedAt: string | null = null;
+let pgConsecutiveFailures = 0;
+let pgAppliedMigrations: string[] = [];
 let pgRetryAfterMs = 0;
+
+interface ResolvedPgConfig {
+  url: string;
+  source: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL' | 'none';
+  host: string | null;
+}
+
+function resolvePostgresConnectionInfo(): ResolvedPgConfig {
+  const candidates: Array<{
+    source: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL';
+    raw: string | undefined;
+  }> = [
+    { source: 'PRIMARY_DATABASE_URL', raw: process.env.PRIMARY_DATABASE_URL },
+    { source: 'DATABASE_URL', raw: process.env.DATABASE_URL },
+    { source: 'POSTGRES_URL', raw: process.env.POSTGRES_URL },
+  ];
+  for (const c of candidates) {
+    const trimmed = c.raw?.trim();
+    if (!trimmed) continue;
+    let host: string | null = null;
+    try {
+      host = new URL(trimmed).hostname;
+    } catch {
+      host = null;
+    }
+    return { url: trimmed, source: c.source, host };
+  }
+  return { url: '', source: 'none', host: null };
+}
+
+function getPoolStats(): DatabasePoolStats | null {
+  if (!activePgPool) return null;
+  return {
+    totalCount: activePgPool.totalCount,
+    idleCount: activePgPool.idleCount,
+    waitingCount: activePgPool.waitingCount,
+  };
+}
+
+function isPermanentPgError(err: unknown): boolean {
+  const code = String((err as { code?: string } | null)?.code ?? '');
+  const msg = String((err as { message?: string } | null)?.message ?? '');
+  // 53000 = insufficient_resources (Neon quota exceeded), 28P01 = invalid_password, 3D000 = invalid_catalog_name
+  if (code === '53000' || code === '28P01' || code === '28000' || code === '3D000') return true;
+  if (/exceeded the quota|quota|password authentication failed|does not exist/i.test(msg)) return true;
+  return false;
+}
 
 export function getDatabaseStatus(): DatabaseStatus {
   const activeSchemaVersion = getActiveSchemaVersion();
-  const hasPg = Boolean(process.env.DATABASE_URL?.trim());
+  const pgCfg = resolvePostgresConnectionInfo();
+  const hasPg = Boolean(pgCfg.url);
+  const poolStats = getPoolStats();
+  const retryAfterIso = pgRetryAfterMs > Date.now() ? new Date(pgRetryAfterMs).toISOString() : null;
+
   if (hasPg && !lastPgError) {
+    const verifiedActive = activeDb?.kind === 'postgresql';
     return {
       engine: 'postgresql',
       databaseConfigured: true,
       durableProduction: true,
       schemaVersion: activeSchemaVersion,
+      writeIntegrityMode: 'durable_postgresql',
+      connectionSource: pgCfg.source,
+      connectionHost: pgCfg.host,
+      lastConnectedAt: lastPgConnectedAt,
+      lastErrorCode: null,
+      lastErrorAt: null,
+      retryAfterIso: null,
+      consecutiveFailures: 0,
+      appliedMigrations: pgAppliedMigrations.length > 0 ? [...pgAppliedMigrations] : [SCHEMA_VERSION, V4_SCHEMA_VERSION],
+      poolStats,
+      ...(verifiedActive
+        ? {}
+        : {
+            warning:
+              'PostgreSQL URL is configured; awaiting first verified query or live health probe (?probe=1).',
+          }),
     };
   }
   if (hasPg && lastPgError) {
@@ -367,6 +446,16 @@ export function getDatabaseStatus(): DatabaseStatus {
       databaseConfigured: false,
       durableProduction: false,
       schemaVersion: activeSchemaVersion,
+      writeIntegrityMode: 'degraded_ephemeral_preview',
+      connectionSource: pgCfg.source,
+      connectionHost: pgCfg.host,
+      lastConnectedAt: lastPgConnectedAt,
+      lastErrorCode: lastPgErrorCode,
+      lastErrorAt: lastPgErrorAt,
+      retryAfterIso,
+      consecutiveFailures: pgConsecutiveFailures,
+      appliedMigrations: pgAppliedMigrations,
+      poolStats: null,
       warning: `PostgreSQL connection error: ${lastPgError}`,
     };
   }
@@ -377,8 +466,18 @@ export function getDatabaseStatus(): DatabaseStatus {
       databaseConfigured: false,
       durableProduction: false,
       schemaVersion: activeSchemaVersion,
+      writeIntegrityMode: 'degraded_ephemeral_preview',
+      connectionSource: 'none',
+      connectionHost: null,
+      lastConnectedAt: null,
+      lastErrorCode: null,
+      lastErrorAt: null,
+      retryAfterIso: null,
+      consecutiveFailures: 0,
+      appliedMigrations: [],
+      poolStats: null,
       warning:
-        'DATABASE_URL is not configured. Running in non-durable ephemeral SQLite preview mode. Provision PostgreSQL and set DATABASE_URL for durable multi-tenant production persistence.',
+        'DATABASE_URL is not configured. Running in non-durable ephemeral SQLite preview mode. Provision PostgreSQL and set DATABASE_URL (or PRIMARY_DATABASE_URL) for durable multi-tenant production persistence.',
     };
   }
   return {
@@ -386,7 +485,34 @@ export function getDatabaseStatus(): DatabaseStatus {
     databaseConfigured: false,
     durableProduction: false,
     schemaVersion: activeSchemaVersion,
+    writeIntegrityMode: 'local_sqlite_dev',
+    connectionSource: 'none',
+    connectionHost: null,
+    lastConnectedAt: null,
+    lastErrorCode: null,
+    lastErrorAt: null,
+    retryAfterIso: null,
+    consecutiveFailures: 0,
+    appliedMigrations: [SCHEMA_VERSION, V4_SCHEMA_VERSION],
+    poolStats: null,
     warning: 'Using local normalized SQLite database for development/testing (set DATABASE_URL for PostgreSQL).',
+  };
+}
+
+export function getStorageDurabilityMeta(): StorageDurabilityMeta {
+  const st = getDatabaseStatus();
+  const mode: WriteIntegrityMode =
+    st.writeIntegrityMode ??
+    (st.durableProduction
+      ? 'durable_postgresql'
+      : st.engine === 'sqlite-local-dev'
+        ? 'local_sqlite_dev'
+        : 'degraded_ephemeral_preview');
+  return {
+    durable: st.durableProduction,
+    engine: st.engine,
+    writeIntegrityMode: mode,
+    ...(st.durableProduction ? {} : st.warning ? { warning: st.warning } : {}),
   };
 }
 
@@ -548,18 +674,42 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
     if (fs.existsSync(migrationPath)) {
       const ddl = fs.readFileSync(migrationPath, 'utf-8');
       await pool.query(ddl);
+      appliedVersions.add(mig.version);
     }
   }
+  pgAppliedMigrations = Array.from(appliedVersions).sort();
+  lastPgConnectedAt = new Date().toISOString();
+  pgConsecutiveFailures = 0;
+  lastPgErrorCode = null;
+  lastPgErrorAt = null;
   activePgPool = pool;
+
+  const recordRuntimePgError = (err: unknown): never => {
+    lastPgError = err instanceof Error ? err.message : 'PostgreSQL query error';
+    lastPgErrorCode = String((err as { code?: string } | null)?.code ?? '') || null;
+    lastPgErrorAt = new Date().toISOString();
+    pgConsecutiveFailures += 1;
+    throw err;
+  };
 
   const adapter: RelationalDb = {
     kind: 'postgresql',
     async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<SqlResult<T>> {
-      const res = await pool.query(sql, normalizePgParams(params));
-      return { rows: (res.rows as T[]).map(normalizePgRow), rowCount: res.rowCount ?? res.rows.length };
+      try {
+        const res = await pool.query(sql, normalizePgParams(params));
+        lastPgConnectedAt = new Date().toISOString();
+        return { rows: (res.rows as T[]).map(normalizePgRow), rowCount: res.rowCount ?? res.rows.length };
+      } catch (err) {
+        return recordRuntimePgError(err);
+      }
     },
     async exec(sql: string): Promise<void> {
-      await pool.query(sql);
+      try {
+        await pool.query(sql);
+        lastPgConnectedAt = new Date().toISOString();
+      } catch (err) {
+        recordRuntimePgError(err);
+      }
     },
     async transaction<T>(fn: (tx: RelationalDb) => Promise<T>): Promise<T> {
       const client = await pool.connect();
@@ -593,8 +743,29 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
   return adapter;
 }
 
-export async function getDb(): Promise<RelationalDb> {
-  const pgUrl = process.env.DATABASE_URL?.trim();
+async function connectPostgresWithRetry(pgUrl: string): Promise<RelationalDb> {
+  const maxAttempts = 2;
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await createPostgresAdapter(pgUrl);
+    } catch (err) {
+      lastErr = err;
+      if (isPermanentPgError(err) || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 350 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
+export async function getDb(opts?: { forceRetry?: boolean }): Promise<RelationalDb> {
+  const pgCfg = resolvePostgresConnectionInfo();
+  const pgUrl = pgCfg.url;
+  if (opts?.forceRetry) {
+    pgRetryAfterMs = 0;
+  }
   if (pgUrl && Date.now() >= pgRetryAfterMs) {
     if (activeDb && activeDb.kind === 'postgresql' && activePgUrl === pgUrl) {
       return activeDb;
@@ -609,18 +780,26 @@ export async function getDb(): Promise<RelationalDb> {
     }
     activePgUrl = pgUrl;
     lastPgError = null;
-    const init = createPostgresAdapter(pgUrl)
+    const init = connectPostgresWithRetry(pgUrl)
       .then((adapter) => {
         activeDb = adapter;
         pgRetryAfterMs = 0;
+        lastPgConnectedAt = new Date().toISOString();
+        pgConsecutiveFailures = 0;
+        lastPgErrorCode = null;
+        lastPgErrorAt = null;
         return adapter;
       })
       .catch(async (err) => {
         lastPgError = err instanceof Error ? err.message : 'PostgreSQL connection failed';
+        lastPgErrorCode = String((err as { code?: string } | null)?.code ?? '') || null;
+        lastPgErrorAt = new Date().toISOString();
+        pgConsecutiveFailures += 1;
         activePgUrl = '';
-        pgRetryAfterMs = Date.now() + 60_000;
+        // Back off 60s on quota/permanent errors, 15s on transient network errors
+        pgRetryAfterMs = Date.now() + (isPermanentPgError(err) ? 60_000 : 15_000);
         // Graceful runtime degradation when external Postgres hits quota/outage while keeping
-        // /api/health strictly honest (durableProduction: false + exact warning).
+        // /api/health and write durability telemetry strictly honest (durableProduction: false).
         const targetPath = getSqlitePath();
         const fallback = await createSqliteAdapter(targetPath);
         activeDb = fallback;
@@ -636,7 +815,7 @@ export async function getDb(): Promise<RelationalDb> {
     return init;
   }
 
-  // Fail closed when strict production DB mode is explicitly requested and DATABASE_URL is absent
+  // Fail closed when strict production DB mode is explicitly requested and no Postgres URL is configured
   if (!pgUrl && process.env.ASCENSION_STRICT_DB === '1') {
     throw new Error(
       'DATABASE_NOT_CONFIGURED: PostgreSQL DATABASE_URL is required when ASCENSION_STRICT_DB=1.'
@@ -669,6 +848,92 @@ export async function getDb(): Promise<RelationalDb> {
   return init;
 }
 
+/**
+ * Executes a non-destructive live database round-trip verification:
+ * checks connectivity, applied schema migrations, key table row counts,
+ * and a transactional write/read/rollback test that leaves zero residual rows.
+ */
+export async function verifyDatabaseRoundTrip(opts?: {
+  forceRetry?: boolean;
+}): Promise<DatabaseRoundTripProbe> {
+  const startedAt = Date.now();
+  const checkedAt = new Date().toISOString();
+  try {
+    const db = await getDb({ forceRetry: opts?.forceRetry });
+    const migRes = await db.query<{ version: string }>(
+      'SELECT version FROM ascension_schema_migrations ORDER BY version ASC'
+    );
+    const appliedMigrations = migRes.rows.map((r) => r.version);
+
+    let writeReadVerified = false;
+    const probeKey = `__probe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      await db.transaction(async (tx) => {
+        await tx.query(
+          'INSERT INTO ascension_schema_migrations (version) VALUES ($1)',
+          [probeKey]
+        );
+        const readBack = await tx.query<{ version: string }>(
+          'SELECT version FROM ascension_schema_migrations WHERE version = $1',
+          [probeKey]
+        );
+        writeReadVerified = readBack.rows.some((r) => r.version === probeKey);
+        throw new Error('__PROBE_ROLLBACK__');
+      });
+    } catch (txErr) {
+      if (!(txErr instanceof Error) || txErr.message !== '__PROBE_ROLLBACK__') {
+        throw txErr;
+      }
+    }
+
+    const coreTables = [
+      'organisations',
+      'users',
+      'domain_records',
+      'agent_runs',
+      'evidence_ledger',
+      'audit_logs',
+    ];
+    const tableCounts: Record<string, number> = {};
+    for (const tbl of coreTables) {
+      try {
+        const cnt = await db.query<{ n: number | string }>(`SELECT COUNT(*) AS n FROM ${tbl}`);
+        tableCounts[tbl] = Number(cnt.rows[0]?.n ?? 0);
+      } catch {
+        // Optional table
+      }
+    }
+
+    if (db.kind === 'postgresql') {
+      lastPgConnectedAt = checkedAt;
+      pgAppliedMigrations = appliedMigrations;
+    }
+
+    return {
+      checkedAt,
+      ok: db.kind === 'postgresql' ? writeReadVerified : writeReadVerified && !lastPgError,
+      engine: db.kind,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      writeReadVerified,
+      appliedMigrations,
+      tableCounts,
+      errorCode: lastPgErrorCode,
+      error: db.kind === 'postgresql' ? null : lastPgError,
+    };
+  } catch (err) {
+    return {
+      checkedAt,
+      ok: false,
+      engine: activeDb?.kind ?? 'sqlite',
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      writeReadVerified: false,
+      appliedMigrations: pgAppliedMigrations,
+      errorCode: String((err as { code?: string } | null)?.code ?? lastPgErrorCode ?? '') || null,
+      error: err instanceof Error ? err.message : 'Database probe failed',
+    };
+  }
+}
+
 export const getRelationalDb = getDb;
 
 export async function resetDbConnectionForTest(): Promise<void> {
@@ -682,5 +947,10 @@ export async function resetDbConnectionForTest(): Promise<void> {
   activeDbPath = '';
   activePgUrl = '';
   lastPgError = null;
+  lastPgErrorCode = null;
+  lastPgErrorAt = null;
+  lastPgConnectedAt = null;
+  pgConsecutiveFailures = 0;
+  pgAppliedMigrations = [];
   pgRetryAfterMs = 0;
 }

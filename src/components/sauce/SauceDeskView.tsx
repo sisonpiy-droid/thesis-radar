@@ -6,7 +6,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
-import { SAUCE_MANDATE, type CriterionKey } from '@/lib/radar/sauce/lens';
+import {
+  buildSauceFundDnaMandate,
+  SAUCE_MANDATE,
+  type CriterionKey,
+} from '@/lib/radar/sauce/lens';
 import { TOY_STARTUPS } from '@/lib/radar/sauce/toysCase';
 import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
@@ -38,13 +42,18 @@ const GEN_TABS = [
 ] as const;
 
 export function sauceGenerateBody(industry: string) {
+  const sauceMandate = buildSauceFundDnaMandate();
   return {
     action: 'generate',
     industry,
     geography: 'India',
+    businessModelArchetype: 'consumer_repeat_cpg',
+    currency: 'INR_CR',
+    fundDna: sauceMandate,
+    fundDnaMandate: sauceMandate,
     fundParameters: {
       fundName: SAUCE_MANDATE.firm,
-      currency: 'INR',
+      currency: 'INR_CR',
       currencySymbol: '₹',
       unitLabel: 'cr',
       checkSize: 5,
@@ -75,12 +84,29 @@ function useWorkspace() {
   useEffect(() => { void load(); }, [load]);
   const save = useCallback(async (body: Record<string, unknown>) => {
     try {
-      const r = await fetch('/api/sauce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch('/api/sauce', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...body,
+          ...(typeof ws.version === 'number' && ws.version > 0 ? { expectedVersion: ws.version } : {}),
+        }),
+      });
       const j = await r.json();
-      if (!r.ok) { setStatus(j.error || 'Could not save.'); return false; }
-      setWs(j.workspace); setStatus('Saved'); return true;
+      if (!r.ok) {
+        if (r.status === 409) {
+          setStatus('Updated by a teammate — reloading latest workspace...');
+          await load();
+          return false;
+        }
+        setStatus(j.error || 'Could not save.');
+        return false;
+      }
+      setWs(j.workspace);
+      setStatus(j.storageDurability?.durable === false ? 'Saved in active session' : 'Saved to PostgreSQL');
+      return true;
     } catch { setStatus('Could not save.'); return false; }
-  }, []);
+  }, [ws.version, load]);
   return { ws, authed, status, save };
 }
 
@@ -175,8 +201,41 @@ export function SauceDeskView({
       case 'overview': return <P.Overview go={setTab} />;
       case 'fit': return <P.Fit />;
       case 'hesitations': return <P.Hesitations />;
-      case 'thesis': return <P.SixTests><KillPanel {...common} /></P.SixTests>;
-      case 'market': return isToys ? <div className="space-y-6"><P.Market><HeadroomPanel /></P.Market><P.V3Market /></div> : <HeadroomPanel />;
+      case 'thesis':
+        return isToys ? (
+          <P.SixTests><KillPanel {...common} /></P.SixTests>
+        ) : (
+          <div className="space-y-6">
+            <section className={card}>
+              <h2 className={h2}>{industry} — Sauce Falsification Tests &amp; Kill Criteria</h2>
+              {doc ? (
+                <ul className="mt-2.5 space-y-1.5 text-sm text-[#14171A] list-disc pl-5">
+                  {doc.centralThesis.falsificationConditions.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className={`${muted} mt-2`}>
+                  Generate the {industry} thesis first to populate sector-specific falsification tests. Kids&apos; Toys tests are never substituted into other sectors.
+                </p>
+              )}
+            </section>
+            <KillPanel {...common} />
+          </div>
+        );
+      case 'market':
+        return isToys ? (
+          <div className="space-y-6"><P.Market><HeadroomPanel /></P.Market><P.V3Market /></div>
+        ) : doc ? (
+          <SectorDashboard doc={doc} industry={industry} />
+        ) : (
+          <section className={card}>
+            <h2 className={h2}>{industry} — Market Headroom</h2>
+            <p className={`${muted} mt-2`}>
+              Generate the {industry} thesis first to size this category&apos;s TAM/SAM/SOM from live evidence (Toys defaults are not substituted).
+            </p>
+          </section>
+        );
       case 'dash': return <Dashboard />;
       case 'gdash': return <SectorDashboard doc={doc} industry={industry} />;
       case 'v3': return <P.V3Update />;
@@ -187,7 +246,32 @@ export function SauceDeskView({
       case 'pipeline': return <P.Pipeline workspace={ws} canSave={true} saveWeights={(w: Record<CriterionKey, number>) => void save({ action: 'set_weights', weights: w })} />;
       case 'proof': return <P.Proof />;
       case 'decide': return <div className="space-y-6">{isToys && <P.FirstMove />}<PlayPanel {...common} /></div>;
-      case 'returns': return <div className="space-y-6"><ReturnsPanel />{isToys && <P.V3Returns />}{isToys && <P.Exit />}</div>;
+      case 'returns':
+        return isToys ? (
+          <div className="space-y-6"><ReturnsPanel /><P.V3Returns /><P.Exit /></div>
+        ) : doc ? (
+          <section className={card}>
+            <h2 className={h2}>{industry} — Venture Returns Under Sauce.vc Terms</h2>
+            <p className={`${muted} mt-1`}>
+              Modeled at ₹{doc.ventureReturns.input.checkSize} cr first cheque, ₹{doc.ventureReturns.input.entryPostMoney} cr post-money entry, expected MOIC{' '}
+              <strong className="font-mono text-[#14171A]">{doc.ventureReturns.expectedMoic.toFixed(2)}x</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => existing && onOpenThesis(existing.id)}
+              className="mt-3 border border-[#14171A] px-3 py-1.5 text-xs font-semibold hover:bg-[#14171A] hover:text-white transition"
+            >
+              Open Full Return Sensitivity &amp; Exit Comps Lab
+            </button>
+          </section>
+        ) : (
+          <section className={card}>
+            <h2 className={h2}>{industry} — Venture Return Calculator</h2>
+            <p className={`${muted} mt-2`}>
+              Generate the {industry} thesis first to model category returns without Toys/Smartivity baseline leakage.
+            </p>
+          </section>
+        );
       case 'risks': return <P.Risks />;
       case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
@@ -246,6 +330,17 @@ export function SauceDeskView({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Honest Sauce Mandate Scope & Portfolio-Data Disclosure Strip */}
+        <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/75">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono uppercase text-[10px] text-[#F97316]">Active Hard Gates:</span>
+            <span>India-first consumer brand · Owned IP over factory/trading · Excludes B2B SaaS, heavy CapEx &amp; pure retail</span>
+          </div>
+          <span className="font-mono text-[10px] text-white/60">
+            Publicly configured mandate parameters · Internal Sauce.vc portfolio holdings not connected
+          </span>
         </div>
       </section>
 
@@ -375,6 +470,32 @@ function Generated({ doc, existing, industry, busy, error, generate, open }: {
         </div>
         <p className="mt-3 text-sm text-[#14171A] max-w-3xl">{doc.executiveSummary.revisedAnswer}</p>
         <p className="mt-2 text-xs text-[#3F4542]">Conviction: {doc.executiveSummary.convictionLevel}</p>
+        {doc.v5MandateAlignment && (
+          <div className="mt-4 rounded-xl border border-[#2B0D2C]/25 bg-[#2B0D2C]/[0.04] p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#2B0D2C]">
+                Explainable Sauce.vc Mandate Fit · {doc.v5MandateAlignment.overallFitScore}/100 ({doc.v5MandateAlignment.alignmentVerdict.replace(/_/g, ' ')})
+              </span>
+              {doc.v5QualityAudit && (
+                <span className="font-mono text-[10.5px] text-[#3F4542]">
+                  Research Quality: <strong>{doc.v5QualityAudit.overallQualityScore}/100</strong> ({doc.v5QualityAudit.readinessStatus.replace(/_/g, ' ')})
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#14171A]">{doc.v5MandateAlignment.partnerHeadline}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+              {doc.v5MandateAlignment.dimensionChecks.slice(0, 6).map((dc) => (
+                <div key={dc.dimension} className="rounded-lg bg-white border border-[#E6E4DE] px-2.5 py-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-medium text-[#111318] truncate">{dc.label}</span>
+                    <span className="font-mono text-[10px] font-semibold text-[#2B0D2C]">{dc.score}/100</span>
+                  </div>
+                  <div className="text-[10.5px] text-[#52525B] line-clamp-2 mt-0.5">{dc.impactOnVerdict || dc.industryObserved}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {doc.executiveSummary.headlineMetricSummary.slice(0, 6).map((m) => (
             <div key={m.label} className="border border-[#B8C2BD] bg-white/60 p-3"><dt className={`font-mono font-bold text-[#14171A] break-words ${m.value.length > 24 ? 'text-xs' : 'text-base'}`}>{m.value}</dt><dd className="text-xs text-[#3F4542]">{m.label} · {m.tag}</dd></div>
@@ -397,13 +518,51 @@ function Generated({ doc, existing, industry, busy, error, generate, open }: {
 function GeneratedCompanies({ doc }: { doc: ThesisDocument | null }) {
   if (!doc) return <p className={muted}>Generate or open a thesis first.</p>;
   const rows = [...doc.companies].sort((a, b) => b.centreScore - a.centreScore);
+  const v4List = doc.v4Scoring?.rankedCompanies ?? [];
+  const v4ById = new Map(v4List.map((x) => [x.companyId, x]));
+  const v4ByName = new Map(v4List.map((x) => [x.companyName.toLowerCase(), x]));
   return (
     <section className={card}>
       <h2 className={h2}>Companies the engine found</h2>
-      <p className={`${muted} mt-1`}>Scores are weighted over known evidence only. Take any name into the PLAY scorecard to score it yourself.</p>
+      <p className={`${muted} mt-1`}>Thesis Alignment and Evidence Confidence are tracked separately. Take any name into the PLAY scorecard to score it yourself.</p>
       {rows.length === 0 ? <p className={`${muted} mt-3`}>The engine found no companies it could verify for this industry.</p> : (
-        <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[40rem]"><thead><tr>{['Company', 'Stage', 'Status', 'Score', 'Revenue', 'Funding'].map((x) => <th key={x} className="py-1.5 pr-3 text-left font-semibold text-[#3F4542]">{x}</th>)}</tr></thead>
-          <tbody className="divide-y divide-[#B8C2BD]">{rows.map((c) => <tr key={c.id}><td className="py-2 pr-3 font-semibold text-[#14171A]">{c.companyName}</td><td className="pr-3">{c.stage}</td><td className="pr-3">{c.funnelStatus.replace(/_/g, ' ')}</td><td className="pr-3 font-mono">{Math.round(c.centreScore)}</td><td className="pr-3">{c.revenueSummary}</td><td className="pr-3">{c.fundingSummary}</td></tr>)}</tbody></table></div>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-xs min-w-[46rem]">
+            <thead>
+              <tr>
+                {['Company', 'Geography / Stage', 'Thesis Alignment', 'Evidence Confidence', 'Why Matched / Key Gap', 'Revenue / Funding'].map((x) => (
+                  <th key={x} className="py-1.5 pr-3 text-left font-semibold text-[#3F4542]">{x}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#B8C2BD]">
+              {rows.map((c) => {
+                const v4 = v4ById.get(c.id) ?? v4ByName.get(c.companyName.toLowerCase());
+                const rat = v4?.decisionRationaleV5;
+                const align = Math.round(rat?.thesisAlignmentScore ?? v4?.dimensions.fundFit ?? c.centreScore);
+                const conf = Math.round(v4?.dimensions.evidenceConfidence ?? c.knownWeightPct ?? 0);
+                const why =
+                  rat?.whyItMatched?.[0] ||
+                  rat?.headlineReason ||
+                  c.funnelStatus.replace(/_/g, ' ');
+                const gap = rat?.missingInformation?.[0] || c.knownUnknowns?.[0];
+                return (
+                  <tr key={c.id}>
+                    <td className="py-2 pr-3 font-semibold text-[#14171A]">{c.companyName}</td>
+                    <td className="pr-3 text-[#3F4542]">{c.geography || 'India'} · {c.stage}</td>
+                    <td className="pr-3 font-mono font-semibold text-[#2B0D2C]">{align}/100</td>
+                    <td className="pr-3 font-mono text-[#0F766E]">{conf}/100</td>
+                    <td className="pr-3 max-w-xs">
+                      <div className="text-[#14171A] line-clamp-1">{why}</div>
+                      {gap && <div className="text-[10.5px] text-[#B45309] line-clamp-1">Missing: {gap}</div>}
+                    </td>
+                    <td className="pr-3 text-[#3F4542]">{c.revenueSummary} · {c.fundingSummary}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

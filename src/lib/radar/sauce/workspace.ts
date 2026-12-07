@@ -1,5 +1,5 @@
 // Per-organisation Sauce workspace: firm profile, custom screening weights, PLAY scores and kill-criteria inputs.
-import { getDomainRecord, upsertDomainRecord } from '../../platform/store';
+import { getDomainRecord, insertSingleAuditLogRow, upsertDomainRecord } from '../../platform/store';
 import type { RequestPrincipal } from '../../platform/types';
 import { PLAY_TESTS, SCREEN_CRITERIA, type KillInputs, type PlayGates, type PlayScores } from './lens';
 
@@ -11,14 +11,26 @@ export interface SauceWorkspace {
   weights?: Record<string, number>;
   play: Record<string, { scores: PlayScores; gates: PlayGates }>;
   kill: Record<string, KillInputs>;
+  version?: number;
+  lastEditedBy?: string;
+  lastEditedByName?: string;
   updatedAt?: string;
 }
-export const emptyWorkspace = (): SauceWorkspace => ({ firm: null, play: {}, kill: {} });
+export const emptyWorkspace = (): SauceWorkspace => ({ firm: null, play: {}, kill: {}, version: 0 });
 
 export async function getWorkspace(principal: RequestPrincipal): Promise<SauceWorkspace> {
   const row = await getDomainRecord<SauceWorkspace>(principal, SAUCE_RECORD_TYPE, 'org');
   const p = row?.payload;
-  return { firm: p?.firm === 'sauce' ? 'sauce' : null, weights: p?.weights, play: p?.play ?? {}, kill: p?.kill ?? {}, updatedAt: p?.updatedAt };
+  return {
+    firm: p?.firm === 'sauce' ? 'sauce' : null,
+    weights: p?.weights,
+    play: p?.play ?? {},
+    kill: p?.kill ?? {},
+    version: row?.version ?? p?.version ?? 0,
+    lastEditedBy: p?.lastEditedBy,
+    lastEditedByName: p?.lastEditedByName,
+    updatedAt: p?.updatedAt ?? row?.updatedAt,
+  };
 }
 
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
@@ -79,7 +91,36 @@ export function applyWorkspaceAction(ws: SauceWorkspace, act: WorkspaceAction): 
   }
 }
 
-export async function saveWorkspace(principal: RequestPrincipal, ws: SauceWorkspace): Promise<SauceWorkspace> {
-  const row = await upsertDomainRecord<SauceWorkspace>(principal, SAUCE_RECORD_TYPE, 'org', { ...ws, updatedAt: new Date().toISOString() });
-  return row.payload;
+export async function saveWorkspace(
+  principal: RequestPrincipal,
+  ws: SauceWorkspace,
+  opts?: { expectedVersion?: number; actionName?: string }
+): Promise<SauceWorkspace> {
+  const now = new Date().toISOString();
+  const payload: SauceWorkspace = {
+    ...ws,
+    lastEditedBy: principal.email || principal.userId,
+    lastEditedByName: principal.displayName || principal.email || 'Analyst',
+    updatedAt: now,
+  };
+  const row = await upsertDomainRecord<SauceWorkspace>(
+    principal,
+    SAUCE_RECORD_TYPE,
+    'org',
+    payload,
+    undefined,
+    typeof opts?.expectedVersion === 'number' && opts.expectedVersion > 0
+      ? { expectedVersion: opts.expectedVersion }
+      : undefined
+  );
+  await insertSingleAuditLogRow({
+    orgId: principal.orgId,
+    actorId: principal.userId,
+    actorRole: principal.role,
+    action: `sauce_workspace.${opts?.actionName || 'updated'}`,
+    resourceType: 'sauce_workspace',
+    resourceId: 'org',
+    details: { firm: payload.firm, version: row.version },
+  }).catch(() => {});
+  return { ...row.payload, version: row.version };
 }

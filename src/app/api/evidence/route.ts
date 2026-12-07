@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
 import { listEvidenceForPrincipal, recordEvidence } from '@/lib/platform/evidence';
+import { hasRoleAtLeast } from '@/lib/platform/store';
 import type { EvidenceClassification, EvidenceRecord } from '@/lib/platform/types';
 
 export async function GET(req: NextRequest) {
@@ -21,6 +22,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+    return NextResponse.json(
+      { error: 'FORBIDDEN: Viewer role cannot record evidence.' },
+      { status: 403 }
+    );
+  }
   let body: {
     entityId?: string;
     restrictedRoomId?: string;

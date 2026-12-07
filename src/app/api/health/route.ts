@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { isAuthSecretConfigured } from '@/lib/platform/auth';
 import { listRegisteredStepHandlers } from '@/lib/platform/controlPlane';
-import { getActiveSchemaVersion } from '@/lib/platform/db';
+import { getActiveSchemaVersion, getStorageDurabilityMeta, verifyDatabaseRoundTrip } from '@/lib/platform/db';
 import { isGeminiDirectConfigured } from '@/lib/platform/geminiDirect';
 import { getGatewayUsageSnapshot } from '@/lib/platform/modelGateway';
 import { isOpenRouterConfigured, VERIFIED_GOOGLE_MODELS } from '@/lib/platform/openrouter';
@@ -14,10 +14,18 @@ import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   ensureThesisHandlersRegistered();
 
+  const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
+  const probeRequested = searchParams?.get('probe') === '1';
+  const forceRetry = searchParams?.get('retry') === '1';
+  const databaseProbe = probeRequested
+    ? await verifyDatabaseRoundTrip({ forceRetry })
+    : undefined;
+
   const databaseStatus = getDbStatusSummary();
+  const storageDurability = getStorageDurabilityMeta();
   const providerMatrix = getProviderReadinessMatrix();
   const perfCacheStats = getPerfCacheStats();
   const gatewayUsage = getGatewayUsageSnapshot();
@@ -44,6 +52,8 @@ export async function GET() {
       version: `3.0.0-${ENGINE_VERSION}`,
       schemaVersion: getActiveSchemaVersion(),
       databaseStatus,
+      storageDurability,
+      ...(databaseProbe ? { databaseProbe } : {}),
       storageMode: getStorageMode(),
       durableProduction: databaseStatus.durableProduction,
       authSecretConfigured: isAuthSecretConfigured(),

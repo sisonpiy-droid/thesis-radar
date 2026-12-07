@@ -2,6 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActionableResearchQualityPanel,
+  InvestmentDecisionWorkflowBar,
+  ThesisSearchAndStickyNavBar,
+} from './ThesisWorkspaceEnhancements';
+import {
   Activity,
   AlertTriangle,
   ArrowLeft,
@@ -380,6 +385,78 @@ export function ThesisReaderV3View({
   const [showGraphDrawer, setShowGraphDrawer] = useState(false);
   const [refineDrawerOpen, setRefineDrawerOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
+  const [compareCompanyIds, setCompareCompanyIds] = useState<string[]>([]);
+  const [savingWatchlistId, setSavingWatchlistId] = useState<string | null>(null);
+
+  async function handlePersistDecisionStage(stage: number) {
+    if (thesis.readOnlyReference || thesis.decisionStage === stage) return;
+    try {
+      const res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedVersion: thesis.version,
+          decisionStage: stage,
+          changeReason: `Advanced investment decision workflow to Stage ${stage}/8`,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.thesis) onThesisUpdated(data.thesis as ThesisDocument);
+      }
+    } catch {
+      /* non-blocking */
+    }
+  }
+
+  async function handleSaveCompanyToOrgWatchlist(company: {
+    id: string;
+    companyName: string;
+    subCategory: string;
+    geography: string;
+    stage: string;
+    revenueSummary: string;
+  }) {
+    setSavingWatchlistId(company.id);
+    try {
+      const res = await fetch('/api/companies/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upsert',
+          companyName: company.companyName,
+          sector: thesis.industry,
+          subCategory: company.subCategory,
+          geography: company.geography || thesis.geography,
+          stage: company.stage || 'Unknown',
+          businessSummary: `${company.subCategory} · ${company.revenueSummary}`,
+          watchlistStatus: 'diligence_priority',
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMutationNotice(json.error || `Could not save ${company.companyName} to watchlist.`);
+        return;
+      }
+      const durNote =
+        json.storageDurability?.durable === false
+          ? ' (active session — durable DB pending recovery)'
+          : ' (saved to workspace)';
+      setMutationNotice(`Saved ${company.companyName} to Diligence Watchlist${durNote}.`);
+    } catch {
+      setMutationNotice(`Network error saving ${company.companyName}.`);
+    } finally {
+      setSavingWatchlistId(null);
+    }
+  }
+
+  function toggleCompareCompany(id: string) {
+    setCompareCompanyIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  }
 
   // V4 Live Intelligence States
   const [assassination, setAssassination] = useState<ThesisAssassinationReportV4 | null>(
@@ -1566,12 +1643,48 @@ export function ThesisReaderV3View({
         )}
       </div>
 
+      {/* 8-Stage Investment Decision Workflow Progression & Sticky Outline + Search-Within-Thesis */}
+      <InvestmentDecisionWorkflowBar
+        thesis={thesis}
+        activeTab={activeTab}
+        qualityAudit={qualityAudit}
+        onSelectTab={(tab) => {
+          setReadingMode('full_thesis');
+          setActiveTab(tab as ReaderTab);
+        }}
+        onPersistStage={(st) => void handlePersistDecisionStage(st)}
+      />
+
+      <ThesisSearchAndStickyNavBar
+        thesis={thesis}
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setReadingMode('full_thesis');
+          setActiveTab(tab as ReaderTab);
+        }}
+      />
+
       {/* MAIN CONTENT + INSPECTABLE EVIDENCE GRAPH SIDE PANEL */}
       <div className={isGraphSideOpen ? 'grid grid-cols-1 xl:grid-cols-12 gap-5 items-start' : ''}>
         <div className={isGraphSideOpen ? 'xl:col-span-8 space-y-5 min-w-0' : 'space-y-5'}>
           {/* READING MODE: PARTNER BRIEF */}
           {readingMode === 'partner_brief' && (
             <div className="space-y-5">
+              {/* Actionable Quality Gate visible in Partner Brief too so weak research is never hidden */}
+              <ActionableResearchQualityPanel
+                qualityAudit={qualityAudit}
+                compact
+                onJumpToPrimaryDoc={() => {
+                  setReadingMode('full_thesis');
+                  setActiveTab('evidence');
+                }}
+                onOpenRefineDrawer={() => setRefineDrawerOpen(true)}
+                onJumpToAssassination={() => {
+                  setReadingMode('full_thesis');
+                  setActiveTab('assassination');
+                }}
+              />
+
               {/* 30-Second Partner Brief (v5ResearchDepth.thirtySecondBrief) */}
               {thesis.v5ResearchDepth?.thirtySecondBrief && (
                 <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
@@ -1720,96 +1833,13 @@ export function ThesisReaderV3View({
           {/* TAB 1: EXECUTIVE SUMMARY, CENTRAL THESIS, GEOGRAPHY, VALUE CHAIN & PLAY/SECTOR FRAMEWORK */}
           {readingMode !== 'partner_brief' && activeTab === 'executive' && (
         <div className="space-y-5">
-          {/* Chief Investment Research Reviewer Quality Control Gate */}
-          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3.5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A] font-medium">
-                  Chief Investment Research Reviewer · Quality Gate
-                </div>
-                <p className="text-xs text-[#27272A] mt-1 leading-relaxed max-w-3xl">
-                  {qualityAudit.reviewerSummary}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono text-xs font-semibold text-[#111318] tabular-nums px-2.5 py-1 rounded-lg bg-[#F4F2EC] border border-[#E2DFD7]">
-                  QA {qualityAudit.overallQualityScore}/100
-                </span>
-                <span
-                  className={`font-mono text-[10px] uppercase tracking-wider font-semibold px-2.5 py-1 rounded-lg border ${
-                    qualityAudit.readinessStatus === 'ic_ready'
-                      ? 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30'
-                      : qualityAudit.readinessStatus === 'needs_verification'
-                        ? 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30'
-                        : 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30'
-                  }`}
-                >
-                  {qualityAudit.readinessStatus === 'ic_ready'
-                    ? 'IC Ready'
-                    : qualityAudit.readinessStatus === 'needs_verification'
-                      ? 'Needs Verification'
-                      : 'Weak Research Flagged'}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {qualityAudit.checks.map((ch) => (
-                <div
-                  key={ch.checkId}
-                  title={ch.detail}
-                  className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-3 py-2 space-y-0.5"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[11px] font-medium text-[#27272A] truncate">{ch.label}</span>
-                    <span
-                      className={`font-mono text-[10px] font-semibold tabular-nums shrink-0 ${
-                        ch.status === 'pass'
-                          ? 'text-[#0F766E]'
-                          : ch.status === 'warn'
-                            ? 'text-[#B45309]'
-                            : 'text-[#B91C1C]'
-                      }`}
-                    >
-                      {ch.score}
-                    </span>
-                  </div>
-                  <p className="text-[10.5px] text-[#71717A] line-clamp-2 leading-snug">{ch.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            {qualityAudit.claimsRequiringVerification.length > 0 && (
-              <div className="pt-2 border-t border-[#ECEAE3] space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                  Claims &amp; Gaps Requiring Primary Verification ({qualityAudit.claimsRequiringVerification.length})
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  {qualityAudit.claimsRequiringVerification.slice(0, 4).map((cv) => (
-                    <div
-                      key={cv.id}
-                      className="rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] px-3 py-2 text-[11px] space-y-0.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-[#111318]">{cv.area}</span>
-                        <span
-                          className={`font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded ${
-                            cv.priority === 'high'
-                              ? 'bg-[#B91C1C]/10 text-[#B91C1C]'
-                              : 'bg-[#B45309]/10 text-[#B45309]'
-                          }`}
-                        >
-                          {cv.priority}
-                        </span>
-                      </div>
-                      <p className="text-[#3F3F46] line-clamp-2">{cv.claimOrGap}</p>
-                      <p className="text-[10px] text-[#71717A]">Verify via: {cv.recommendedSource}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
+          {/* Actionable Chief Investment Research Reviewer Quality Audit & Verification Queue */}
+          <ActionableResearchQualityPanel
+            qualityAudit={qualityAudit}
+            onJumpToPrimaryDoc={() => setActiveTab('evidence')}
+            onOpenRefineDrawer={() => setRefineDrawerOpen(true)}
+            onJumpToAssassination={() => setActiveTab('assassination')}
+          />
 
           {/* 30-Second Partner Brief (v5ResearchDepth.thirtySecondBrief) */}
           {thesis.v5ResearchDepth?.thirtySecondBrief && (
@@ -2685,110 +2715,207 @@ export function ThesisReaderV3View({
                   <h3 className="font-display text-lg font-bold text-[#0F172A]">
                     {selectedCompanyDetail.company.companyName}
                   </h3>
-                  <p className="text-xs text-[#64748B]">
-                    {selectedCompanyDetail.company.subCategory} · {selectedCompanyDetail.company.stage} ·{' '}
-                    {selectedCompanyDetail.company.geography} · Centre Score{' '}
-                    <strong className="font-mono text-[#0F766E] tabular-nums">
-                      {selectedCompanyDetail.company.centreScore}
-                    </strong>{' '}
-                    <span className="font-mono tabular-nums">
-                      [{selectedCompanyDetail.company.minScore}–{selectedCompanyDetail.company.maxScore}]
-                    </span>{' '}
-                    ({selectedCompanyDetail.company.knownWeightPct}% rubric known)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                    <span className="text-[#64748B]">
+                      {selectedCompanyDetail.company.subCategory} · {selectedCompanyDetail.company.stage} ·{' '}
+                      {selectedCompanyDetail.company.geography}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] font-mono text-[10.5px] font-semibold text-[#1D4ED8] tabular-nums">
+                      Thesis Alignment:{' '}
+                      {Math.round(
+                        selectedCompanyDetail.v4Score?.decisionRationaleV5?.thesisAlignmentScore ??
+                          selectedCompanyDetail.v4Score?.dimensions.fundFit ??
+                          selectedCompanyDetail.company.centreScore
+                      )}
+                      /100
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[10.5px] font-semibold text-[#0F766E] tabular-nums">
+                      Evidence Confidence:{' '}
+                      {Math.round(
+                        selectedCompanyDetail.v4Score?.dimensions.evidenceConfidence ??
+                          selectedCompanyDetail.company.knownWeightPct
+                      )}
+                      /100 ({selectedCompanyDetail.v4Score?.decisionRationaleV5?.confidenceLevel ?? `${selectedCompanyDetail.company.knownWeightPct}% known`})
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCompanyId(null)}
-                  className="p-1.5 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
-                  aria-label="Close company inspector"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={savingWatchlistId === selectedCompanyDetail.company.id}
+                    onClick={() => void handleSaveCompanyToOrgWatchlist(selectedCompanyDetail.company)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition disabled:opacity-60"
+                  >
+                    {savingWatchlistId === selectedCompanyDetail.company.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Target className="h-3.5 w-3.5" />
+                    )}
+                    Save to Watchlist
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleCompareCompany(selectedCompanyDetail.company.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#111318] text-[11px] font-medium text-[#111318] transition"
+                  >
+                    <GitCompare className="h-3.5 w-3.5" />
+                    {compareCompanyIds.includes(selectedCompanyDetail.company.id) ? 'Comparing' : 'Compare'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCompanyId(null)}
+                    className="p-1.5 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
+                    aria-label="Close company inspector"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
-              {selectedCompanyDetail.v4Score?.decisionRationaleV5 ? (
-                <div className="space-y-3 text-xs">
-                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1.5">
-                    <div className="font-semibold text-[#0F172A]">
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.headlineReason}
-                    </div>
-                    <p className="text-[#1D4ED8] text-[11.5px]">
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.attractivenessVsConfidenceNote}
-                    </p>
+              {/* 4 Explicit Investment Diligence Blocks (Never Drop Missing Info / Unknowns!) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#1D4ED8] font-semibold">
+                    Why It Matched Thesis
                   </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
-                      <div className="font-mono text-[10px] uppercase text-[#0F766E] font-semibold">
-                        Strength Factors
-                      </div>
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.strengthFactors.length === 0 ? (
-                        <div className="text-[#64748B]">None recorded yet.</div>
-                      ) : (
-                        selectedCompanyDetail.v4Score.decisionRationaleV5.strengthFactors.map((s, i) => (
-                          <div key={i} className="text-[#334155]">• {s}</div>
-                        ))
-                      )}
+                  {(selectedCompanyDetail.v4Score?.decisionRationaleV5?.whyItMatched?.length ?? 0) > 0 ? (
+                    selectedCompanyDetail.v4Score!.decisionRationaleV5!.whyItMatched!.map((w, i) => (
+                      <div key={i} className="text-[#334155]">• {w}</div>
+                    ))
+                  ) : (
+                    <div className="text-[#334155]">
+                      {selectedCompanyDetail.v4Score?.decisionRationaleV5?.headlineReason ||
+                        `${selectedCompanyDetail.company.subCategory} operating in ${selectedCompanyDetail.company.geography} (${selectedCompanyDetail.company.stage}).`}
                     </div>
-                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
-                      <div className="font-mono text-[10px] uppercase text-[#B91C1C] font-semibold">
-                        Risk &amp; Evidence Gaps
-                      </div>
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.riskOrGapFactors.length === 0 ? (
-                        <div className="text-[#64748B]">No critical gaps logged.</div>
-                      ) : (
-                        selectedCompanyDetail.v4Score.decisionRationaleV5.riskOrGapFactors.map((r, i) => (
-                          <div key={i} className="text-[#334155]">• {r}</div>
-                        ))
-                      )}
-                    </div>
-                    <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
-                      <div className="font-mono text-[10px] uppercase text-[#1D4ED8] font-semibold">
-                        Next Diligence Actions
-                      </div>
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.nextDiligenceActions.map((a, i) => (
-                        <div key={i} className="text-[#334155]">• {a}</div>
-                      ))}
-                      {selectedCompanyDetail.v4Score.decisionRationaleV5.bringBackTrigger && (
-                        <div className="pt-1.5 mt-1.5 border-t border-[#E2E8F0] text-[#B45309]">
-                          <strong>Bring-Back Trigger:</strong>{' '}
-                          {selectedCompanyDetail.v4Score.decisionRationaleV5.bringBackTrigger}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  )}
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1">
-                    <div className="font-mono text-[10px] uppercase text-[#64748B]">
-                      Observed Revenue &amp; Funding
-                    </div>
-                    <div className="text-[#0F172A]">{selectedCompanyDetail.company.revenueSummary}</div>
-                    <div className="text-[#475569]">{selectedCompanyDetail.company.fundingSummary}</div>
-                    {selectedCompanyDetail.company.bringBackTrigger && (
-                      <div className="text-[#B45309] pt-1">
-                        <strong>Bring-Back Trigger:</strong> {selectedCompanyDetail.company.bringBackTrigger}
-                      </div>
-                    )}
+                <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#0F766E] font-semibold">
+                    Investment Positives
                   </div>
-                  <div className="rounded-xl bg-white border border-[#E2E8F0] p-3.5 space-y-1">
-                    <div className="font-mono text-[10px] uppercase text-[#B45309]">
-                      Known Unknowns ({selectedCompanyDetail.company.knownUnknowns.length})
-                    </div>
-                    {selectedCompanyDetail.company.knownUnknowns.length === 0 ? (
-                      <div className="text-[#64748B]">No open unknowns logged.</div>
-                    ) : (
-                      selectedCompanyDetail.company.knownUnknowns.slice(0, 5).map((u, i) => (
-                        <div key={i} className="text-[#334155]">• {u}</div>
-                      ))
-                    )}
-                  </div>
+                  {(
+                    selectedCompanyDetail.v4Score?.decisionRationaleV5?.positiveSignals ??
+                    selectedCompanyDetail.v4Score?.decisionRationaleV5?.strengthFactors ??
+                    []
+                  ).length > 0 ? (
+                    (
+                      selectedCompanyDetail.v4Score?.decisionRationaleV5?.positiveSignals ??
+                      selectedCompanyDetail.v4Score?.decisionRationaleV5?.strengthFactors ??
+                      []
+                    ).map((s, i) => <div key={i} className="text-[#334155]">• {s}</div>)
+                  ) : (
+                    <div className="text-[#475569]">{selectedCompanyDetail.company.revenueSummary}</div>
+                  )}
                 </div>
-              )}
+                <div className="rounded-xl bg-white border border-[#E2E8F0] p-3 space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#B91C1C] font-semibold">
+                    Investment Concerns
+                  </div>
+                  {(
+                    selectedCompanyDetail.v4Score?.decisionRationaleV5?.negativeSignals ??
+                    selectedCompanyDetail.v4Score?.decisionRationaleV5?.riskOrGapFactors ??
+                    []
+                  ).length > 0 ? (
+                    (
+                      selectedCompanyDetail.v4Score?.decisionRationaleV5?.negativeSignals ??
+                      selectedCompanyDetail.v4Score?.decisionRationaleV5?.riskOrGapFactors ??
+                      []
+                    ).map((r, i) => <div key={i} className="text-[#334155]">• {r}</div>)
+                  ) : (
+                    <div className="text-[#64748B]">Verify unit economics, repeat cohorts &amp; distribution concentration.</div>
+                  )}
+                </div>
+                <div className="rounded-xl bg-white border border-[#FDE68A] bg-[#FFFBEB]/40 p-3 space-y-1">
+                  <div className="font-mono text-[10px] uppercase text-[#B45309] font-semibold">
+                    Missing Information ({selectedCompanyDetail.company.knownUnknowns.length})
+                  </div>
+                  {(
+                    selectedCompanyDetail.v4Score?.decisionRationaleV5?.missingInformation?.length
+                      ? selectedCompanyDetail.v4Score.decisionRationaleV5.missingInformation
+                      : selectedCompanyDetail.company.knownUnknowns
+                  ).length === 0 ? (
+                    <div className="text-[#64748B]">No open diligence gaps logged.</div>
+                  ) : (
+                    (
+                      selectedCompanyDetail.v4Score?.decisionRationaleV5?.missingInformation?.length
+                        ? selectedCompanyDetail.v4Score.decisionRationaleV5.missingInformation
+                        : selectedCompanyDetail.company.knownUnknowns
+                    )
+                      .slice(0, 5)
+                      .map((u, i) => <div key={i} className="text-[#334155]">• {u}</div>)
+                  )}
+                </div>
+              </div>
             </section>
           )}
+
+          {/* Inline 2-Company Side-by-Side Comparison Card */}
+          {compareCompanyIds.length === 2 && (() => {
+            const pair = compareCompanyIds
+              .map((cid) => liveCompanies.find((x) => x.id === cid))
+              .filter((x): x is (typeof liveCompanies)[number] => Boolean(x));
+            if (pair.length !== 2) return null;
+            return (
+              <section className="rounded-2xl bg-white border border-[#111318]/25 p-5 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
+                    <GitCompare className="h-3.5 w-3.5" />
+                    Inline Side-by-Side Startup Comparison
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCompareCompanyIds([])}
+                    className="text-xs text-[#71717A] hover:text-[#111318]"
+                  >
+                    Clear comparison
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  {pair.map((co) => {
+                    const v4 = matchCompanyV4Score(co, thesis.v4Scoring);
+                    const align = Math.round(v4?.decisionRationaleV5?.thesisAlignmentScore ?? v4?.dimensions.fundFit ?? co.centreScore);
+                    const conf = Math.round(v4?.dimensions.evidenceConfidence ?? co.knownWeightPct);
+                    return (
+                      <div key={co.id} className="rounded-xl border border-[#E6E4DE] bg-[#FAF9F6] p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-display text-base font-bold text-[#111318]">{co.companyName}</div>
+                            <div className="text-[11px] text-[#52525B]">{co.subCategory} · {co.stage} · {co.geography}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveCompanyToOrgWatchlist(co)}
+                            className="px-2.5 py-1 rounded-md bg-[#111318] text-white text-[10.5px] font-medium hover:bg-[#27272A]"
+                          >
+                            Save
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 font-mono">
+                          <div className="rounded-lg bg-white border border-[#E6E4DE] p-2">
+                            <div className="text-[9.5px] text-[#71717A]">THESIS ALIGNMENT</div>
+                            <div className="text-sm font-bold text-[#1D4ED8]">{align}/100</div>
+                          </div>
+                          <div className="rounded-lg bg-white border border-[#E6E4DE] p-2">
+                            <div className="text-[9.5px] text-[#71717A]">EVIDENCE CONFIDENCE</div>
+                            <div className="text-sm font-bold text-[#0F766E]">{conf}/100</div>
+                          </div>
+                        </div>
+                        <div className="text-[11px] text-[#3F3F46]">
+                          <strong>Revenue / Funding:</strong> {co.revenueSummary} · {co.fundingSummary}
+                        </div>
+                        <div className="text-[11px] text-[#0F766E]">
+                          <strong>Top Positive:</strong> {v4?.decisionRationaleV5?.positiveSignals?.[0] || v4?.decisionRationaleV5?.strengthFactors?.[0] || 'Matches category wedge'}
+                        </div>
+                        <div className="text-[11px] text-[#B45309]">
+                          <strong>Key Missing Info:</strong> {v4?.decisionRationaleV5?.missingInformation?.[0] || co.knownUnknowns?.[0] || 'Audited repeat cohorts'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Live Weight Sliders */}
           <section className="espresso-card rounded-2xl p-5 space-y-3">
@@ -2850,10 +2977,10 @@ export function ThesisReaderV3View({
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">Company</th>
                     <th className="px-3 py-2">Disposition &amp; Funnel</th>
-                    <th className="px-3 py-2">Centre Score</th>
-                    <th className="px-3 py-2">Uncertainty Band</th>
-                    <th className="px-3 py-2">Evidence Cov %</th>
+                    <th className="px-3 py-2">Thesis Alignment</th>
+                    <th className="px-3 py-2">Evidence Confidence</th>
                     <th className="px-3 py-2">Revenue / Funding</th>
+                    <th className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -2862,6 +2989,13 @@ export function ThesisReaderV3View({
                     const disp = resolveCompanyDisposition(c, v4);
                     const dispMeta = DISPOSITION_META[disp];
                     const isSelected = c.id === selectedCompanyId;
+                    const isComparing = compareCompanyIds.includes(c.id);
+                    const alignmentScore = Math.round(
+                      v4?.decisionRationaleV5?.thesisAlignmentScore ?? v4?.dimensions.fundFit ?? c.centreScore
+                    );
+                    const confidenceScore = Math.round(
+                      v4?.dimensions.evidenceConfidence ?? c.knownWeightPct
+                    );
                     return (
                       <tr
                         key={c.id}
@@ -2875,7 +3009,7 @@ export function ThesisReaderV3View({
                         <td className="px-3 py-2 font-mono text-[#64748B] tabular-nums">{idx + 1}</td>
                         <td className="px-3 py-2">
                           <div className="font-semibold text-[#0F172A]">{c.companyName}</div>
-                          <div className="text-[10px] text-[#64748B]">{c.subCategory} · {c.stage}</div>
+                          <div className="text-[10px] text-[#64748B]">{c.subCategory} · {c.stage} · {c.geography}</div>
                         </td>
                         <td className="px-3 py-2 space-y-1">
                           <span
@@ -2888,16 +3022,36 @@ export function ThesisReaderV3View({
                             {(v4?.stealthProtected || c.sparseDataProtected) && ' · Stealth'}
                           </div>
                         </td>
-                        <td className="px-3 py-2 font-mono font-bold text-[#0F766E] tabular-nums">
-                          {c.centreScore}
+                        <td className="px-3 py-2 font-mono font-bold text-[#1D4ED8] tabular-nums">
+                          {alignmentScore}/100
+                          <div className="text-[9.5px] font-normal text-[#64748B]">[{c.minScore}–{c.maxScore}]</div>
                         </td>
-                        <td className="px-3 py-2 font-mono text-[#475569] tabular-nums">
-                          [{c.minScore} – {c.maxScore}]
-                        </td>
-                        <td className="px-3 py-2 font-mono text-[#475569] tabular-nums">
-                          {c.knownWeightPct}%
+                        <td className="px-3 py-2 font-mono font-semibold text-[#0F766E] tabular-nums">
+                          {confidenceScore}/100
+                          <div className="text-[9.5px] font-normal text-[#64748B]">{c.knownWeightPct}% cov.</div>
                         </td>
                         <td className="px-3 py-2 text-[#353A38] max-w-xs truncate">{c.revenueSummary}</td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompareCompany(c.id)}
+                            className={`px-2 py-1 rounded text-[10px] font-medium border mr-1 transition ${
+                              isComparing
+                                ? 'bg-[#111318] text-white border-[#111318]'
+                                : 'bg-white text-[#3F3F46] border-[#E2DFD7] hover:border-[#111318]'
+                            }`}
+                          >
+                            {isComparing ? 'Selected' : 'Compare'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingWatchlistId === c.id}
+                            onClick={() => void handleSaveCompanyToOrgWatchlist(c)}
+                            className="px-2 py-1 rounded text-[10px] font-medium bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white transition disabled:opacity-50"
+                          >
+                            {savingWatchlistId === c.id ? '...' : 'Save'}
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}

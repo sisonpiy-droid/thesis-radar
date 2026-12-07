@@ -343,15 +343,10 @@ export function NewThesisWizardView({
       setShortlistThreshold(sl);
       setSafeBucketFloor(sf);
 
-      if (chosenMandate) {
-        setSelectedMandateId(chosenMandate.id);
-        applyMandateToWizard(chosenMandate);
-        if (launchContext?.mandate) {
-          setMandateHandoffBanner(
-            `Loaded from Fund DNA Studio: "${chosenMandate.name}" (v${chosenMandate.version}) · Shortlist >= ${sl}, Safe Bucket >= ${sf}`
-          );
-        }
-      } else if (isSauceActive) {
+      // When Sauce.vc workspace is active (unless explicitly launched from Fund DNA Studio with a custom mandate),
+      // keep Sauce.vc mandate defaults governing so the active Sauce Lens banner never contradicts the executed mandate.
+      if (isSauceActive && !launchContext?.mandate) {
+        setSelectedMandateId('none');
         setCurrency('INR_CR');
         setGeography('India');
         setArchetype('consumer_repeat_cpg');
@@ -359,6 +354,14 @@ export function NewThesisWizardView({
         setEntryPostMoney(60);
         setTargetRevenueScale(SAUCE_MANDATE.revenueBarCr);
         setHorizonYears(SAUCE_MANDATE.horizonYears[1]);
+      } else if (chosenMandate) {
+        setSelectedMandateId(chosenMandate.id);
+        applyMandateToWizard(chosenMandate);
+        if (launchContext?.mandate) {
+          setMandateHandoffBanner(
+            `Loaded from Fund DNA Studio: "${chosenMandate.name}" (v${chosenMandate.version}) · Shortlist >= ${sl}, Safe Bucket >= ${sf}`
+          );
+        }
       }
     } finally {
       setLoadingMandates(false);

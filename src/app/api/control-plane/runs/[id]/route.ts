@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
 import { controlRunLifecycle } from '@/lib/platform/controlPlane';
+import { hasRoleAtLeast } from '@/lib/platform/store';
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const principal = await resolvePrincipal(req);
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+    return NextResponse.json(
+      { error: 'FORBIDDEN: Viewer role cannot modify research run lifecycle.' },
+      { status: 403 }
+    );
+  }
   const { id } = await context.params;
 
   let body: {

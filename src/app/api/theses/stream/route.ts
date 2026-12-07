@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
-import { hasRoleAtLeast } from '@/lib/platform/store';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
+import { hasRoleAtLeast, insertSingleAuditLogRow } from '@/lib/platform/store';
+import type { StorageDurabilityMeta } from '@/lib/platform/types';
 import {
   ensureThesisHandlersRegistered,
   generateAutonomousThesis,
@@ -14,6 +17,17 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
+const IN_FLIGHT_JOB_TTL_MS = 90_000;
+const inFlightStreamJobs = new Map<string, { startedAt: number; runId?: string; industry: string }>();
+
+function pruneInFlightStreamJobs(): void {
+  const now = Date.now();
+  for (const [k, v] of inFlightStreamJobs.entries()) {
+    if (now - v.startedAt > IN_FLIGHT_JOB_TTL_MS) {
+      inFlightStreamJobs.delete(k);
+    }
+  }
+}
 
 type StreamWireEvent =
   | ThesisProgressEvent
@@ -36,6 +50,7 @@ type StreamWireEvent =
       runId: string;
       runState: string;
       v5Telemetry: PipelineTelemetryV5;
+      storageDurability?: StorageDurabilityMeta;
       timestamp: string;
     }
   | {
@@ -91,6 +106,40 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  // Sliding-window rate limit parity with POST /api/theses
+  const clientKey = extractClientKey(req, principal.orgId);
+  const rateCheck = checkRateLimit(`theses:stream:${clientKey}`, {
+    maxRequests: 20,
+    windowMs: 5 * 60 * 1000,
+  });
+  if (!rateCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: `Rate limit exceeded. Please retry in ${rateCheck.retryAfterSec} seconds.`,
+        code: 'RATE_LIMITED',
+        retryAfterSec: rateCheck.retryAfterSec,
+      },
+      { status: 429, headers: { 'Retry-After': String(rateCheck.retryAfterSec) } }
+    );
+  }
+
+  // In-flight deduplication guard: prevents duplicate 7-agent runs when navigating away & returning
+  pruneInFlightStreamJobs();
+  const dedupKey = `${principal.orgId}::${industry.toLowerCase()}::${(body.subSector ?? '').trim().toLowerCase()}::${(body.geography ?? 'India').trim().toLowerCase()}::${body.researchMode ?? 'deep_research'}`;
+  const existingInFlight = inFlightStreamJobs.get(dedupKey);
+  if (existingInFlight && !((body as { forceNewRun?: boolean }).forceNewRun === true)) {
+    return NextResponse.json(
+      {
+        error: `A research run for "${existingInFlight.industry}" is already in progress. Return to the active job instead of creating a duplicate run.`,
+        code: 'JOB_ALREADY_RUNNING',
+        runId: existingInFlight.runId,
+        startedAt: new Date(existingInFlight.startedAt).toISOString(),
+      },
+      { status: 409 }
+    );
+  }
+  inFlightStreamJobs.set(dedupKey, { startedAt: Date.now(), industry });
 
   const resolvedFundDna = body.fundDnaMandate ?? body.fundDna;
   const encoder = new TextEncoder();
@@ -208,9 +257,25 @@ export async function POST(req: NextRequest) {
                 gatewayMode: 'deterministic_local',
                 modelsUsed: [],
               };
+          const storageDurability = getStorageDurabilityMeta();
+          void insertSingleAuditLogRow({
+            orgId: principal.orgId,
+            actorId: principal.userId,
+            actorRole: principal.role,
+            action: 'thesis.generated_stream',
+            resourceType: 'thesis_document',
+            resourceId: event.thesis.id,
+            details: {
+              industry,
+              geography: event.thesis.geography,
+              runId: event.runId,
+              durable: storageDurability.durable,
+            },
+          }).catch(() => {});
           enqueueLine({
             ...event,
             v5Telemetry,
+            storageDurability,
           });
           return;
         }
@@ -279,6 +344,7 @@ export async function POST(req: NextRequest) {
           });
         }
       } finally {
+        inFlightStreamJobs.delete(dedupKey);
         clearInterval(heartbeatTimer);
         req.signal?.removeEventListener('abort', onAbort);
         if (!streamClosed) {

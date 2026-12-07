@@ -131,6 +131,8 @@ export interface RefineThesisSectionRequest {
   rubricCriteria?: RubricCriterion[];
   disableLiveLlm?: boolean;
   changeReason?: string;
+  /** Optimistic concurrency guard: reject regeneration with 409 VERSION_CONFLICT if version advanced */
+  expectedVersion?: number;
   /** Optional guest-session snapshot fallback for ephemeral serverless preview environments */
   thesisSnapshot?: ThesisDocument;
 }
@@ -1509,6 +1511,16 @@ export async function refineThesisSection(
       'READ_ONLY_REFERENCE: The isolated Reference Case is immutable. Clone it into your workspace first (POST /api/theses with { action: "clone_reference" }) before regenerating sections.'
     );
   }
+  if (
+    mode === 'regenerate' &&
+    typeof request.expectedVersion === 'number' &&
+    Number.isFinite(request.expectedVersion) &&
+    existing.version !== request.expectedVersion
+  ) {
+    throw new Error(
+      `VERSION_CONFLICT: Thesis "${existing.title}" was updated by ${existing.lastEditedByName || existing.lastEditedBy || 'a teammate'} (expected v${request.expectedVersion}, current v${existing.version}). Reload latest version before regenerating.`
+    );
+  }
 
   const section = inferSectionFromRequest(request);
   const patch = mergeAssumptionPatch(request);
@@ -2149,8 +2161,20 @@ export async function refineThesisSection(
     ],
   };
 
+  finalThesis.lastEditedBy = principal.email || principal.userId;
+  finalThesis.lastEditedByName = principal.displayName || principal.email || 'Analyst';
   finalThesis.analystIcPrepPack = buildAnalystIcPrepPack(finalThesis);
   finalThesis.v5QualityAudit = evaluateResearchQualityGateV5(finalThesis);
+
+  // Re-check latest version right before persisting after async LLM call to catch concurrent teammate edits
+  if (typeof request.expectedVersion === 'number' && Number.isFinite(request.expectedVersion)) {
+    const latestBeforeWrite = await getOrgThesis(principal, thesisId);
+    if (latestBeforeWrite && latestBeforeWrite.version !== request.expectedVersion) {
+      throw new Error(
+        `VERSION_CONFLICT: Thesis was concurrently edited while regenerating (expected v${request.expectedVersion}, current v${latestBeforeWrite.version}). Reload the latest version before applying changes.`
+      );
+    }
+  }
 
   await saveOrgThesis(principal, finalThesis);
 

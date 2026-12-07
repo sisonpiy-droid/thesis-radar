@@ -6,6 +6,7 @@ import {
   upsertEntityNode,
   writeOrgMemory,
 } from '@/lib/platform/memory';
+import { hasRoleAtLeast } from '@/lib/platform/store';
 import type { MemoryLayer } from '@/lib/platform/types';
 
 export async function GET(req: NextRequest) {
@@ -20,6 +21,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
+  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+    return NextResponse.json(
+      { error: 'FORBIDDEN: Viewer role cannot modify organisation memory.' },
+      { status: 403 }
+    );
+  }
   let body: {
     kind?: 'memory' | 'entity' | 'edge';
     layer?: MemoryLayer;

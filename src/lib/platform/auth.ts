@@ -378,7 +378,22 @@ export async function logoutSession(req: NextRequest): Promise<void> {
   if (!rawToken) return;
   const tokenHash = hashToken(rawToken);
   await mutatePlatformState((state) => {
+    const existing = state.sessions.find((s) => s.tokenHash === tokenHash);
     state.sessions = state.sessions.filter((s) => s.tokenHash !== tokenHash);
+    if (existing) {
+      const membership = state.memberships.find(
+        (m) => m.orgId === existing.orgId && m.userId === existing.userId
+      );
+      appendAuditLog(state, {
+        orgId: existing.orgId,
+        actorId: existing.userId,
+        actorRole: membership?.role ?? 'viewer',
+        action: 'auth.logout',
+        resourceType: 'session',
+        resourceId: existing.id,
+        details: {},
+      });
+    }
   });
 }
 
@@ -395,6 +410,20 @@ export async function inviteOrgMember(
   assertRole(principal, 'partner');
   const email = input.email.trim().toLowerCase();
   if (!email || !email.includes('@')) throw new Error('Valid email required.');
+
+  // Prevent Partner -> Admin privilege escalation & unauthorized restricted-room grants
+  if (input.role === 'admin' && principal.role !== 'admin') {
+    throw new Error('FORBIDDEN: Only an organisation admin can assign the admin role.');
+  }
+  if (input.restrictedRoomIds && input.restrictedRoomIds.length > 0 && principal.role !== 'admin') {
+    const allowedRooms = new Set(principal.restrictedRoomIds);
+    const unauthorizedRooms = input.restrictedRoomIds.filter((r) => !allowedRooms.has(r));
+    if (unauthorizedRooms.length > 0) {
+      throw new Error(
+        `FORBIDDEN: You cannot grant access to restricted rooms you do not hold (${unauthorizedRooms.join(', ')}).`
+      );
+    }
+  }
 
   return mutatePlatformState((state) => {
     const now = new Date().toISOString();
@@ -422,6 +451,12 @@ export async function inviteOrgMember(
       (m) => m.orgId === principal.orgId && m.userId === user!.id
     );
     if (existing) {
+      if (existing.role === 'admin' && principal.role !== 'admin') {
+        throw new Error('FORBIDDEN: Only an organisation admin can modify an admin membership.');
+      }
+      if (user.id === principal.userId && input.role !== existing.role && principal.role !== 'admin') {
+        throw new Error('FORBIDDEN: Users cannot change their own role.');
+      }
       existing.role = input.role;
       if (input.restrictedRoomIds) existing.restrictedRoomIds = input.restrictedRoomIds;
     } else {

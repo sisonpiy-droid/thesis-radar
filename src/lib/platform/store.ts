@@ -1226,10 +1226,48 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
   recordType: string,
   entityKey: string,
   payload: T,
-  restrictedRoomId?: string
+  restrictedRoomId?: string,
+  opts?: { expectedVersion?: number }
 ): Promise<DomainRecordRow<T>> {
   const db = await getDb();
   await ensureOrgExists(db, principal.orgId);
+
+  // Pre-write ACL + optimistic concurrency verification
+  const preRes = await db.query<Record<string, unknown>>(
+    `SELECT id, restricted_room_id, version FROM domain_records
+     WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1`,
+    [principal.orgId, recordType, entityKey]
+  );
+  const existingRow = preRes.rows[0];
+  let effectiveRoomId: string | null = restrictedRoomId ?? null;
+  if (existingRow) {
+    const existingRoom = existingRow.restricted_room_id
+      ? String(existingRow.restricted_room_id)
+      : undefined;
+    if (
+      !canPrincipalAccessRecord(principal, {
+        orgId: principal.orgId,
+        restrictedRoomId: existingRoom,
+      })
+    ) {
+      throw new Error('FORBIDDEN: Access denied to restricted room record.');
+    }
+    // Preserve existing restricted room ACL when caller omits restrictedRoomId
+    if (restrictedRoomId === undefined && existingRoom) {
+      effectiveRoomId = existingRoom;
+    }
+    const currentVersion = Number(existingRow.version ?? 1);
+    if (
+      typeof opts?.expectedVersion === 'number' &&
+      Number.isFinite(opts.expectedVersion) &&
+      currentVersion !== opts.expectedVersion
+    ) {
+      throw new Error(
+        `VERSION_CONFLICT: Record was updated by another session (expected v${opts.expectedVersion}, current v${currentVersion}). Reload latest version before saving.`
+      );
+    }
+  }
+
   const now = new Date().toISOString();
   const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
   await db.query(
@@ -1240,7 +1278,7 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
        payload_json=EXCLUDED.payload_json,
        version=domain_records.version + 1,
        updated_at=EXCLUDED.updated_at`,
-    [id, principal.orgId, recordType, entityKey, restrictedRoomId ?? null, JSON.stringify(payload), principal.userId, now, now]
+    [id, principal.orgId, recordType, entityKey, effectiveRoomId, JSON.stringify(payload), principal.userId, now, now]
   );
   const saved = await getDomainRecord<T>(principal, recordType, entityKey);
   if (!saved) throw new Error('Domain record saved but inaccessible to caller.');
@@ -1248,11 +1286,33 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
 }
 
 export async function deleteDomainRecord(
-  principal: Pick<RequestPrincipal, 'orgId'>,
+  principal: Pick<RequestPrincipal, 'orgId'> &
+    Partial<Pick<RequestPrincipal, 'role' | 'restrictedRoomIds'>>,
   recordType: string,
   entityKey: string
 ): Promise<boolean> {
   const db = await getDb();
+  const existing = await db.query<Record<string, unknown>>(
+    'SELECT restricted_room_id FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
+    [principal.orgId, recordType, entityKey]
+  );
+  if (existing.rows.length === 0) return false;
+  const room = existing.rows[0].restricted_room_id
+    ? String(existing.rows[0].restricted_room_id)
+    : undefined;
+  if (
+    room &&
+    !canPrincipalAccessRecord(
+      {
+        orgId: principal.orgId,
+        role: principal.role ?? 'viewer',
+        restrictedRoomIds: principal.restrictedRoomIds ?? [],
+      },
+      { orgId: principal.orgId, restrictedRoomId: room }
+    )
+  ) {
+    throw new Error('FORBIDDEN: Access denied to delete restricted room record.');
+  }
   const res = await db.query(
     'DELETE FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3',
     [principal.orgId, recordType, entityKey]

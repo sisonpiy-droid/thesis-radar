@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
-import { hasRoleAtLeast } from '@/lib/platform/store';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { hasRoleAtLeast, insertSingleAuditLogRow } from '@/lib/platform/store';
 import {
   deleteOrgThesis,
   ensureThesisHandlersRegistered,
@@ -125,18 +126,45 @@ export async function PATCH(
 
     const updated = await reevaluateOrgThesis(principal, cleanId, patch);
     const preserved = preserveV5IntelligenceFields(updated, existing);
+    const storageDurability = getStorageDurabilityMeta();
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'thesis.updated',
+      resourceType: 'thesis_document',
+      resourceId: cleanId,
+      details: { version: preserved.version, changeReason: patch.changeReason, durable: storageDurability.durable },
+    }).catch(() => {});
     return NextResponse.json(
-      { thesis: preserved },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      { thesis: preserved, storageDurability },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store',
+          'X-Storage-Durability': storageDurability.writeIntegrityMode,
+        },
+      }
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to re-evaluate thesis.';
-    const status = msg.includes('READ_ONLY_REFERENCE')
-      ? 409
-      : msg.toLowerCase().includes('not found')
-        ? 404
-        : 400;
-    return NextResponse.json({ error: msg }, { status });
+    const status =
+      msg.includes('READ_ONLY_REFERENCE') || msg.includes('VERSION_CONFLICT')
+        ? 409
+        : msg.includes('FORBIDDEN')
+          ? 403
+          : msg.toLowerCase().includes('not found')
+            ? 404
+            : /DATABASE_NOT_CONFIGURED|connection/i.test(msg)
+              ? 503
+              : 400;
+    return NextResponse.json(
+      {
+        error: msg,
+        code: msg.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : undefined,
+      },
+      { status }
+    );
   }
 }
 
@@ -167,11 +195,23 @@ export async function DELETE(
         { status: 404 }
       );
     }
-    return NextResponse.json({ deleted: true, id: cleanId }, { status: 200 });
-  } catch (err) {
+    const storageDurability = getStorageDurabilityMeta();
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'thesis.deleted',
+      resourceType: 'thesis_document',
+      resourceId: cleanId,
+      details: { durable: storageDurability.durable },
+    }).catch(() => {});
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to delete thesis.' },
-      { status: 400 }
+      { deleted: true, id: cleanId, storageDurability },
+      { status: 200, headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
     );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to delete thesis.';
+    const status = msg.includes('FORBIDDEN') ? 403 : 400;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

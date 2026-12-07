@@ -338,14 +338,24 @@ export function ThesisRefineDrawer({
         body: JSON.stringify({
           mode: 'regenerate',
           section,
+          expectedVersion: thesis.version,
           assumptionPatch: Object.keys(assumptionPatch).length > 0 ? assumptionPatch : undefined,
           refinementInstruction,
           changeReason: `Targeted section regeneration (${formatSectionLabel(section)})`,
           ...(thesis.isReferenceCase ? {} : { thesisSnapshot: thesis }),
         }),
       });
-      const data = (await res.json()) as RefineThesisSectionResult & { error?: string };
+      const data = (await res.json()) as RefineThesisSectionResult & {
+        error?: string;
+        code?: string;
+      };
       if (!res.ok || !data.thesis) {
+        if (res.status === 409 && data.code === 'VERSION_CONFLICT') {
+          setRegenError(
+            `${data.error || 'A teammate updated this thesis while you were editing.'} Refresh the thesis to load the latest version before regenerating.`
+          );
+          return;
+        }
         setRegenError(data.error || 'Could not regenerate section.');
         return;
       }

@@ -1,6 +1,8 @@
 // Project Ascension V4 — Full 23-Parameter Fund DNA Workspace & Visual Sandbox API
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { insertSingleAuditLogRow } from '@/lib/platform/store';
 import {
   confirmFundDnaMandate,
   createDefaultDataDependentConditions,
@@ -130,7 +132,20 @@ export async function POST(req: NextRequest) {
         dataDependentConditions: body.dataDependentConditions as DataDependentConditionV4[] | undefined,
         exclusions: body.exclusions as MandateGate[] | undefined,
       });
-      return NextResponse.json({ mandate: confirmed, confirmed: true });
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'fund_dna.confirmed',
+        resourceType: 'fund_mandate',
+        resourceId: confirmed.id,
+        details: { name: confirmed.name, version: confirmed.version, durable: storageDurability.durable },
+      }).catch(() => {});
+      return NextResponse.json(
+        { mandate: confirmed, confirmed: true, storageDurability },
+        { headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+      );
     }
 
     if (action === 'sandbox') {
@@ -176,6 +191,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ simulation });
     }
 
+    if (typeof body.expectedVersion === 'number' && typeof body.id === 'string') {
+      const existing = await getFundDnaMandate(principal, body.id);
+      if (existing && existing.version !== body.expectedVersion) {
+        return NextResponse.json(
+          {
+            error: `VERSION_CONFLICT: Mandate "${existing.name}" was updated by another teammate (expected v${body.expectedVersion}, current v${existing.version}). Reload before saving.`,
+            code: 'VERSION_CONFLICT',
+            currentVersion: existing.version,
+          },
+          { status: 409 }
+        );
+      }
+    }
     const saved = await saveFundDnaMandate(principal, {
       id: typeof body.id === 'string' ? body.id : undefined,
       name: String(body.name || 'Primary Fund DNA Mandate'),
@@ -190,7 +218,20 @@ export async function POST(req: NextRequest) {
       exclusions: body.exclusions as MandateGate[] | undefined,
       diffSummary: typeof body.diffSummary === 'string' ? body.diffSummary : undefined,
     });
-    return NextResponse.json({ mandate: saved }, { status: 201 });
+    const storageDurability = getStorageDurabilityMeta();
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'fund_dna.saved',
+      resourceType: 'fund_mandate',
+      resourceId: saved.id,
+      details: { name: saved.name, status: saved.status, version: saved.version, durable: storageDurability.durable },
+    }).catch(() => {});
+    return NextResponse.json(
+      { mandate: saved, storageDurability },
+      { status: 201, headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Fund DNA operation failed.' },

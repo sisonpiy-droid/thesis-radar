@@ -55,6 +55,13 @@ export interface ThesisSummaryCard {
   unitLabel: string;
   mandateFitScore?: number;
   mandateAlignmentVerdict?: string;
+  qualityScore?: number;
+  qualityReadiness?: 'ic_ready' | 'needs_verification' | 'weak_research_flagged';
+  createdBy?: string;
+  createdByName?: string;
+  lastEditedBy?: string;
+  lastEditedByName?: string;
+  decisionStage?: number;
   updatedAt?: string;
 }
 
@@ -353,13 +360,18 @@ export function HomeWorkspaceView({
   const [defaultDnaParams, setDefaultDnaParams] = useState<FundDnaParameters23 | null>(null);
   const [fundDnaLoaded, setFundDnaLoaded] = useState(false);
   const [health, setHealth] = useState<HealthApiResponse | null>(null);
+  const [activeRunsCount, setActiveRunsCount] = useState(0);
+  const [savedProfilesCount, setSavedProfilesCount] = useState(0);
+  const [diligenceQueueCount, setDiligenceQueueCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function loadTerminalContext() {
-      const [dnaResult, healthResult] = await Promise.allSettled([
+      const [dnaResult, healthResult, runsResult, profResult] = await Promise.allSettled([
         fetch('/api/fund-dna', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
         fetch('/api/health', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/control-plane/runs', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/companies/profiles', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (cancelled) return;
       if (dnaResult.status === 'fulfilled' && dnaResult.value) {
@@ -370,6 +382,21 @@ export function HomeWorkspaceView({
       setFundDnaLoaded(true);
       if (healthResult.status === 'fulfilled' && healthResult.value) {
         setHealth(healthResult.value as HealthApiResponse);
+      }
+      if (runsResult.status === 'fulfilled' && Array.isArray(runsResult.value?.runs)) {
+        const running = (runsResult.value.runs as Array<{ state: string }>).filter(
+          (r) => r.state === 'running' || r.state === 'queued' || r.state === 'awaiting_approval'
+        );
+        setActiveRunsCount(running.length);
+      }
+      if (profResult.status === 'fulfilled' && Array.isArray(profResult.value?.profiles)) {
+        const profs = profResult.value.profiles as Array<{ watchlistStatus?: string }>;
+        setSavedProfilesCount(profs.length);
+        setDiligenceQueueCount(
+          profs.filter(
+            (p) => p.watchlistStatus === 'diligence_priority' || p.watchlistStatus === 'reconsideration_watchlist'
+          ).length
+        );
       }
     }
     void loadTerminalContext();
@@ -1194,8 +1221,89 @@ export function HomeWorkspaceView({
         )}
       </section>
 
-      {/* 2. SERENE GALLERY RESEARCH DESK */}
-      <section aria-label="Research desk" className="space-y-8">
+      {/* 2. PARTNER DECISION TRIAGE: WHAT IS HAPPENING / WHAT NEEDS ATTENTION / WHAT TO DO NEXT */}
+      <section aria-label="Partner triage" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">
+            1. What Is Happening
+          </div>
+          <div className="text-sm font-semibold text-[#111318]">
+            {activeRunsCount > 0
+              ? `${activeRunsCount} active research job${activeRunsCount === 1 ? '' : 's'} running`
+              : `${orgTheses.length} active workspace ${orgTheses.length === 1 ? 'thesis' : 'theses'}`}
+          </div>
+          <p className="text-xs text-[#52525B] leading-relaxed">
+            {savedProfilesCount} tracked startups indexed ·{' '}
+            {isSauceActive ? 'Sauce.vc mandate active' : fundDna?.name || 'Default VC rubric active'}
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309] font-semibold">
+            2. What Needs Attention
+          </div>
+          <div className="text-sm font-semibold text-[#111318]">
+            {(() => {
+              const needsVerify = orgTheses.filter(
+                (t) => t.qualityReadiness && t.qualityReadiness !== 'ic_ready'
+              ).length;
+              if (needsVerify > 0) return `${needsVerify} thesis ${needsVerify === 1 ? 'needs' : 'need'} primary verification`;
+              if (diligenceQueueCount > 0) return `${diligenceQueueCount} startup${diligenceQueueCount === 1 ? '' : 's'} in diligence / watchlist`;
+              return 'All active theses ready for review';
+            })()}
+          </div>
+          <p className="text-xs text-[#52525B] leading-relaxed">
+            Inspect Research Quality audits, resolve open verification claims, or check falsification triggers.
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex flex-col justify-between">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E] font-semibold">
+              3. What To Do Next
+            </div>
+            <div className="text-sm font-semibold text-[#111318] mt-1">
+              {orgTheses.length > 0 ? 'Continue active investment review' : 'Start your first sector thesis'}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {orgTheses.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => onOpenThesis(orgTheses[0].id)}
+                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition"
+              >
+                Resume Latest Thesis
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onStartNewThesis}
+                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition"
+              >
+                New Sector Thesis
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (onOpenSauceDesk ? onOpenSauceDesk() : onNavigateView('sauce'))}
+              className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition"
+            >
+              Sauce.vc Desk
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView('company-profiles')}
+              className="px-2.5 py-1.5 rounded-lg text-[#52525B] hover:text-[#111318] text-[11px] font-medium transition"
+            >
+              Watchlist →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. SERENE GALLERY RESEARCH DESK (Private Workspace Theses Promoted Above Benchmark When Present) */}
+      <section aria-label="Research desk" className="space-y-6 flex flex-col">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E7E5E0] pb-4">
           <div className="space-y-1">
             <h2 className="editorial-heading text-[26px] text-[#111318] font-normal leading-tight">
@@ -1229,8 +1337,8 @@ export function HomeWorkspaceView({
           </div>
         </div>
 
-        {/* Featured Editorial Benchmark Card */}
-        <article className="gallery-card rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        {/* Featured Editorial Benchmark Card (moves below private theses once workspace has active theses) */}
+        <article className={`gallery-card rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6 ${orgTheses.length > 0 ? 'order-2' : 'order-1'}`}>
           <div className="space-y-3 max-w-2xl min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A]">
@@ -1298,9 +1406,9 @@ export function HomeWorkspaceView({
           </div>
         </article>
 
-        {/* Airy 2-Column Workspace Thesis Cards (max 4 shown on home for calm clarity) */}
+        {/* Airy 2-Column Workspace Thesis Cards (promoted above Reference Benchmark when private theses exist) */}
         {orgTheses.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#D6D3CC] bg-white/60 px-6 py-10 text-center space-y-3">
+          <div className="order-2 rounded-2xl border border-dashed border-[#D6D3CC] bg-white/60 px-6 py-10 text-center space-y-3">
             <div className="mx-auto h-10 w-10 rounded-full bg-[#F4F2EC] flex items-center justify-center text-[#71717A]">
               <FileSearch className="h-4.5 w-4.5" />
             </div>
@@ -1314,7 +1422,7 @@ export function HomeWorkspaceView({
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="order-1 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {orgTheses.slice(0, 4).map((th) => {
                 const verdict = getVerdictStyle(th.investabilityVerdict, th.convictionLevel);
@@ -1336,14 +1444,20 @@ export function HomeWorkspaceView({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] truncate">
                           {th.geography} · v{th.version}
+                          {th.decisionStage ? ` · Stage ${th.decisionStage}/8` : ''}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium ${verdict.cls}`}>
                             {verdict.label}
                           </span>
+                          {typeof th.qualityScore === 'number' && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#E6E4DE] bg-[#FAF9F6] font-mono text-[10px] font-medium text-[#111318] tabular-nums">
+                              QA {Math.round(th.qualityScore)}
+                            </span>
+                          )}
                           {typeof th.mandateFitScore === 'number' && (
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium tabular-nums ${getMandateFitStyle(th.mandateFitScore)}`}>
-                              {Math.round(th.mandateFitScore)}/100
+                              Fit {Math.round(th.mandateFitScore)}
                             </span>
                           )}
                         </div>
@@ -1352,6 +1466,11 @@ export function HomeWorkspaceView({
                       <h3 className="editorial-heading text-[20px] leading-[1.25] text-[#111318] group-hover:text-[#1E3A8A] transition line-clamp-2 font-normal">
                         {th.title}
                       </h3>
+                      {(th.lastEditedByName || th.createdByName) && (
+                        <div className="text-[11px] text-[#71717A]">
+                          Updated by {th.lastEditedByName || th.createdByName}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#F1EFE9] text-xs">

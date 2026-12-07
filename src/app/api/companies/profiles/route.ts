@@ -1,6 +1,8 @@
 // Project Ascension V4 — Living Company Intelligence Profiles, Discovery 2.0, Comparison & Reconsideration Watchlist API
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { insertSingleAuditLogRow } from '@/lib/platform/store';
 import {
   applyTeamOverrideAndRecompute,
   evaluateCompanyUniverseV4,
@@ -97,7 +99,20 @@ export async function POST(req: NextRequest) {
           : undefined,
         enableLivePublicDiscovery: body.enableLivePublicDiscovery !== false,
       });
-      return NextResponse.json(result, { status: 201 });
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'company_profiles.discovered',
+        resourceType: 'company_profile',
+        resourceId: industry,
+        details: { discovered: result.profiles.length, durable: storageDurability.durable },
+      }).catch(() => {});
+      return NextResponse.json(
+        { ...result, storageDurability },
+        { status: 201, headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+      );
     }
 
     if (action === 'watchlist') {
@@ -112,7 +127,20 @@ export async function POST(req: NextRequest) {
           : undefined,
         reason: typeof body.reason === 'string' ? body.reason : undefined,
       });
-      return NextResponse.json({ profile: updated });
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'company_profile.watchlist_updated',
+        resourceType: 'company_profile',
+        resourceId: companyId,
+        details: { watchlistStatus: updated.watchlistStatus, durable: storageDurability.durable },
+      }).catch(() => {});
+      return NextResponse.json(
+        { profile: updated, storageDurability },
+        { headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+      );
     }
 
     if (action === 'compare') {
@@ -160,11 +188,25 @@ export async function POST(req: NextRequest) {
           watchlistStatus: profile.watchlistStatus,
         },
       });
-      return NextResponse.json({
-        profile: saved,
-        override: result.override,
-        updatedScore: result.updatedScore,
-      });
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'company_profile.override_recorded',
+        resourceType: 'company_profile',
+        resourceId: companyId,
+        details: { criterionKey, overriddenScore, durable: storageDurability.durable },
+      }).catch(() => {});
+      return NextResponse.json(
+        {
+          profile: saved,
+          override: result.override,
+          updatedScore: result.updatedScore,
+          storageDurability,
+        },
+        { headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+      );
     }
 
     const companyName = String(body.companyName || '').trim();
@@ -183,7 +225,20 @@ export async function POST(req: NextRequest) {
       founderSummary: typeof body.founderSummary === 'string' ? body.founderSummary : undefined,
       watchlistStatus: body.watchlistStatus as CompanyWatchlistStatusV4 | undefined,
     });
-    return NextResponse.json({ profile }, { status: 201 });
+    const storageDurability = getStorageDurabilityMeta();
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'company_profile.upserted',
+      resourceType: 'company_profile',
+      resourceId: profile.id,
+      details: { companyName, watchlistStatus: profile.watchlistStatus, durable: storageDurability.durable },
+    }).catch(() => {});
+    return NextResponse.json(
+      { profile, storageDurability },
+      { status: 201, headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Company profiles operation failed.' },

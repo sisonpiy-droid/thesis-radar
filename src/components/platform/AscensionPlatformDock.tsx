@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { clearSessionThesisCache } from '@/lib/navigation/sessionThesisCache';
 import {
   Activity,
   AlertTriangle,
@@ -548,7 +549,9 @@ export function AscensionPlatformDock({
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
+    clearSessionThesisCache();
     await loadAuthMe();
+    window.dispatchEvent(new Event('thesisradar-auth-changed'));
     flash('Signed out to default workspace preview.');
   };
 
@@ -582,11 +585,13 @@ export function AscensionPlatformDock({
       body: JSON.stringify({ action: 'switch', targetOrgId }),
     });
     if (res.ok) {
+      clearSessionThesisCache();
       await loadAuthMe();
       await loadOrg();
       await loadRuns();
       await loadEvidence();
       await loadMemory();
+      window.dispatchEvent(new Event('thesisradar-auth-changed'));
       flash('Switched active tenant organisation.');
     }
   };

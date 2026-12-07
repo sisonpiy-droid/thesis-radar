@@ -49,11 +49,51 @@ export type MetricBasis = 'measured' | 'user_reported' | 'estimated' | 'hypothet
 
 export type TelemetrySource = 'provider_reported' | 'deterministic_local' | 'unavailable';
 
+export type WriteIntegrityMode =
+  | 'durable_postgresql'
+  | 'local_sqlite_dev'
+  | 'degraded_ephemeral_preview';
+
+export interface DatabasePoolStats {
+  totalCount: number;
+  idleCount: number;
+  waitingCount: number;
+}
+
+export interface DatabaseRoundTripProbe {
+  checkedAt: string;
+  ok: boolean;
+  engine: 'postgresql' | 'sqlite';
+  latencyMs: number;
+  writeReadVerified: boolean;
+  appliedMigrations: string[];
+  tableCounts?: Record<string, number>;
+  errorCode?: string | null;
+  error?: string | null;
+}
+
+export interface StorageDurabilityMeta {
+  durable: boolean;
+  engine: 'postgresql' | 'sqlite-local-dev' | 'unconfigured-ephemeral-preview';
+  writeIntegrityMode: WriteIntegrityMode;
+  warning?: string;
+}
+
 export interface DatabaseStatus {
   engine: 'postgresql' | 'sqlite-local-dev' | 'unconfigured-ephemeral-preview';
   databaseConfigured: boolean;
   durableProduction: boolean;
   schemaVersion: string;
+  writeIntegrityMode?: WriteIntegrityMode;
+  connectionSource?: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL' | 'none';
+  connectionHost?: string | null;
+  lastConnectedAt?: string | null;
+  lastErrorCode?: string | null;
+  lastErrorAt?: string | null;
+  retryAfterIso?: string | null;
+  consecutiveFailures?: number;
+  appliedMigrations?: string[];
+  poolStats?: DatabasePoolStats | null;
   warning?: string;
 }
 

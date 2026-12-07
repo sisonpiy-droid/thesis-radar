@@ -2783,6 +2783,8 @@ export async function cloneReferenceCaseToOrg(
 }
 
 export interface ReevaluateThesisPatch {
+  expectedVersion?: number;
+  decisionStage?: number;
   rubricCriteria?: RubricCriterion[];
   marketSizingInput?: Partial<MarketSizingInput>;
   unitEconomicsInput?: Partial<UnitEconomicsInput>;
@@ -2808,6 +2810,15 @@ export async function reevaluateOrgThesis(
   }
   const existing = await getOrgThesis(principal, thesisId);
   if (!existing) throw new Error('Thesis not found or access denied.');
+  if (
+    typeof patch.expectedVersion === 'number' &&
+    Number.isFinite(patch.expectedVersion) &&
+    existing.version !== patch.expectedVersion
+  ) {
+    throw new Error(
+      `VERSION_CONFLICT: Thesis "${existing.title}" was updated by ${existing.lastEditedByName || existing.lastEditedBy || 'a teammate'} (expected v${patch.expectedVersion}, current v${existing.version}). Reload the latest version before applying changes.`
+    );
+  }
 
   const now = new Date().toISOString();
   const changes: string[] = [];
@@ -3000,9 +3011,16 @@ export async function reevaluateOrgThesis(
         diffSummary,
       },
     ],
+    lastEditedBy: principal.email || principal.userId,
+    lastEditedByName: principal.displayName || principal.email || 'Analyst',
+    decisionStage:
+      typeof patch.decisionStage === 'number' && patch.decisionStage >= 1 && patch.decisionStage <= 8
+        ? Math.floor(patch.decisionStage)
+        : existing.decisionStage,
   };
 
   updated.analystIcPrepPack = buildAnalystIcPrepPack(updated);
+  updated.v5QualityAudit = evaluateResearchQualityGateV5(updated);
 
   await upsertDomainRecord(principal, THESIS_RECORD_TYPE, updated.id, updated);
   return updated;

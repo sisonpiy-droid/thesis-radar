@@ -147,10 +147,16 @@ export function ResearchLibraryView({
     if (idsToFetch.length === 0) return;
 
     setHydratingMeta(true);
+    const versionById = new Map<string, number>();
+    versionById.set(referenceCase.id, referenceCase.version);
+    for (const t of orgTheses) versionById.set(t.id, t.version);
+
     Promise.allSettled(
       idsToFetch.map(async (id) => {
         const cached = getCachedSessionThesis(id);
-        let doc: ThesisDocument | undefined = cached ?? undefined;
+        const expectedVer = versionById.get(id) ?? 0;
+        let doc: ThesisDocument | undefined =
+          cached && cached.version >= expectedVer ? cached : undefined;
         if (!doc) {
           const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
           if (!res.ok) return null;

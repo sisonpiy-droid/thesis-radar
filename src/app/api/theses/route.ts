@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import { getGatewayUsageSnapshot } from '@/lib/platform/modelGateway';
 import {
   checkRateLimit,
   extractClientKey,
   logStructuredEvent,
 } from '@/lib/platform/rateLimit';
-import { hasRoleAtLeast } from '@/lib/platform/store';
+import { hasRoleAtLeast, insertSingleAuditLogRow } from '@/lib/platform/store';
 import {
   cloneReferenceCaseToOrg,
   ensureThesisHandlersRegistered,
@@ -59,6 +60,13 @@ export async function GET(req: NextRequest) {
       researchMode: t.researchMode ?? 'deep_research',
       investabilityVerdict: t.investabilityVerdict ?? 'investable_conditional',
       mandateFitScore: t.v5MandateAlignment?.overallFitScore,
+      qualityScore: t.v5QualityAudit?.overallQualityScore,
+      qualityReadiness: t.v5QualityAudit?.readinessStatus,
+      createdBy: t.createdBy,
+      createdByName: t.createdByName,
+      lastEditedBy: t.lastEditedBy,
+      lastEditedByName: t.lastEditedByName,
+      decisionStage: t.decisionStage,
       convictionLevel: t.executiveSummary.convictionLevel,
       companiesCount: t.companies.length,
       somBaseRevenue: t.marketSizing.scenarios[1].somBrandNetRevenue,
@@ -175,6 +183,16 @@ export async function POST(req: NextRequest) {
     if (body.action === 'clone_reference') {
       const cloned = await cloneReferenceCaseToOrg(principal, body.customTitle);
       const durationMs = Math.max(1, Date.now() - startedAt);
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'thesis.cloned_reference',
+        resourceType: 'thesis_document',
+        resourceId: cloned.id,
+        details: { title: cloned.title, durable: storageDurability.durable },
+      }).catch(() => {});
       logStructuredEvent('info', 'theses.cloned_reference', {
         durationMs,
         industry: cloned.industry,
@@ -184,8 +202,11 @@ export async function POST(req: NextRequest) {
         orgId: principal.orgId,
       });
       return NextResponse.json(
-        { thesis: cloned, cloned: true },
-        { status: 201, headers: rateHeaders }
+        { thesis: cloned, cloned: true, storageDurability },
+        {
+          status: 201,
+          headers: { ...rateHeaders, 'X-Storage-Durability': storageDurability.writeIntegrityMode },
+        }
       );
     }
 
@@ -243,7 +264,24 @@ export async function POST(req: NextRequest) {
       orgId: principal.orgId,
     });
 
-    return NextResponse.json(result, { status: 201, headers: rateHeaders });
+    const storageDurability = getStorageDurabilityMeta();
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'thesis.generated',
+      resourceType: 'thesis_document',
+      resourceId: result.thesis.id,
+      details: { industry, geography: result.thesis.geography, runId: result.runId, durable: storageDurability.durable },
+    }).catch(() => {});
+
+    return NextResponse.json(
+      { ...result, storageDurability },
+      {
+        status: 201,
+        headers: { ...rateHeaders, 'X-Storage-Durability': storageDurability.writeIntegrityMode },
+      }
+    );
   } catch (err) {
     const durationMs = Math.max(1, Date.now() - startedAt);
     const message = err instanceof Error ? err.message : 'Failed to create thesis.';

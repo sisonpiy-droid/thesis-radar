@@ -165,9 +165,9 @@ export function CompanyProfilesV4View({
   const [savingOverride, setSavingOverride] = useState(false);
 
   const [wlStatus, setWlStatus] = useState<CompanyWatchlistStatusV4>('reconsideration_watchlist');
-  const [triggerMetric, setTriggerMetric] = useState('orders_per_customer_12m');
-  const [triggerThreshold, setTriggerThreshold] = useState('>= 2.5x verified repeat');
-  const [triggerRationale, setTriggerRationale] = useState('Reconsider when full-price repeat cohort is verified');
+  const [triggerMetric, setTriggerMetric] = useState('');
+  const [triggerThreshold, setTriggerThreshold] = useState('');
+  const [triggerRationale, setTriggerRationale] = useState('');
   const [savingWatchlist, setSavingWatchlist] = useState(false);
 
   // Discovery 2.0 & Manual Upsert state
@@ -254,6 +254,15 @@ export function CompanyProfilesV4View({
     () => profiles.find((p) => p.id === selectedId) ?? filteredProfiles[0] ?? null,
     [profiles, selectedId, filteredProfiles]
   );
+
+  useEffect(() => {
+    if (selectedProfile) {
+      setWlStatus(selectedProfile.watchlistStatus);
+      setTriggerMetric('');
+      setTriggerThreshold('');
+      setTriggerRationale('');
+    }
+  }, [selectedProfile]);
 
   const selectedCriterionCurrentScore = useMemo(() => {
     const evalItem = selectedProfile?.latestScoreV4?.criterionEvaluations.find(
@@ -1357,18 +1366,28 @@ export function CompanyProfilesV4View({
                     <button
                       type="button"
                       disabled={savingWatchlist}
-                      onClick={() =>
-                        void handleUpdateWatchlist(selectedProfile.id, wlStatus, {
-                          id: `trig_${Date.now().toString(36)}`,
-                          metric: triggerMetric,
-                          threshold: triggerThreshold,
-                          rationale: triggerRationale,
-                          status: 'watching',
-                        })
-                      }
-                      className="w-full py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-60 transition"
+                      onClick={() => {
+                        const includeTrigger =
+                          wlStatus === 'reconsideration_watchlist' &&
+                          triggerMetric.trim().length > 0 &&
+                          triggerThreshold.trim().length > 0;
+                        void handleUpdateWatchlist(
+                          selectedProfile.id,
+                          wlStatus,
+                          includeTrigger
+                            ? {
+                                id: `trig_${Date.now().toString(36)}`,
+                                metric: triggerMetric.trim(),
+                                threshold: triggerThreshold.trim(),
+                                rationale: triggerRationale.trim() || 'Reconsider when milestone is verified',
+                                status: 'watching',
+                              }
+                            : undefined
+                        );
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-semibold text-xs disabled:opacity-60 transition"
                     >
-                      Save Watchlist Status &amp; Trigger
+                      Save Watchlist Stage{wlStatus === 'reconsideration_watchlist' ? ' & Trigger' : ''}
                     </button>
                   </div>
                 </div>

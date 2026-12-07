@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
-import { hasRoleAtLeast } from '@/lib/platform/store';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { hasRoleAtLeast, insertSingleAuditLogRow } from '@/lib/platform/store';
 import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 import {
   inferRefineMode,
@@ -53,16 +54,47 @@ export async function POST(
 
   try {
     const result = await refineThesisSection(principal, id, body);
-    return NextResponse.json(result, { status: 200 });
+    const storageDurability = getStorageDurabilityMeta();
+    if (effectiveMode === 'regenerate') {
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'thesis.section_regenerated',
+        resourceType: 'thesis_document',
+        resourceId: id,
+        details: {
+          section: result.section,
+          version: result.thesis?.version,
+          durable: storageDurability.durable,
+        },
+      }).catch(() => {});
+    }
+    return NextResponse.json(
+      { ...result, storageDurability },
+      {
+        status: 200,
+        headers: { 'X-Storage-Durability': storageDurability.writeIntegrityMode },
+      }
+    );
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to refine thesis section.';
-    const status = msg.includes('READ_ONLY_REFERENCE')
-      ? 409
-      : msg.includes('THESIS_NOT_FOUND')
-        ? 404
-        : msg.includes('FORBIDDEN')
-          ? 403
-          : 400;
-    return NextResponse.json({ error: msg }, { status });
+    const status =
+      msg.includes('READ_ONLY_REFERENCE') || msg.includes('VERSION_CONFLICT')
+        ? 409
+        : msg.includes('THESIS_NOT_FOUND')
+          ? 404
+          : msg.includes('FORBIDDEN')
+            ? 403
+            : /DATABASE_NOT_CONFIGURED|connection/i.test(msg)
+              ? 503
+              : 400;
+    return NextResponse.json(
+      {
+        error: msg,
+        code: msg.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : undefined,
+      },
+      { status }
+    );
   }
 }

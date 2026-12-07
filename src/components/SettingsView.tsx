@@ -24,6 +24,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { animateStaggerEntrance } from '@/lib/gsap';
+import { DatabaseAndTeamAdminPanel } from './DatabaseAndTeamAdminPanel';
 import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
 import type {
   FirmBranding,
@@ -279,10 +280,16 @@ export function SettingsView({
 
   return (
     <div ref={containerRef} className="space-y-6">
+      {/* Live Production PostgreSQL Health & Multi-User Organisation Governance */}
+      <DatabaseAndTeamAdminPanel />
+
       {/* Header + Tabs */}
       <div data-gsap-card className="espresso-card rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mb-1">
+              Local Workspace Preferences (Browser-Scoped Sourcing Studio)
+            </div>
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[#14171A] tracking-tight">
               Settings, Fund Workspaces &amp; Team Control
             </h2>

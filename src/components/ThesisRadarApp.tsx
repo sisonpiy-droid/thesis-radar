@@ -101,9 +101,12 @@ import { BreadcrumbTrail, Button, EmptyState, ThesisReaderSkeleton } from './ui/
 import { buildAppHref, buildBreadcrumbs, parseAppRoute, VIEW_ROUTE_META } from '@/lib/navigation/routes';
 import {
   cacheSessionThesis,
+  clearSessionThesisCache,
   getCachedSessionThesis,
+  isDurableServerMode,
   mergeOrgThesesWithSessionCache,
   removeCachedSessionThesis,
+  setSessionThesisCacheContext,
 } from '@/lib/navigation/sessionThesisCache';
 import { CompanyProfilesV4View } from './CompanyProfilesV4View';
 import { ProviderCenterV4View } from './ProviderCenterV4View';
@@ -303,6 +306,57 @@ export function ThesisRadarApp({
     return () => window.removeEventListener('thesisradar-auth-changed', syncSauceFirm);
   }, [pathname, router]);
 
+  const [dbHealthBanner, setDbHealthBanner] = useState<{
+    durableProduction: boolean;
+    engine: string;
+    warning?: string;
+    dismissed?: boolean;
+  } | null>(null);
+  const [activeControlRuns, setActiveControlRuns] = useState<
+    Array<{ id: string; objective: string; state: string; updatedAt: string }>
+  >([]);
+
+  const syncRuntimeHealthAndOrg = useCallback(async () => {
+    try {
+      const [meRes, healthRes, runsRes] = await Promise.all([
+        fetch('/api/auth/me', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/health', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/control-plane/runs', { cache: 'no-store' }).catch(() => null),
+      ]);
+      const me = meRes?.ok ? await meRes.json().catch(() => null) : null;
+      const health = healthRes?.ok ? await healthRes.json().catch(() => null) : null;
+      const runs = runsRes?.ok ? await runsRes.json().catch(() => null) : null;
+
+      const orgId = typeof me?.principal?.orgId === 'string' ? me.principal.orgId : undefined;
+      const durable =
+        typeof health?.durableProduction === 'boolean'
+          ? health.durableProduction
+          : typeof me?.databaseStatus?.durableProduction === 'boolean'
+            ? me.databaseStatus.durableProduction
+            : undefined;
+      setSessionThesisCacheContext({ orgId, durableProduction: durable });
+
+      const dbStatus = health?.databaseStatus ?? me?.databaseStatus;
+      if (dbStatus) {
+        setDbHealthBanner((prev) => ({
+          durableProduction: Boolean(dbStatus.durableProduction),
+          engine: String(dbStatus.engine || 'unknown'),
+          warning: dbStatus.warning,
+          dismissed: prev?.dismissed ?? false,
+        }));
+      }
+
+      if (Array.isArray(runs?.runs)) {
+        const active = (runs.runs as Array<{ id: string; objective: string; state: string; updatedAt: string }>)
+          .filter((r) => r.state === 'running' || r.state === 'queued' || r.state === 'awaiting_approval')
+          .slice(0, 3);
+        setActiveControlRuns(active);
+      }
+    } catch {
+      /* non-blocking */
+    }
+  }, []);
+
   const refreshOrgTheses = useCallback(async () => {
     try {
       const res = await fetch('/api/theses', { cache: 'no-store' });
@@ -311,18 +365,33 @@ export function ThesisRadarApp({
         return;
       }
       const data = await res.json();
+      if (typeof data.orgId === 'string') {
+        setSessionThesisCacheContext({ orgId: data.orgId });
+      }
       const list = Array.isArray(data.orgTheses)
         ? data.orgTheses
         : Array.isArray(data.theses)
           ? data.theses
           : null;
       if (list) {
-        setOrgTheses(mergeOrgThesesWithSessionCache(list as ThesisSummaryCard[]));
+        setOrgTheses(mergeOrgThesesWithSessionCache(list as ThesisSummaryCard[], data.orgId));
       }
     } catch {
       setOrgTheses((prev) => mergeOrgThesesWithSessionCache(prev));
     }
   }, []);
+
+  useEffect(() => {
+    void syncRuntimeHealthAndOrg();
+    const onAuthChanged = () => {
+      clearSessionThesisCache();
+      setActiveThesis(null);
+      void syncRuntimeHealthAndOrg();
+      void refreshOrgTheses();
+    };
+    window.addEventListener('thesisradar-auth-changed', onAuthChanged);
+    return () => window.removeEventListener('thesisradar-auth-changed', onAuthChanged);
+  }, [syncRuntimeHealthAndOrg, refreshOrgTheses]);
 
   useEffect(() => {
     void refreshOrgTheses();
@@ -372,10 +441,13 @@ export function ThesisRadarApp({
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok || !data.thesis) {
-          // If this thesis exists in session cache (e.g. freshly generated/cloned across ephemeral Lambdas), keep it smoothly active
-          if (cachedDoc) {
+          // Only fall back to session cache when running in degraded ephemeral preview mode (never hide server 404 in durable multi-user mode!)
+          if (cachedDoc && !isDurableServerMode()) {
             setThesisLoadError(null);
             return;
+          }
+          if (res.status === 404 && isDurableServerMode()) {
+            removeCachedSessionThesis(urlThesisId);
           }
           const msg = data.error || `Thesis "${urlThesisId}" was not found in this workspace.`;
           setThesisLoadError(msg);
@@ -438,7 +510,13 @@ export function ThesisRadarApp({
         setActiveThesis(cloned);
         await refreshOrgTheses();
         navigateTo('reader', { thesisId: cloned.id });
-        showToast('Cloned editable Toys reference thesis into workspace.', 'ok');
+        const durable = data.storageDurability?.durable === true;
+        showToast(
+          durable
+            ? 'Cloned editable Toys thesis and saved to PostgreSQL workspace.'
+            : 'Cloned editable Toys thesis in active session (durable PostgreSQL pending recovery).',
+          'ok'
+        );
       }
     } catch {
       showToast('Network error cloning reference thesis.', 'err');
@@ -1861,6 +1939,62 @@ export function ThesisRadarApp({
             </div>
           </div>
         </header>
+
+        {/* Honest Storage Durability & In-Flight Research Job Continuity Strip */}
+        {dbHealthBanner &&
+          !dbHealthBanner.durableProduction &&
+          dbHealthBanner.engine === 'unconfigured-ephemeral-preview' &&
+          !dbHealthBanner.dismissed && (
+            <div className="bg-[#FFFBEB] border-b border-[#F59E0B]/30 px-4 sm:px-6 py-2">
+              <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-block h-2 w-2 rounded-full bg-[#D97706] shrink-0" />
+                  <span className="font-medium">Ephemeral Preview Storage Active</span>
+                  <span className="text-[#B45309] truncate">
+                    — External PostgreSQL is unavailable ({dbHealthBanner.warning?.includes('quota') ? 'Neon quota exceeded' : 'unconfigured'}). New edits stay live in this session only until durable PostgreSQL is restored.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('settings')}
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FEF3C7] text-[11px] font-medium transition"
+                  >
+                    Database Health
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDbHealthBanner((p) => (p ? { ...p, dismissed: true } : p))}
+                    className="text-[#92400E]/70 hover:text-[#92400E] px-1 text-xs"
+                    aria-label="Dismiss storage notice"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+        {activeControlRuns.length > 0 && (
+          <div className="bg-[#EFF6FF] border-b border-[#BFDBFE] px-4 sm:px-6 py-1.5">
+            <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#1E3A8A]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8] shrink-0" />
+                <span className="font-medium">
+                  Active Research Job{activeControlRuns.length > 1 ? `s (${activeControlRuns.length})` : ''}:
+                </span>
+                <span className="truncate">{activeControlRuns[0].objective}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('research-workspace')}
+                className="px-2.5 py-0.5 rounded-md bg-white border border-[#BFDBFE] text-[#1D4ED8] hover:bg-[#DBEAFE] text-[11px] font-medium transition shrink-0"
+              >
+                Inspect Live Progress
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Main Content Canvas */}
         <main className="flex-1 min-w-0 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-32">

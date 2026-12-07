@@ -799,6 +799,11 @@ export interface ThesisDocument {
   versionHistory: ThesisVersionSnapshot[];
   sectionRefinementLog?: SectionRefinementLogEntry[];
   createdBy: string;
+  createdByName?: string;
+  lastEditedBy?: string;
+  lastEditedByName?: string;
+  /** 1..8 investment workflow stage progress (1=Industry Thesis .. 8=Investment Decision) */
+  decisionStage?: number;
   createdAt: string;
   updatedAt: string;
 

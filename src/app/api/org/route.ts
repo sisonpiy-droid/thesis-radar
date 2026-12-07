@@ -12,8 +12,10 @@ import {
   VERIFIED_GOOGLE_MODELS,
   isOpenRouterConfigured,
 } from '@/lib/platform/openrouter';
+import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import {
   appendAuditLog,
+  canPrincipalAccessRecord,
   getDbStatusSummary,
   loadPlatformState,
   mutatePlatformState,
@@ -45,7 +47,8 @@ export async function GET(req: NextRequest) {
     .filter((a) => a.orgId === principal.orgId)
     .slice(0, 60);
 
-  const wantExport = req.nextUrl.searchParams.get('export') === '1';
+  const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
+  const wantExport = searchParams?.get('export') === '1';
   if (wantExport) {
     try {
       assertRole(principal, 'partner');
@@ -59,10 +62,10 @@ export async function GET(req: NextRequest) {
       exportedAt: new Date().toISOString(),
       organisation: org,
       members,
-      runs: state.runs.filter((r) => r.orgId === principal.orgId),
-      entities: state.entities.filter((e) => e.orgId === principal.orgId),
-      memories: state.memories.filter((m) => m.orgId === principal.orgId),
-      evidence: state.evidence.filter((e) => e.orgId === principal.orgId),
+      runs: state.runs.filter((r) => canPrincipalAccessRecord(principal, r)),
+      entities: state.entities.filter((e) => canPrincipalAccessRecord(principal, e)),
+      memories: state.memories.filter((m) => canPrincipalAccessRecord(principal, m)),
+      evidence: state.evidence.filter((e) => canPrincipalAccessRecord(principal, e)),
       outcomes: state.outcomes.filter((o) => o.orgId === principal.orgId),
       auditLogs,
     });
@@ -117,7 +120,10 @@ export async function POST(req: NextRequest) {
         restrictedRoomIds: body.restrictedRoomIds,
         temporaryPassword: body.temporaryPassword,
       });
-      return NextResponse.json({ member }, { status: 201 });
+      return NextResponse.json(
+        { member, storageDurability: getStorageDurabilityMeta() },
+        { status: 201 }
+      );
     }
 
     if (body.action === 'switch') {
@@ -125,7 +131,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'targetOrgId is required.' }, { status: 400 });
       }
       const switched = await switchActiveOrg(req, principal, body.targetOrgId);
-      const res = NextResponse.json({ principal: switched.principal });
+      const res = NextResponse.json({
+        principal: switched.principal,
+        storageDurability: getStorageDurabilityMeta(),
+      });
       setSessionCookie(res, switched.signedToken);
       return res;
     }
@@ -149,7 +158,10 @@ export async function POST(req: NextRequest) {
         });
         return org;
       });
-      return NextResponse.json({ organisation: updated });
+      return NextResponse.json({
+        organisation: updated,
+        storageDurability: getStorageDurabilityMeta(),
+      });
     }
 
     return NextResponse.json({ error: 'Unsupported org action.' }, { status: 400 });
