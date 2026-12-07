@@ -382,9 +382,10 @@ function resolvePostgresCandidates(): ResolvedPgConfig[] {
     raw: string | undefined;
   }> = [
     { source: 'PRIMARY_DATABASE_URL', raw: process.env.PRIMARY_DATABASE_URL },
-    // Prefer Supavisor session pooler (:5432) ahead of transaction pooler (:6543) to avoid shared-node EMAXCONN
-    { source: 'PRIMARY_POSTGRES_URL_NON_POOLING', raw: process.env.PRIMARY_POSTGRES_URL_NON_POOLING },
+    // Prefer Supavisor transaction pooler (:6543) for Vercel serverless concurrency bursts,
+    // with automatic failover to session pooler (:5432) and legacy URLs.
     { source: 'PRIMARY_POSTGRES_URL', raw: process.env.PRIMARY_POSTGRES_URL },
+    { source: 'PRIMARY_POSTGRES_URL_NON_POOLING', raw: process.env.PRIMARY_POSTGRES_URL_NON_POOLING },
     { source: 'DATABASE_URL', raw: process.env.DATABASE_URL },
     { source: 'POSTGRES_URL', raw: process.env.POSTGRES_URL },
   ];
@@ -437,7 +438,7 @@ export function getDatabaseStatus(): DatabaseStatus {
   const poolStats = getPoolStats();
   const retryAfterIso = pgRetryAfterMs > Date.now() ? new Date(pgRetryAfterMs).toISOString() : null;
 
-  if (hasPg && !lastPgError) {
+  if (hasPg && (activeDb?.kind === 'postgresql' || !lastPgError)) {
     const verifiedActive = activeDb?.kind === 'postgresql';
     return {
       engine: 'postgresql',
@@ -448,10 +449,10 @@ export function getDatabaseStatus(): DatabaseStatus {
       connectionSource: pgCfg.source,
       connectionHost: pgCfg.host,
       lastConnectedAt: lastPgConnectedAt,
-      lastErrorCode: null,
-      lastErrorAt: null,
+      lastErrorCode: lastPgError ? lastPgErrorCode : null,
+      lastErrorAt: lastPgError ? lastPgErrorAt : null,
       retryAfterIso: null,
-      consecutiveFailures: 0,
+      consecutiveFailures: lastPgError ? pgConsecutiveFailures : 0,
       appliedMigrations: pgAppliedMigrations.length > 0 ? [...pgAppliedMigrations] : [SCHEMA_VERSION, V4_SCHEMA_VERSION],
       poolStats,
       ...(verifiedActive
@@ -684,12 +685,12 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
   const { Pool: PgPool } = await import('pg');
   const pgOpts = preparePgPoolOptions(connectionString);
   const isServerless = Boolean(process.env.VERCEL);
-  const configuredMax = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 6));
+  const configuredMax = Number(process.env.PG_POOL_MAX || (isServerless ? 5 : 8));
   const pool = new PgPool({
     connectionString: pgOpts.connectionString,
-    max: isServerless ? Math.min(2, Math.max(1, configuredMax)) : Math.max(1, configuredMax),
+    max: isServerless ? Math.min(5, Math.max(1, configuredMax)) : Math.max(1, configuredMax),
     idleTimeoutMillis: isServerless ? 5_000 : 20_000,
-    connectionTimeoutMillis: 8_000,
+    connectionTimeoutMillis: 12_000,
     allowExitOnIdle: true,
     ssl: pgOpts.ssl,
   });
@@ -748,6 +749,10 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
       try {
         const res = await pool.query(sql, normalizePgParams(params));
         lastPgConnectedAt = new Date().toISOString();
+        lastPgError = null;
+        lastPgErrorCode = null;
+        lastPgErrorAt = null;
+        pgConsecutiveFailures = 0;
         return { rows: (res.rows as T[]).map(normalizePgRow), rowCount: res.rowCount ?? res.rows.length };
       } catch (err) {
         return recordRuntimePgError(err);
@@ -757,6 +762,10 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
       try {
         await pool.query(sql);
         lastPgConnectedAt = new Date().toISOString();
+        lastPgError = null;
+        lastPgErrorCode = null;
+        lastPgErrorAt = null;
+        pgConsecutiveFailures = 0;
       } catch (err) {
         recordRuntimePgError(err);
       }
@@ -967,6 +976,10 @@ export async function verifyDatabaseRoundTrip(opts?: {
 
     if (db.kind === 'postgresql') {
       lastPgConnectedAt = checkedAt;
+      lastPgError = null;
+      lastPgErrorCode = null;
+      lastPgErrorAt = null;
+      pgConsecutiveFailures = 0;
       pgAppliedMigrations = appliedMigrations;
     }
 
