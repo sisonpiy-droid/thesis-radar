@@ -513,7 +513,7 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
     connectionString,
     max: Number(process.env.PG_POOL_MAX || 6),
     idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 8_000,
+    connectionTimeoutMillis: 4_000,
     allowExitOnIdle: true,
     ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
   });

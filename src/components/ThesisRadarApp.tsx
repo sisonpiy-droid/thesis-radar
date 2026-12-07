@@ -221,8 +221,11 @@ export function ThesisRadarApp({
   // V3 Autonomous Thesis OS state (live org theses + isolated Toys Reference Case)
   const [orgTheses, setOrgTheses] = useState<ThesisSummaryCard[]>([]);
   const [activeThesis, setActiveThesis] = useState<ThesisDocument | null>(null);
+  const activeThesisIdRef = useRef<string | null>(null);
+  activeThesisIdRef.current = activeThesis?.id ?? null;
   const [loadingThesis, setLoadingThesis] = useState(false);
   const [thesisLoadError, setThesisLoadError] = useState<string | null>(null);
+  const [thesisRetryNonce, setThesisRetryNonce] = useState(0);
   const [isCloningRef, setIsCloningRef] = useState(false);
 
   // Institutional Shell & Sauce Ventures First-Class Workspace state
@@ -318,7 +321,7 @@ export function ThesisRadarApp({
       setThesisLoadError(null);
       return;
     }
-    if (activeThesis?.id === urlThesisId) {
+    if (activeThesisIdRef.current === urlThesisId && thesisRetryNonce === 0) {
       setThesisLoadError(null);
       setLoadingThesis(false);
       return;
@@ -367,30 +370,15 @@ export function ThesisRadarApp({
       window.clearTimeout(timeoutId);
       ctrl.abort();
     };
-  }, [activeView, urlThesisId, activeThesis?.id, showToast]);
+  }, [activeView, urlThesisId, thesisRetryNonce, showToast]);
 
   const handleOpenThesis = useCallback(
     async (id: string, tab?: string | null) => {
+      setThesisLoadError(null);
+      setThesisRetryNonce(0);
       navigateTo('reader', { thesisId: id, tab });
-      if (activeThesis?.id === id) return;
-      setLoadingThesis(true);
-      try {
-        const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          showToast(data.error || 'Could not open thesis.', 'err');
-          return;
-        }
-        if (data.thesis) {
-          setActiveThesis(data.thesis as ThesisDocument);
-        }
-      } catch {
-        showToast('Network error loading thesis.', 'err');
-      } finally {
-        setLoadingThesis(false);
-      }
     },
-    [activeThesis?.id, navigateTo, showToast]
+    [navigateTo]
   );
 
   const handleCloneReference = useCallback(async () => {
@@ -1648,6 +1636,7 @@ export function ThesisRadarApp({
               <div ref={headerFundMenuRef} className="relative hidden sm:block">
                 <button
                   type="button"
+                  data-testid="header-fund-switcher"
                   onClick={() => setHeaderFundMenuOpen((o) => !o)}
                   aria-expanded={headerFundMenuOpen}
                   aria-haspopup="listbox"
@@ -1917,12 +1906,15 @@ export function ThesisRadarApp({
                   title="Investment thesis not found"
                   description={thesisLoadError}
                   action={
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
                       <Button variant="primary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
                         Open Thesis Library
                       </Button>
                       <Button variant="secondary" onClick={() => void handleOpenThesis(referenceCaseSummary.id)}>
                         Open Reference Benchmark
+                      </Button>
+                      <Button variant="ghost" onClick={() => setThesisRetryNonce((n) => n + 1)}>
+                        Retry
                       </Button>
                     </div>
                   }
