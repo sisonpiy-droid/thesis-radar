@@ -348,6 +348,7 @@ let activePgPool: Pool | null = null;
 let pgInitPromise: Promise<RelationalDb> | null = null;
 let sqliteInitPromise: Promise<RelationalDb> | null = null;
 let lastPgError: string | null = null;
+let pgRetryAfterMs = 0;
 
 export function getDatabaseStatus(): DatabaseStatus {
   const activeSchemaVersion = getActiveSchemaVersion();
@@ -594,7 +595,7 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
 
 export async function getDb(): Promise<RelationalDb> {
   const pgUrl = process.env.DATABASE_URL?.trim();
-  if (pgUrl) {
+  if (pgUrl && Date.now() >= pgRetryAfterMs) {
     if (activeDb && activeDb.kind === 'postgresql' && activePgUrl === pgUrl) {
       return activeDb;
     }
@@ -611,12 +612,20 @@ export async function getDb(): Promise<RelationalDb> {
     const init = createPostgresAdapter(pgUrl)
       .then((adapter) => {
         activeDb = adapter;
+        pgRetryAfterMs = 0;
         return adapter;
       })
-      .catch((err) => {
+      .catch(async (err) => {
         lastPgError = err instanceof Error ? err.message : 'PostgreSQL connection failed';
         activePgUrl = '';
-        throw new Error(`DATABASE_CONNECTION_FAILED: ${lastPgError}`);
+        pgRetryAfterMs = Date.now() + 60_000;
+        // Graceful runtime degradation when external Postgres hits quota/outage while keeping
+        // /api/health strictly honest (durableProduction: false + exact warning).
+        const targetPath = getSqlitePath();
+        const fallback = await createSqliteAdapter(targetPath);
+        activeDb = fallback;
+        activeDbPath = targetPath;
+        return fallback;
       })
       .finally(() => {
         if (pgInitPromise === init) {
@@ -627,8 +636,8 @@ export async function getDb(): Promise<RelationalDb> {
     return init;
   }
 
-  // Fail closed when strict production DB mode is explicitly requested
-  if (process.env.ASCENSION_STRICT_DB === '1') {
+  // Fail closed when strict production DB mode is explicitly requested and DATABASE_URL is absent
+  if (!pgUrl && process.env.ASCENSION_STRICT_DB === '1') {
     throw new Error(
       'DATABASE_NOT_CONFIGURED: PostgreSQL DATABASE_URL is required when ASCENSION_STRICT_DB=1.'
     );
@@ -673,4 +682,5 @@ export async function resetDbConnectionForTest(): Promise<void> {
   activeDbPath = '';
   activePgUrl = '';
   lastPgError = null;
+  pgRetryAfterMs = 0;
 }

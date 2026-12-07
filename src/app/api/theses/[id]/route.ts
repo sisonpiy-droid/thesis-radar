@@ -8,7 +8,7 @@ import {
   reevaluateOrgThesis,
   type ReevaluateThesisPatch,
 } from '@/lib/radar/thesisGenerator';
-import { TOYS_REFERENCE_CASE_ID } from '@/lib/radar/toysReferenceCase';
+import { getToysReferenceCase, TOYS_REFERENCE_CASE_ID } from '@/lib/radar/toysReferenceCase';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 
 export const runtime = 'nodejs';
@@ -44,6 +44,13 @@ export async function GET(
   }
 
   try {
+    if (cleanId === TOYS_REFERENCE_CASE_ID) {
+      return NextResponse.json({
+        thesis: getToysReferenceCase(),
+        isReferenceCase: true,
+        readOnlyReference: true,
+      });
+    }
     const principal = await resolvePrincipal(req);
     const thesis = await getOrgThesis(principal, cleanId);
     if (!thesis) {

@@ -48,6 +48,7 @@ export async function GET() {
       durableProduction: databaseStatus.durableProduction,
       authSecretConfigured: isAuthSecretConfigured(),
       openRouterConfigured: isOpenRouterConfigured(),
+      geminiDirectConfigured: isGeminiDirectConfigured(),
       openRouterDefaultModel: VERIFIED_GOOGLE_MODELS.default,
       aiGatewayPolicy: 'openrouter_google_only' as const,
       directGoogleApiDisabled: !isGeminiDirectConfigured(),
