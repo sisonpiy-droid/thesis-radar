@@ -213,6 +213,7 @@ export function ThesisRefineDrawer({
           mode: 'ask',
           section: targetSec,
           question: qText,
+          ...(thesis.isReferenceCase ? {} : { thesisSnapshot: thesis }),
         }),
       });
       const data = (await res.json()) as RefineThesisSectionResult & { error?: string };
@@ -340,6 +341,7 @@ export function ThesisRefineDrawer({
           assumptionPatch: Object.keys(assumptionPatch).length > 0 ? assumptionPatch : undefined,
           refinementInstruction,
           changeReason: `Targeted section regeneration (${formatSectionLabel(section)})`,
+          ...(thesis.isReferenceCase ? {} : { thesisSnapshot: thesis }),
         }),
       });
       const data = (await res.json()) as RefineThesisSectionResult & { error?: string };

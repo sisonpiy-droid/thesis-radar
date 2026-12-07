@@ -14,11 +14,13 @@ import {
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
-import type {
-  ThesisComparisonColumn,
-  ThesisComparisonMatrixRow,
-  ThesisComparisonReport,
+import {
+  compareTheses,
+  type ThesisComparisonColumn,
+  type ThesisComparisonMatrixRow,
+  type ThesisComparisonReport,
 } from '@/lib/radar/thesisCompare';
+import { getCachedSessionThesis } from '@/lib/navigation/sessionThesisCache';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { InvestabilityVerdictV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
@@ -217,8 +219,39 @@ export function ThesisCompareView({
         setV5MetaById((prev) => ({ ...prev, ...nextMeta }));
       }
 
-      const data = await compareRes.json();
+      const data = await compareRes.json().catch(() => ({}));
       if (!compareRes.ok) {
+        // Fallback for ephemeral preview sessions when a newly cloned/generated thesis
+        // lives in session cache across serverless Lambda hops.
+        const resolvedDocs: ThesisDocument[] = [];
+        for (const id of ids) {
+          const cached = getCachedSessionThesis(id);
+          if (cached) {
+            resolvedDocs.push(cached);
+            continue;
+          }
+          try {
+            const r = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
+            if (r.ok) {
+              const j = (await r.json()) as { thesis?: ThesisDocument };
+              if (j.thesis) resolvedDocs.push(j.thesis);
+            }
+          } catch {
+            /* skip */
+          }
+        }
+        if (resolvedDocs.length >= 2) {
+          const fallbackMeta: Record<string, { mandateFitScore: number | null; skepticismScore: number | null }> = {};
+          for (const d of resolvedDocs) {
+            fallbackMeta[d.id] = {
+              mandateFitScore: d.v5MandateAlignment?.overallFitScore ?? null,
+              skepticismScore: d.v5DevilsAdvocate?.overallSkepticismScore ?? null,
+            };
+          }
+          setV5MetaById((prev) => ({ ...prev, ...fallbackMeta }));
+          setReport(compareTheses(resolvedDocs));
+          return;
+        }
         setErrorMsg(data.error || 'Could not compute thesis comparison.');
         setReport(null);
         return;

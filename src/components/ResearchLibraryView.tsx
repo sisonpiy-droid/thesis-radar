@@ -20,6 +20,7 @@ import type {
   ResearchDepthBriefV5,
 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
+import { getCachedSessionThesis } from '@/lib/navigation/sessionThesisCache';
 import { ThesisCompareView } from './ThesisCompareView';
 import { EpistemicDistributionStrip } from './ThesisVisualizationsV5';
 
@@ -148,11 +149,15 @@ export function ResearchLibraryView({
     setHydratingMeta(true);
     Promise.allSettled(
       idsToFetch.map(async (id) => {
-        const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
-        if (!res.ok) return null;
-        const data = (await res.json()) as { thesis?: ThesisDocument };
-        if (!data.thesis) return null;
-        const doc = data.thesis;
+        const cached = getCachedSessionThesis(id);
+        let doc: ThesisDocument | undefined = cached ?? undefined;
+        if (!doc) {
+          const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { cache: 'no-store' });
+          if (!res.ok) return null;
+          const data = (await res.json()) as { thesis?: ThesisDocument };
+          doc = data.thesis;
+        }
+        if (!doc) return null;
         const meta: LibraryEnrichedMeta = {
           mandateFitScore: doc.v5MandateAlignment?.overallFitScore ?? null,
           alignmentVerdict: doc.v5MandateAlignment?.alignmentVerdict ?? null,

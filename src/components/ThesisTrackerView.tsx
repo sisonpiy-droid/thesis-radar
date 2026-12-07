@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EpistemicClassV4, RevisionProposal } from '@/lib/platform/evidenceGraph';
+import { getCachedSessionThesis } from '@/lib/navigation/sessionThesisCache';
 import type { ThesisEvolutionEventV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
 
@@ -162,8 +163,55 @@ export function ThesisTrackerView({
           () => null
         ),
       ]);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not load the tracker.');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // Ephemeral Lambda fallback: hydrate live tracker directly from session-cached thesis
+        const cached = getCachedSessionThesis(id);
+        if (cached) {
+          const conditions = cached.centralThesis?.falsificationConditions ?? [];
+          const storageKey = `thesisradar:sessionTracker:${id}`;
+          let savedRecord: Tracker = { conditions: {}, catalysts: [], convictionLog: [] };
+          try {
+            const raw = window.sessionStorage.getItem(storageKey);
+            if (raw) savedRecord = JSON.parse(raw) as Tracker;
+          } catch {
+            /* ignore */
+          }
+          const triggeredCount = Object.values(savedRecord.conditions).filter((c) => c.status === 'triggered').length;
+          const untestedCount = Math.max(0, conditions.length - Object.keys(savedRecord.conditions).length);
+          const fallbackPayload: Payload = {
+            thesis: {
+              id: cached.id,
+              title: cached.title,
+              version: cached.version,
+              preparedDate: cached.preparedDate,
+              readOnlyReference: Boolean(cached.readOnlyReference),
+            },
+            conditions,
+            record: savedRecord,
+            status: {
+              state: triggeredCount > 0 ? 'broken' : 'holding',
+              headline:
+                triggeredCount > 0
+                  ? `${triggeredCount} falsification condition(s) triggered`
+                  : `Thesis holding (${untestedCount} condition${untestedCount === 1 ? '' : 's'} untested)`,
+              reasons:
+                triggeredCount > 0
+                  ? ['At least one falsification condition has been marked triggered in this session.']
+                  : ['Tracking active from current workspace session; mark each falsification condition as primary evidence arrives.'],
+              daysSinceActivity: 0,
+            },
+            events: [],
+          };
+          setData(fallbackPayload);
+          const entries = await Promise.all(conditions.map(async (c) => [c, await sha1Key(c)] as const));
+          setKeys(Object.fromEntries(entries));
+          setEvolutionEvents([]);
+          setPendingProposals([]);
+          return;
+        }
+        throw new Error(json.error || 'Could not load the tracker.');
+      }
       setData(json);
       const entries = await Promise.all((json.conditions as string[]).map(async (c) => [c, await sha1Key(c)] as const));
       setKeys(Object.fromEntries(entries));
@@ -215,8 +263,70 @@ export function ThesisTrackerView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ thesisId, ...body }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Update failed.');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // Session-fallback mutation when serverless instance did not have the ephemeral thesis row
+        if (data && getCachedSessionThesis(thesisId)) {
+          const nextRec: Tracker = JSON.parse(JSON.stringify(data.record));
+          const nowIso = new Date().toISOString();
+          if (body.action === 'set_condition' && typeof body.key === 'string') {
+            nextRec.conditions[body.key] = {
+              status: (body.status as CondStatus) || 'untested',
+              note: typeof body.note === 'string' ? body.note : undefined,
+              updatedAt: nowIso,
+            };
+          } else if (body.action === 'add_catalyst' && typeof body.event === 'string') {
+            nextRec.catalysts = [
+              ...nextRec.catalysts,
+              {
+                id: `cat_${Date.now()}`,
+                date: String(body.date || nowIso.slice(0, 10)),
+                event: body.event,
+                expectedImpact: String(body.expectedImpact || 'unknown'),
+              },
+            ].sort((a, b) => a.date.localeCompare(b.date));
+          } else if (body.action === 'remove_catalyst' && typeof body.id === 'string') {
+            nextRec.catalysts = nextRec.catalysts.filter((c) => c.id !== body.id);
+          } else if (body.action === 'add_conviction' && typeof body.note === 'string') {
+            nextRec.convictionLog = [
+              {
+                id: `conv_${Date.now()}`,
+                date: nowIso.slice(0, 10),
+                conviction: String(body.conviction || 'Medium'),
+                note: body.note,
+              },
+              ...nextRec.convictionLog,
+            ];
+          } else if (body.action === 'mark_reviewed') {
+            nextRec.lastReviewedAt = nowIso;
+          }
+          try {
+            window.sessionStorage.setItem(`thesisradar:sessionTracker:${thesisId}`, JSON.stringify(nextRec));
+          } catch {
+            /* ignore */
+          }
+          const triggeredCount = Object.values(nextRec.conditions).filter((c) => c.status === 'triggered').length;
+          const untestedCount = Math.max(0, data.conditions.length - Object.keys(nextRec.conditions).length);
+          setData({
+            ...data,
+            record: nextRec,
+            status: {
+              state: triggeredCount > 0 ? 'broken' : 'holding',
+              headline:
+                triggeredCount > 0
+                  ? `${triggeredCount} falsification condition(s) triggered`
+                  : `Thesis holding (${untestedCount} condition${untestedCount === 1 ? '' : 's'} untested)`,
+              reasons:
+                triggeredCount > 0
+                  ? ['At least one falsification condition has been marked triggered.']
+                  : ['Updated cleanly in active session tracker.'],
+              daysSinceActivity: 0,
+            },
+          });
+          return true;
+        }
+        throw new Error(json.error || 'Update failed.');
+      }
       setData((d) => (d ? { ...d, record: json.record, status: json.status } : d));
       return true;
     } catch (e) {

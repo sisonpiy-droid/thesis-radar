@@ -18,6 +18,7 @@ import {
   VERIFIED_GOOGLE_MODELS,
 } from '../platform/openrouter';
 import { buildResearchDepthBriefV5 } from './researchDepthV5';
+import { evaluateResearchQualityGateV5 } from './researchQualityGateV5';
 import type { RequestPrincipal } from '../platform/types';
 import { runThesisAssassination } from './assassinationEngine';
 import {
@@ -130,6 +131,8 @@ export interface RefineThesisSectionRequest {
   rubricCriteria?: RubricCriterion[];
   disableLiveLlm?: boolean;
   changeReason?: string;
+  /** Optional guest-session snapshot fallback for ephemeral serverless preview environments */
+  thesisSnapshot?: ThesisDocument;
 }
 
 export interface RefineThesisSectionResult {
@@ -1486,7 +1489,17 @@ export async function refineThesisSection(
   }
 
   const mode = inferRefineMode(request);
-  const existing = await getOrgThesis(principal, thesisId);
+  let existing = await getOrgThesis(principal, thesisId);
+  if (
+    !existing &&
+    !principal.authenticated &&
+    request.thesisSnapshot &&
+    request.thesisSnapshot.id === thesisId &&
+    request.thesisSnapshot.orgId === principal.orgId &&
+    thesisId !== TOYS_REFERENCE_CASE_ID
+  ) {
+    existing = request.thesisSnapshot;
+  }
   if (!existing) {
     throw new Error('THESIS_NOT_FOUND: Thesis not found or access denied.');
   }
@@ -2137,6 +2150,7 @@ export async function refineThesisSection(
   };
 
   finalThesis.analystIcPrepPack = buildAnalystIcPrepPack(finalThesis);
+  finalThesis.v5QualityAudit = evaluateResearchQualityGateV5(finalThesis);
 
   await saveOrgThesis(principal, finalThesis);
 

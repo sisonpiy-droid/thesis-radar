@@ -99,6 +99,12 @@ import { IndustriesHubView } from './IndustriesHubView';
 import { AppSidebar } from './shell/AppSidebar';
 import { BreadcrumbTrail, Button, EmptyState, ThesisReaderSkeleton } from './ui/DesignPrimitives';
 import { buildAppHref, buildBreadcrumbs, parseAppRoute, VIEW_ROUTE_META } from '@/lib/navigation/routes';
+import {
+  cacheSessionThesis,
+  getCachedSessionThesis,
+  mergeOrgThesesWithSessionCache,
+  removeCachedSessionThesis,
+} from '@/lib/navigation/sessionThesisCache';
 import { CompanyProfilesV4View } from './CompanyProfilesV4View';
 import { ProviderCenterV4View } from './ProviderCenterV4View';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
@@ -300,7 +306,10 @@ export function ThesisRadarApp({
   const refreshOrgTheses = useCallback(async () => {
     try {
       const res = await fetch('/api/theses', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setOrgTheses((prev) => mergeOrgThesesWithSessionCache(prev));
+        return;
+      }
       const data = await res.json();
       const list = Array.isArray(data.orgTheses)
         ? data.orgTheses
@@ -308,10 +317,10 @@ export function ThesisRadarApp({
           ? data.theses
           : null;
       if (list) {
-        setOrgTheses(list as ThesisSummaryCard[]);
+        setOrgTheses(mergeOrgThesesWithSessionCache(list as ThesisSummaryCard[]));
       }
     } catch {
-      // Non-blocking
+      setOrgTheses((prev) => mergeOrgThesesWithSessionCache(prev));
     }
   }, []);
 
@@ -339,11 +348,21 @@ export function ThesisRadarApp({
       return;
     }
 
+    // Instant hydration from session cache when available (prevents ephemeral serverless 404 stoppages & eliminates skeleton flash)
+    const cachedDoc = getCachedSessionThesis(urlThesisId);
+    if (cachedDoc) {
+      setActiveThesis(cachedDoc);
+      setThesisLoadError(null);
+      setLoadingThesis(false);
+    }
+
     let cancelled = false;
     const ctrl = new AbortController();
     const timeoutId = window.setTimeout(() => ctrl.abort(), 12000);
-    setThesisLoadError(null);
-    setLoadingThesis(true);
+    if (!cachedDoc) {
+      setThesisLoadError(null);
+      setLoadingThesis(true);
+    }
     void (async () => {
       try {
         const res = await fetch(`/api/theses/${encodeURIComponent(urlThesisId)}`, {
@@ -353,16 +372,23 @@ export function ThesisRadarApp({
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok || !data.thesis) {
+          // If this thesis exists in session cache (e.g. freshly generated/cloned across ephemeral Lambdas), keep it smoothly active
+          if (cachedDoc) {
+            setThesisLoadError(null);
+            return;
+          }
           const msg = data.error || `Thesis "${urlThesisId}" was not found in this workspace.`;
           setThesisLoadError(msg);
           showToast(msg, 'err');
           setActiveThesis(null);
           return;
         }
-        setActiveThesis(data.thesis as ThesisDocument);
+        const loaded = data.thesis as ThesisDocument;
+        cacheSessionThesis(loaded);
+        setActiveThesis(loaded);
         setThesisLoadError(null);
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !cachedDoc) {
           const isAbort = (err as { name?: string })?.name === 'AbortError';
           setThesisLoadError(
             isAbort
@@ -407,9 +433,10 @@ export function ThesisRadarApp({
         return;
       }
       if (data.thesis) {
-        await refreshOrgTheses();
         const cloned = data.thesis as ThesisDocument;
+        cacheSessionThesis(cloned);
         setActiveThesis(cloned);
+        await refreshOrgTheses();
         navigateTo('reader', { thesisId: cloned.id });
         showToast('Cloned editable Toys reference thesis into workspace.', 'ok');
       }
@@ -424,11 +451,13 @@ export function ThesisRadarApp({
     async (id: string) => {
       try {
         const res = await fetch(`/api/theses/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        if (!res.ok) {
+        if (!res.ok && res.status !== 404) {
           const data = await res.json().catch(() => ({}));
           showToast(data.error || 'Could not delete thesis.', 'err');
           return;
         }
+        removeCachedSessionThesis(id);
+        setOrgTheses((prev) => prev.filter((t) => t.id !== id));
         await refreshOrgTheses();
         if (activeThesis?.id === id) {
           setActiveThesis(null);
@@ -660,6 +689,7 @@ export function ThesisRadarApp({
 
   const handleThesisCreatedFromStream = useCallback(
     (doc: ThesisDocument) => {
+      cacheSessionThesis(doc);
       setActiveThesis(doc);
       const summary: ThesisSummaryCard = {
         id: doc.id,
@@ -1889,6 +1919,7 @@ export function ThesisRadarApp({
               <NewThesisWizardView
                 isSauceActive={isSauceActive}
                 onThesisGenerated={(doc) => {
+                  cacheSessionThesis(doc);
                   setActiveThesis(doc);
                   void refreshOrgTheses();
                   navigateTo('reader', { thesisId: doc.id });
@@ -1940,6 +1971,7 @@ export function ThesisRadarApp({
                   onTabChange={handleReaderTabChange}
                   onBack={() => navigateTo('library', { libraryMode: 'saved' })}
                   onThesisUpdated={(updated) => {
+                    cacheSessionThesis(updated);
                     setActiveThesis(updated);
                     void refreshOrgTheses();
                   }}

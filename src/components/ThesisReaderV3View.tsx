@@ -379,6 +379,7 @@ export function ThesisReaderV3View({
   );
   const [showGraphDrawer, setShowGraphDrawer] = useState(false);
   const [refineDrawerOpen, setRefineDrawerOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<string | null>(null);
 
   // V4 Live Intelligence States
   const [assassination, setAssassination] = useState<ThesisAssassinationReportV4 | null>(
@@ -1273,6 +1274,42 @@ export function ThesisReaderV3View({
   }
 
   const exportBase = `/api/theses/${encodeURIComponent(thesis.id)}/export`;
+
+  async function handleDownloadExport(format: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'csv') {
+    setExportingFormat(format);
+    try {
+      let res = await fetch(`${exportBase}?format=${format}`, { cache: 'no-store' });
+      if (res.status === 404 && !thesis.isReferenceCase) {
+        res = await fetch(exportBase, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ format, thesisSnapshot: thesis }),
+        });
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setMutationNotice((err as { error?: string }).error || `Could not export .${format.toUpperCase()}.`);
+        return;
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get('Content-Disposition') || '';
+      const fnMatch = disp.match(/filename="([^"]+)"/i);
+      const safeSlug = (thesis.slug || thesis.id).replace(/[^a-z0-9_-]/gi, '-');
+      const filename = fnMatch?.[1] || `${safeSlug}-v${thesis.version}.${format}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch {
+      setMutationNotice(`Network error exporting .${format.toUpperCase()}.`);
+    } finally {
+      setExportingFormat(null);
+    }
+  }
   const effectiveVerdict: InvestabilityVerdictV4 =
     assassination?.investabilityVerdict ?? thesis.investabilityVerdict ?? 'investable_conditional';
   const verdictMeta = VERDICT_BADGE_STYLE[effectiveVerdict] ?? VERDICT_BADGE_STYLE.investable_conditional;
@@ -1320,7 +1357,7 @@ export function ThesisReaderV3View({
             <button
               type="button"
               onClick={() => setRefineDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold shadow-sm transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111318] hover:bg-[#1E293B] text-white text-xs font-semibold shadow-sm transition"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Ask &amp; Refine Section
@@ -1330,42 +1367,36 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={isCloningRef}
                 onClick={onCloneReference}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] text-xs font-semibold transition disabled:opacity-60"
               >
                 {isCloningRef ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}
                 Clone to Editable Workspace
               </button>
             )}
-            <a
-              href={`${exportBase}?format=pdf`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition"
-            >
-              <Download className="h-3.5 w-3.5 text-[#1D4ED8]" /> .PDF
-            </a>
-            <a
-              href={`${exportBase}?format=docx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition"
-            >
-              <FileText className="h-3.5 w-3.5 text-[#0F766E]" /> .DOCX
-            </a>
-            <a
-              href={`${exportBase}?format=pptx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition"
-            >
-              <Presentation className="h-3.5 w-3.5 text-[#B45309]" /> .PPTX
-            </a>
-            <a
-              href={`${exportBase}?format=xlsx`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F766E]" /> .XLSX
-            </a>
-            <a
-              href={`${exportBase}?format=csv`}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition"
-            >
-              <Table2 className="h-3.5 w-3.5 text-[#475569]" /> .CSV
-            </a>
+            {(
+              [
+                { fmt: 'pdf', label: '.PDF', icon: Download, color: 'text-[#1D4ED8]' },
+                { fmt: 'docx', label: '.DOCX', icon: FileText, color: 'text-[#0F766E]' },
+                { fmt: 'pptx', label: '.PPTX', icon: Presentation, color: 'text-[#B45309]' },
+                { fmt: 'xlsx', label: '.XLSX', icon: FileSpreadsheet, color: 'text-[#0F766E]' },
+                { fmt: 'csv', label: '.CSV', icon: Table2, color: 'text-[#475569]' },
+              ] as const
+            ).map(({ fmt, label, icon: Icon, color }) => (
+              <button
+                key={fmt}
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={() => void handleDownloadExport(fmt)}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition disabled:opacity-55"
+              >
+                {exportingFormat === fmt ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F172A]" />
+                ) : (
+                  <Icon className={`h-3.5 w-3.5 ${color}`} />
+                )}{' '}
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 

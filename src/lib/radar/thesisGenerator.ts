@@ -75,6 +75,7 @@ import {
 import {
   deduplicateSyndicatedSources,
   queryLicensedProviderIfConfigured,
+  scoreAndFilterSourcesV5,
   scrapeUrlWithFirecrawl,
 } from './sourceRouterV4';
 import {
@@ -1171,10 +1172,21 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
   }
 
   if (extraLiveSources.length > 0 || extraLogs.length > 0) {
-    const mergedDedup = deduplicateSyndicatedSources([
+    const rawMergedDedup = deduplicateSyndicatedSources([
       ...baseExecution.deduplication.allItemsTagged,
       ...extraLiveSources,
     ]);
+    const scoredMerged = scoreAndFilterSourcesV5(rawMergedDedup.canonicalItems, {
+      industry: v4Plan.industry,
+      subSector: v4Plan.subSector,
+      geography: v4Plan.geography,
+      vertical: v4Plan.vertical,
+    });
+    const mergedDedup = {
+      ...rawMergedDedup,
+      canonicalItems: scoredMerged.rankedItems,
+      independentSourceCount: scoredMerged.rankedItems.length,
+    };
     const mergedObservations = extractObservationsFromSources(
       mergedDedup.canonicalItems,
       currency,

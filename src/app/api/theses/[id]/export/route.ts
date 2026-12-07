@@ -342,25 +342,7 @@ function buildThesisMarkdownExport(
   return lines.join('\n');
 }
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  ensureThesisHandlersRegistered();
-  const { id } = await context.params;
-  const cleanId = (id ?? '').trim();
-  if (!cleanId) {
-    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
-  }
-
-  const format = (req.nextUrl.searchParams.get('format') || 'pdf').toLowerCase();
-  const principal = await resolvePrincipal(req);
-
-  const thesis = await getOrgThesis(principal, cleanId);
-  if (!thesis) {
-    return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
-  }
-
+async function renderExportResponse(thesis: ThesisDocument, format: string): Promise<NextResponse> {
   const safeSlug = (thesis.slug || thesis.id).replace(/[^a-z0-9_-]/gi, '-');
 
   try {
@@ -472,4 +454,64 @@ export async function GET(
       { status: 500 }
     );
   }
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  ensureThesisHandlersRegistered();
+  const { id } = await context.params;
+  const cleanId = (id ?? '').trim();
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
+  }
+
+  const format = (req.nextUrl.searchParams.get('format') || 'pdf').toLowerCase();
+  const principal = await resolvePrincipal(req);
+
+  const thesis = await getOrgThesis(principal, cleanId);
+  if (!thesis) {
+    return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
+  }
+
+  return renderExportResponse(thesis, format);
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  ensureThesisHandlersRegistered();
+  const { id } = await context.params;
+  const cleanId = (id ?? '').trim();
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
+  }
+
+  let body: { format?: string; thesisSnapshot?: ThesisDocument };
+  try {
+    body = (await req.json()) as { format?: string; thesisSnapshot?: ThesisDocument };
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  const format = (body.format || req.nextUrl.searchParams.get('format') || 'pdf').toLowerCase();
+  const principal = await resolvePrincipal(req);
+
+  let thesis = await getOrgThesis(principal, cleanId);
+  if (
+    !thesis &&
+    !principal.authenticated &&
+    body.thesisSnapshot &&
+    body.thesisSnapshot.id === cleanId &&
+    body.thesisSnapshot.orgId === principal.orgId
+  ) {
+    thesis = body.thesisSnapshot;
+  }
+  if (!thesis) {
+    return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
+  }
+
+  return renderExportResponse(thesis, format);
 }

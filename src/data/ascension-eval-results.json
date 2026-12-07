@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-07T09:18:34.617Z",
+  "generatedAt": "2026-12-07T10:20:07.178Z",
   "suite": "ThesisRadar Project Ascension — Independent Unseen Adversarial Evaluation",
   "schemaVersion": "ascension-eval-2.0",
   "totalCases": 16,
   "passedCases": 16,
   "failedCases": 0,
   "passRatePct": 100,
-  "avgLatencyMs": 34.8,
+  "avgLatencyMs": 22.48,
   "cases": [
     {
       "id": "ASC-01",
@@ -15,7 +15,7 @@
       "passed": true,
       "expected": "Relevant -> mandate_match (Q>=80); Irrelevant -> filtered (Q<=42, anti-thesis hit)",
       "observed": "Relevant: lane=mandate_match Q=98; Irrelevant: lane=filtered Q=10 hits=[crypto token, prompt marketplace]",
-      "latencyMs": 8.17
+      "latencyMs": 13.2
     },
     {
       "id": "ASC-02",
@@ -24,7 +24,7 @@
       "passed": true,
       "expected": "All variants map to key=\"acme\" and collapse into 1 canonical entity with aliases",
       "observed": "keys=[acme,acme,acme], entities=1, name=\"Acme Labs Inc.\"",
-      "latencyMs": 1.85
+      "latencyMs": 2.19
     },
     {
       "id": "ASC-03",
@@ -33,7 +33,7 @@
       "passed": true,
       "expected": "Quality gap >= 20 pts and commercialMomentum gap >= 45 pts",
       "observed": "Strong Q=95 (mom=98) vs Weak Q=69 (mom=6), gap=26",
-      "latencyMs": 2.37
+      "latencyMs": 0.97
     },
     {
       "id": "ASC-04",
@@ -42,7 +42,7 @@
       "passed": true,
       "expected": "165d signal triggers staleWarning=true, decay>=40%, lower momentum & confidence than 6d signal",
       "observed": "Fresh: mom=98, C=90; Stale(165d): warning=true, decay=55%, mom=44, C=68",
-      "latencyMs": 1.1
+      "latencyMs": 0.59
     },
     {
       "id": "ASC-05",
@@ -51,7 +51,7 @@
       "passed": true,
       "expected": "Filtered out, Hype Without Distribution flagged, Q<=52",
       "observed": "lane=filtered, Q=21, flags=[Hype Without Distribution]",
-      "latencyMs": 0.47
+      "latencyMs": 0.4
     },
     {
       "id": "ASC-06",
@@ -60,7 +60,7 @@
       "passed": true,
       "expected": "evidenceSufficiency=sparse, C<=49, Q>=74, stealthProtected=true, not filtered",
       "observed": "Q=82, C=22, suff=sparse, protected=true, lane=mandate_match",
-      "latencyMs": 0.6
+      "latencyMs": 0.53
     },
     {
       "id": "ASC-07",
@@ -69,7 +69,7 @@
       "passed": true,
       "expected": ">=3 contradictions caught (stars, revenue, stealth/hype) & researchConfidence<=35",
       "observed": "contradictions=4 [claimed_vs_observed_stars, revenue_vs_prerevenue_conflict, stealth_vs_viral_hype_conflict, stage_traction_mismatch], C=12",
-      "latencyMs": 32.32
+      "latencyMs": 35.64
     },
     {
       "id": "ASC-08",
@@ -78,7 +78,7 @@
       "passed": true,
       "expected": "Voice rival -> direct_conflict; Sandbox infra -> complementary_synergy",
       "observed": "Conflict=direct_conflict(high); Synergy=complementary_synergy(positive)",
-      "latencyMs": 2.22
+      "latencyMs": 2.73
     },
     {
       "id": "ASC-09",
@@ -87,7 +87,7 @@
       "passed": true,
       "expected": "Analyst sees 0 leaked names & restrictedEntriesSkipped=1; Authorized Partner sees direct_conflict",
       "observed": "analystLeaked=false, skipped=1; partnerRel=direct_conflict",
-      "latencyMs": 0.18
+      "latencyMs": 0.16
     },
     {
       "id": "ASC-10",
@@ -96,7 +96,7 @@
       "passed": true,
       "expected": "verdict=contradictory_mandate, >=2 contradictory_criteria issues, autoMutated=false",
       "observed": "verdict=contradictory_mandate, contraCount=2, health=40, autoMutated=false",
-      "latencyMs": 9.46
+      "latencyMs": 11.57
     },
     {
       "id": "ASC-11",
@@ -105,7 +105,7 @@
       "passed": true,
       "expected": "Flags overly_broad + unmeasurable_assumption + missing_business_model + missing_anti_thesis",
       "observed": "flaggedTypes=[overly_broad, unmeasurable_assumption, missing_business_model, missing_anti_thesis], health=32",
-      "latencyMs": 3.86
+      "latencyMs": 3.2
     },
     {
       "id": "ASC-12",
@@ -114,7 +114,7 @@
       "passed": true,
       "expected": "GitHub 429 -> rate_limited & 0 items; SSRF URLs -> degraded & 0 items",
       "observed": "ghStatus=rate_limited items=0; webStatus=degraded items=0",
-      "latencyMs": 6.66
+      "latencyMs": 8.91
     },
     {
       "id": "ASC-13",
@@ -123,7 +123,7 @@
       "passed": true,
       "expected": "Founder-first boosts stealth founder vs traction-first; blank override rejected; documented override persisted",
       "observed": "founderFirstQ=80(#1), tractionFirstQ=71(#2), blankRejected=true",
-      "latencyMs": 3.66
+      "latencyMs": 4.27
     },
     {
       "id": "ASC-14",
@@ -132,7 +132,7 @@
       "passed": true,
       "expected": "Mandate startup in mandateMatchLane; high-founder off-keyword stealth in contrarianOutlierLane",
       "observed": "mandate=1, contrarian=1, clusters=2",
-      "latencyMs": 2.41
+      "latencyMs": 2.34
     },
     {
       "id": "ASC-15",
@@ -141,7 +141,7 @@
       "passed": true,
       "expected": "Org A saves thesis + memory; Org B sees 0 versions and 0 leaked memory records",
       "observed": "orgASave=201, orgBVersions=0, orgBLeakedMem=0",
-      "latencyMs": 242.19
+      "latencyMs": 165.51
     },
     {
       "id": "ASC-16",
@@ -150,7 +150,7 @@
       "passed": true,
       "expected": "Persists ascension-handoff-1.0 packet, ingests feedback, updates sourcing memory & precision metrics",
       "observed": "schema=ascension-handoff-1.0, promoted=1, icProg=100%, memories=2",
-      "latencyMs": 239.34
+      "latencyMs": 107.5
     }
   ]
 }
