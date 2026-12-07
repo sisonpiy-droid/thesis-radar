@@ -172,16 +172,21 @@ export function ThesisCompareView({
   >({});
   const [loadingV5Meta, setLoadingV5Meta] = useState(false);
 
-  // Keep selectedIds valid whenever thesis list grows/shrinks
+  // Keep selectedIds valid whenever thesis list grows/shrinks (preserve reference when unchanged to avoid redundant re-fetches)
   useEffect(() => {
     const validIds = new Set(selectableTheses.map((t) => t.id));
     setSelectedIds((prev) => {
       const kept = prev.filter((id) => validIds.has(id));
-      if (kept.length >= 2) return kept;
-      if (selectableTheses.length >= 2) {
-        return selectableTheses.slice(0, 2).map((t) => t.id);
+      const next =
+        kept.length >= 2
+          ? kept
+          : selectableTheses.length >= 2
+            ? selectableTheses.slice(0, 2).map((t) => t.id)
+            : selectableTheses.map((t) => t.id);
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) {
+        return prev;
       }
-      return selectableTheses.map((t) => t.id);
+      return next;
     });
   }, [selectableTheses]);
 

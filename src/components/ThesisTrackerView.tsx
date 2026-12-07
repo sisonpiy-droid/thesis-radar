@@ -251,7 +251,8 @@ export function ThesisTrackerView({
       return;
     }
     if (!thesisId || !theses.some((t) => t.id === thesisId)) {
-      setThesisId(theses[0].id);
+      const preferred = theses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ?? theses[0].id;
+      setThesisId(preferred);
     }
   }, [theses, thesisId]);
   useEffect(() => { void load(thesisId); }, [thesisId, load]);
