@@ -9,10 +9,15 @@
 
 import crypto from 'node:crypto';
 import {
+  callGeminiDirect,
+  isGeminiDirectConfigured,
+} from '../platform/geminiDirect';
+import {
   callGoogleViaOpenRouter,
   isOpenRouterConfigured,
   VERIFIED_GOOGLE_MODELS,
 } from '../platform/openrouter';
+import { buildResearchDepthBriefV5 } from './researchDepthV5';
 import type { RequestPrincipal } from '../platform/types';
 import { runThesisAssassination } from './assassinationEngine';
 import {
@@ -750,7 +755,7 @@ async function generateGroundedFollowUpAnswer(
     regenerationDelta
   );
 
-  if (!isOpenRouterConfigured() || disableLiveLlm === true) {
+  if ((!isGeminiDirectConfigured() && !isOpenRouterConfigured()) || disableLiveLlm === true) {
     return deterministic;
   }
 
@@ -791,15 +796,36 @@ async function generateGroundedFollowUpAnswer(
     .filter(Boolean)
     .join('\n');
 
-  const llmCall = await callGoogleViaOpenRouter({
-    model: VERIFIED_GOOGLE_MODELS.default,
-    tier: 'default',
-    systemPrompt,
-    userPrompt,
-    temperature: 0.1,
-    maxTokens: 500,
-    timeoutMs: 12_000,
-  });
+  const llmCall = isGeminiDirectConfigured()
+    ? await callGeminiDirect({
+        tier: 'default',
+        systemPrompt,
+        userPrompt,
+        temperature: 0.1,
+        maxTokens: 500,
+        timeoutMs: 12_000,
+      }).then(async (directRes) => {
+        if (directRes.ok && directRes.text) return directRes;
+        if (!isOpenRouterConfigured()) return directRes;
+        return callGoogleViaOpenRouter({
+          model: VERIFIED_GOOGLE_MODELS.default,
+          tier: 'default',
+          systemPrompt,
+          userPrompt,
+          temperature: 0.1,
+          maxTokens: 500,
+          timeoutMs: 12_000,
+        });
+      })
+    : await callGoogleViaOpenRouter({
+        model: VERIFIED_GOOGLE_MODELS.default,
+        tier: 'default',
+        systemPrompt,
+        userPrompt,
+        temperature: 0.1,
+        maxTokens: 500,
+        timeoutMs: 12_000,
+      });
 
   if (!llmCall.ok || !llmCall.text) {
     return deterministic;
@@ -1250,10 +1276,28 @@ function buildRegeneratedResearchDepthV5(params: {
     epistemicClass: evidenceTagToV5Class(w.tag),
   }));
 
+  const baseBrief =
+    thesis.v5ResearchDepth?.valueChainLayers && thesis.v5ResearchDepth.valueChainLayers.length >= 5
+      ? null
+      : buildResearchDepthBriefV5({
+          industry: thesis.industry,
+          subSector: thesis.subSector,
+          geography: thesis.geography,
+          vertical,
+          archetype: thesis.businessModelArchetype,
+          fundParameters: thesis.rubric.fundParameters,
+          evidenceRegister: thesis.evidenceRegister,
+          marketSizing,
+          unitEconomics,
+          ventureReturns: thesis.ventureReturns,
+          compiledModel: thesis.v4CompiledModel,
+          assassination,
+        });
+
   const valueChainLayers: ValueChainLayerV5[] =
-    thesis.v5ResearchDepth?.valueChainLayers && thesis.v5ResearchDepth.valueChainLayers.length >= 4
+    thesis.v5ResearchDepth?.valueChainLayers && thesis.v5ResearchDepth.valueChainLayers.length >= 5
       ? thesis.v5ResearchDepth.valueChainLayers.map((layer) => ({ ...layer }))
-      : thesis.centralThesis.valueAccrualTable.map((row, idx) => ({
+      : baseBrief?.valueChainLayers ?? thesis.centralThesis.valueAccrualTable.map((row, idx) => ({
           layer: row.layer,
           role: row.evidenceAndClass,
           typicalMarginStructure:

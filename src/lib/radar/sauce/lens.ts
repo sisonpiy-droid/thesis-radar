@@ -2,6 +2,9 @@
 // Constants come from the Sauce research documents supplied by the user (thesis, extension, shortlist rationale).
 // Pure functions only, so they are testable and nothing here is estimated.
 
+import type { FundDnaMandateV4, FundDnaParameters23 } from '../v4Types';
+import { DEFAULT_SEVEN_CRITERIA } from '../rubricStudio';
+
 export const SAUCE_MANDATE = {
   firm: 'Sauce.vc',
   firstChequeCr: [4, 5] as [number, number],
@@ -146,4 +149,138 @@ export function returnsModel(i: ReturnsInput) {
   const moic = i.chequeCr > 0 ? proceedsCr / i.chequeCr : 0;
   const r = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
   return { entryPct: r(entryPct, 2), exitPct: r(exitPct, 2), exitValueCr: r(exitValueCr), proceedsCr: r(proceedsCr), moic: r(moic) };
+}
+
+/**
+ * Builds a configurable FundDnaMandateV4 grounded strictly in Sauce.vc's stated
+ * parameters (SAUCE_MANDATE & SCREEN_CRITERIA) with zero fabricated strategy.
+ * Callers may pass partial parameter overrides to customize thresholds for live runs.
+ */
+export function buildSauceFundDnaMandate(
+  overrides?: Partial<FundDnaParameters23>
+): FundDnaMandateV4 {
+  const now = new Date().toISOString();
+  const parameters: FundDnaParameters23 = {
+    fundName: 'Sauce.vc',
+    fundVintageYear: 2026,
+    fundSize: 300,
+    currency: 'INR',
+    unitLabel: 'cr',
+    strategyType: 'consumer_specialist',
+    stageFocus: ['Pre-Seed', 'Seed', 'Pre-Series A'],
+    geographyFocus: ['India'],
+    sectorMandates: [
+      'Consumer Brands',
+      'Food & Beverage',
+      'Personal Care',
+      'Apparel & Lifestyle',
+      'Pet Care',
+      "Kids' Play & Toys",
+      'Repeat CPG',
+    ],
+    subSectorThemes: [
+      'India-first repeat consumer brands',
+      'Clean-label food & functional beverages',
+      'Branded IP & repeat replenishment categories',
+    ],
+    targetCheckMin: SAUCE_MANDATE.firstChequeCr[0],
+    targetCheckMax: SAUCE_MANDATE.firstChequeCr[1],
+    entryValuationCap: SAUCE_MANDATE.valuationCapCr,
+    targetOwnershipPct: 12,
+    reserveRatioPct: 50,
+    fundHorizonYears: SAUCE_MANDATE.horizonYears[1],
+    targetFundReturnMultiple: 3,
+    targetIrrPct: 25,
+    leadOrCoInvestPreference: 'lead_preferred',
+    boardSeatPolicy: 'observer_or_seat',
+    businessModelPreferences: ['consumer_repeat_cpg', 'omnichannel_brand'],
+    grossMarginFloorPct: SAUCE_MANDATE.brandGrossMarginMin,
+    esgAndEthicalExclusions: [],
+    portfolioConcentrationCapPct: 15,
+    ...overrides,
+  };
+
+  return {
+    id: 'mandate_sauce_vc_default',
+    orgId: 'sauce-vc',
+    fundId: 'fund_sauce_vc',
+    rubricId: 'rubric_sauce_vc_default',
+    name: 'Sauce.vc — India Consumer Brands Mandate',
+    philosophy: `India-first early-stage consumer brand mandate: ₹${parameters.targetCheckMin}–${parameters.targetCheckMax} cr first cheque at <= ₹${parameters.entryValuationCap} cr entry valuation, targeting ₹${SAUCE_MANDATE.revenueBarCr} cr revenue leaders in ${SAUCE_MANDATE.horizonYears[0]}–${SAUCE_MANDATE.horizonYears[1]} years with >= ${parameters.grossMarginFloorPct}% brand gross margin and <= ${SAUCE_MANDATE.paybackMaxMonths}-month CAC payback.`,
+    version: 1,
+    status: 'active',
+    parameters,
+    weightedCriteria: DEFAULT_SEVEN_CRITERIA.map((c) => ({ ...c })),
+    mandatoryGates: [
+      {
+        id: 'sauce_gate_gross_margin',
+        label: `Brand gross margin >= ${parameters.grossMarginFloorPct}%`,
+        ruleType: 'mandatory_gate',
+        expression: `grossMarginPct >= ${parameters.grossMarginFloorPct}`,
+        rationale: 'Sauce consumer brand economics require >=50% gross margin to absorb channel take-rates and acquisition costs.',
+      },
+      {
+        id: 'sauce_gate_val_cap',
+        label: `Entry valuation <= ₹${parameters.entryValuationCap} cr`,
+        ruleType: 'mandatory_gate',
+        expression: `entryPostMoney <= ${parameters.entryValuationCap}`,
+        rationale: 'Preserves early-stage ownership math on a ₹4–5 cr first cheque.',
+      },
+      {
+        id: 'sauce_gate_brand_ip',
+        label: 'Owns consumer brand / formulation / IP (not pure trading)',
+        ruleType: 'mandatory_gate',
+        expression: 'ownsBrandOrIp === true',
+        rationale: 'Consumer brand compounding requires owned IP or formulation rather than commodity reselling.',
+      },
+    ],
+    softPreferences: [
+      {
+        id: 'sauce_pref_payback',
+        label: `Customer acquisition payback within ${SAUCE_MANDATE.paybackMaxMonths} months`,
+        ruleType: 'soft_preference',
+        expression: `paybackMonths <= ${SAUCE_MANDATE.paybackMaxMonths}`,
+        rationale: 'Ensures marketing spend recycles into working capital within 12 months.',
+      },
+    ],
+    exploratoryHypotheses: [
+      {
+        id: 'sauce_hyp_qcom',
+        label: 'Quick commerce accelerates trial while owned brand/repeat defends contribution margin',
+        ruleType: 'exploratory_hypothesis',
+        expression: 'repeat_cohort_verified',
+        rationale: 'Tests whether quick-commerce discovery converts into repeat full-price purchases.',
+      },
+    ],
+    dataDependentConditions: [
+      {
+        id: 'sauce_cond_repeat',
+        label: 'Verify 12-month full-price repeat cohort before Series A follow-on',
+        triggerMetric: 'orders_per_customer_12m',
+        operator: '>=',
+        thresholdValue: '2.5',
+        actionIfMet: 'Advance to Investment Committee deep diligence',
+        actionIfFailed: 'Hold in Safe Bucket until organic repeat stabilizes',
+      },
+    ],
+    exclusions: [
+      {
+        id: 'sauce_excl_pure_b2b_saas',
+        label: 'Exclude enterprise B2B software and developer infrastructure',
+        ruleType: 'exclusion',
+        expression: 'exclude enterprise software / devtools',
+        rationale: 'Sauce.vc does not invest in B2B software or developer tools.',
+      },
+      {
+        id: 'sauce_excl_heavy_capex',
+        label: 'Exclude heavy industrial CapEx and unbranded commodity trading',
+        ruleType: 'exclusion',
+        expression: 'exclude pure unbranded trading / heavy industrial CapEx',
+        rationale: 'Outside early-stage capital-efficiency hurdle.',
+      },
+    ],
+    createdBy: 'sauce_workspace',
+    createdAt: now,
+    updatedAt: now,
+  };
 }

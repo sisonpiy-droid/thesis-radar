@@ -362,7 +362,7 @@ export function classifyIndustryVerticalV4(industry: string, subSector = ''): In
   if (/\b(marketplace|aggregator|classifieds|booking|two[- ]sided)\b/.test(text)) {
     return 'marketplace';
   }
-  if (/\b(snack|beverage|food|nutrition|fmcg|beauty|skincare|cosmetic|personal\s+care|d2c|consumer|apparel|fashion|coffee|tea|supplement|baby|wellness|toy|home\s+decor|mattress)\b/.test(text)) {
+  if (/\b(snacks?|beverages?|drinks?|foods?|nutrition|nutraceuticals?|electrolytes?|hydration|kombucha|probiotics?|protein|dairy|chocolates?|condiments?|spices?|fmcg|beauty|skincare|hair\s*care|oral\s*care|home\s*care|cosmetics?|personal\s+care|d2c|consumer(?:\s+brands?)?|apparel|fashion|footwear|eyewear|athleisure|luggage|coffee|tea|supplements?|bab(?:y|ies)|wellness|toys?|kids?\s+play|home\s+decor|mattress(?:es)?|packaged)\b/.test(text)) {
     return 'consumer_cpg';
   }
   return 'general_venture';
@@ -893,7 +893,8 @@ export async function searchOpenAlex(
     cacheKey,
     CACHE_TTL_ACADEMIC_MS,
     async () => {
-      const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}&sort=cited_by_count:desc`;
+      const minPubYear = Math.max(2020, new Date().getUTCFullYear() - 5);
+      const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=from_publication_date:${minPubYear}-01-01&per-page=${limit}&sort=relevance_score:desc`;
       const res = await fetchJsonWithGuard(url, {
         timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
         headers: {
@@ -984,7 +985,8 @@ export async function searchCrossRef(
     cacheKey,
     CACHE_TTL_ACADEMIC_MS,
     async () => {
-      const url = `https://api.crossref.org/works?query=${encodeURIComponent(query)}&rows=${limit}`;
+      const minPubYear = Math.max(2020, new Date().getUTCFullYear() - 5);
+      const url = `https://api.crossref.org/works?query=${encodeURIComponent(query)}&filter=from-pub-date:${minPubYear}&rows=${limit}`;
       const res = await fetchJsonWithGuard(url, {
         timeoutMs: opts?.timeoutMs ?? DEFAULT_PUBLIC_ADAPTER_TIMEOUT_MS,
         headers: {
@@ -1822,4 +1824,159 @@ export async function persistRetrievedSources(
   });
 
   return uniqueSources.length;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. Source Verification: Freshness, Topical Relevance & Geographic Ranking  */
+/* -------------------------------------------------------------------------- */
+
+const SOURCE_TOPIC_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'india', 'indian',
+  'united', 'states', 'global', 'market', 'industry', 'sector', 'thesis', 'investment',
+  'autonomous', 'research', 'study', 'report', 'brand', 'brands', 'company', 'companies',
+  'startup', 'startups', 'growth', 'size', 'share', 'analysis', 'clean', 'label', 'new',
+]);
+
+function extractMeaningfulTopicStems(text: string): string[] {
+  return Array.from(
+    new Set(
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !SOURCE_TOPIC_STOP_WORDS.has(w))
+        .map((w) => (w.length > 5 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+    )
+  );
+}
+
+function parseSourceYear(dateStr?: string): number | null {
+  if (!dateStr) return null;
+  const m = dateStr.match(/\b(19|20)\d{2}\b/);
+  return m ? Number(m[0]) : null;
+}
+
+/**
+ * Scores every retrieved source for:
+ *  - Data freshness (`fresh` <=2y, `aging` 3-5y, `stale` >5y)
+ *  - Topical relevance (0..100 against target industry/subSector stems)
+ *  - Geographic alignment (0..100; tags US SEC filings as global comparators on non-US theses)
+ *  - Effective authority score combining primary reliability, recency, topical & geo fit.
+ * Filters out clearly off-topic academic/web noise (e.g. unrelated 2012/2013 papers) while
+ * preserving user-uploaded primary documents unconditionally.
+ */
+export function scoreAndFilterSourcesV5(
+  items: RetrievedSourceItemV4[],
+  ctx: {
+    industry: string;
+    subSector?: string;
+    geography: string;
+    vertical?: IndustryVerticalV4;
+    referenceYear?: number;
+  }
+): {
+  rankedItems: RetrievedSourceItemV4[];
+  filteredOffTopicCount: number;
+} {
+  const refYear = ctx.referenceYear ?? new Date().getUTCFullYear();
+  const stems = extractMeaningfulTopicStems(`${ctx.industry} ${ctx.subSector || ''}`);
+  const geoLower = (ctx.geography || '').toLowerCase();
+  const isIndiaGeo = /\bindia\b/.test(geoLower);
+  const isUsGeo = /\b(united states|usa|\bus\b)\b/.test(geoLower);
+
+  const annotated: RetrievedSourceItemV4[] = [];
+  let filteredOffTopicCount = 0;
+
+  for (const item of items) {
+    const isUserPrimary = item.adapterKey === 'user_primary_upload' || item.category === 'primary_fieldwork_uploads';
+    const year = parseSourceYear(item.publishedDate);
+    const age = year ? Math.max(0, refYear - year) : null;
+    const freshnessTier: RetrievedSourceItemV4['freshnessTier'] =
+      age === null ? 'unknown' : age <= 2 ? 'fresh' : age <= 5 ? 'aging' : 'stale';
+
+    const blob = `${item.title} ${item.excerpt} ${item.publisher}`.toLowerCase();
+    const matchedStems = stems.filter((stem) => blob.includes(stem));
+    const topicalRelevanceScore = isUserPrimary
+      ? 100
+      : stems.length === 0
+        ? 70
+        : Math.min(100, Math.round((matchedStems.length / Math.min(stems.length, 3)) * 85 + (matchedStems.length > 0 ? 15 : 0)));
+
+    const isUsSecFiling =
+      item.adapterKey === 'sec_edgar_filings' ||
+      /securities and exchange commission/i.test(item.publisher);
+    const mentionsIndia = /\b(india|indian|bharat|fssai|bis|rbi|nse|bse|sebi|blinkit|zepto|swiggy|flipkart|rupee|inr|crore)\b/i.test(blob);
+
+    let geoAlignmentScore = 75;
+    if (isUserPrimary) {
+      geoAlignmentScore = 100;
+    } else if (isIndiaGeo) {
+      if (mentionsIndia) geoAlignmentScore = 100;
+      else if (isUsSecFiling) geoAlignmentScore = 32;
+      else geoAlignmentScore = 58;
+    } else if (isUsGeo) {
+      geoAlignmentScore = isUsSecFiling || /\b(u\.s\.|united states|american|fda|sec)\b/i.test(blob) ? 95 : 65;
+    }
+
+    // Filter out clearly off-topic academic/RSS noise (zero meaningful stem overlap on non-primary items)
+    const isAcademicOrRss =
+      item.adapterKey === 'openalex_academic' ||
+      item.adapterKey === 'crossref_scholarly' ||
+      item.adapterKey === 'public_rss_news';
+    if (!isUserPrimary && stems.length >= 2 && isAcademicOrRss && matchedStems.length === 0) {
+      filteredOffTopicCount += 1;
+      continue;
+    }
+    // Also filter stale (>5y) academic works with weak single-stem overlap (e.g., 2013 "Edible insects" matching "food")
+    if (!isUserPrimary && isAcademicOrRss && freshnessTier === 'stale' && topicalRelevanceScore < 65) {
+      filteredOffTopicCount += 1;
+      continue;
+    }
+
+    const isForeignComparator = isIndiaGeo && isUsSecFiling && !mentionsIndia;
+    const freshnessBonus =
+      freshnessTier === 'fresh' ? 14 : freshnessTier === 'aging' ? 0 : freshnessTier === 'stale' ? -36 : -6;
+    const geoBonus = Math.round((geoAlignmentScore - 60) * 0.55);
+    const topicBonus = Math.round((topicalRelevanceScore - 50) * 0.45);
+    const rawEffective = Math.round(item.reliabilityScore + freshnessBonus + geoBonus + topicBonus);
+    const effectiveAuthorityScore = Math.max(
+      5,
+      Math.min(isForeignComparator ? 78 : 100, rawEffective)
+    );
+
+    const nextMetadata: Record<string, unknown> = {
+      ...(item.metadata ?? {}),
+      freshnessTier,
+      topicalRelevanceScore,
+      geoAlignmentScore,
+      effectiveAuthorityScore,
+      ...(isForeignComparator ? { claimRelationship: 'global_comparator' } : {}),
+    };
+
+    annotated.push({
+      ...item,
+      freshnessTier,
+      topicalRelevanceScore,
+      geoAlignmentScore,
+      effectiveAuthorityScore,
+      metadata: nextMetadata,
+    });
+  }
+
+  // Fallback safeguard: if aggressive filtering dropped everything, keep highest-reliability original items
+  const finalList =
+    annotated.length > 0
+      ? annotated.sort(
+          (a, b) =>
+            (b.effectiveAuthorityScore ?? b.reliabilityScore) -
+              (a.effectiveAuthorityScore ?? a.reliabilityScore) ||
+            (b.geoAlignmentScore ?? 0) - (a.geoAlignmentScore ?? 0) ||
+            (b.topicalRelevanceScore ?? 0) - (a.topicalRelevanceScore ?? 0)
+        )
+      : items;
+
+  return {
+    rankedItems: finalList,
+    filteredOffTopicCount: annotated.length > 0 ? filteredOffTopicCount : 0,
+  };
 }

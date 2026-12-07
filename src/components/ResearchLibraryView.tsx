@@ -425,7 +425,7 @@ export function ResearchLibraryView({
                   Your workspace research library is currently empty
                 </div>
                 <p className="text-xs text-[#64748B] max-w-lg mx-auto leading-relaxed">
-                  Generate an autonomous thesis for any industry or clone the isolated Reference Study below to test custom assumptions and side-by-side comparisons.
+                  Generate an autonomous thesis for any industry or clone the isolated Reference Study above to test custom assumptions and side-by-side comparisons.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                     <button

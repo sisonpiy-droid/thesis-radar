@@ -23,6 +23,7 @@ import {
   persistRetrievedSources,
   queryLicensedProviderIfConfigured,
   routeSourcesForIndustry,
+  scoreAndFilterSourcesV5,
   searchCrossRef,
   searchGithubTechOnly,
   searchHackerNewsTechOnly,
@@ -579,7 +580,89 @@ function buildIndustrySpecificProfile(
     };
   }
 
-  // Consumer CPG, Marketplace, Deep Tech, Climate, General Venture
+  if (vertical === 'consumer_cpg') {
+    const isFoodBev = /\b(foods?|beverages?|drinks?|snacks?|nutrition|nutraceuticals?|electrolytes?|hydration|kombucha|probiotics?|protein|dairy|coffee|tea|chocolates?|spices?|condiments?|packaged)\b/i.test(
+      `${industry} ${subSector}`
+    );
+    return {
+      industryBoundaries: {
+        includedSubsectors: isFoodBev
+          ? [
+              `Clean-label / functional branded formulations in ${subSector || industry} (${geography})`,
+              'Ambient or shelf-stable repeat consumption SKUs built for quick commerce & modern trade',
+              'Owned brand IP with defensible taste/formulation repeat',
+            ]
+          : [
+              `Branded high-repeat consumer challengers in ${subSector || industry} (${geography})`,
+              'Category-defining SKUs with verified repeat replenishment and >50% gross margin headroom',
+            ],
+        excludedAdjacencies: [
+          'Unbranded private-label / white-label trading with <40% gross margin',
+          'Paid-ad dependent novelty D2C brands lacking verified 12-month full-price repeat',
+          'Perishable cold-chain operations with unsustainable reverse logistics / expiry RTV drag',
+        ],
+        valueChainLayers: [
+          'Upstream raw ingredients, flavours/actives & contract co-manufacturing (CMOs)',
+          `Formulation IP, brand positioning & packaging architecture in ${industry}`,
+          'Quick commerce (Blinkit/Zepto/Instamart), marketplaces, owned D2C & general trade distribution',
+        ],
+      },
+      customerSegments: [
+        {
+          segment: `Urban Tier-1 & Metro Repeat Consumers (${geography})`,
+          decisionMaker: 'Health- and quality-conscious household/individual buyer',
+          purchaseTrigger: 'Clean ingredients, daily habit utility, instant 10-minute quick-commerce availability',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: `Repeat-order cohort audit & blind taste/price-elasticity test in ${industry}`,
+        },
+        {
+          segment: 'Value-Conscious Mainstream Upgraders (Tier-1/2)',
+          decisionMaker: 'Household grocery shopper upgrading from legacy FMCG',
+          purchaseTrigger: 'Accessible trial pack price point, visible trust certifications, retail shelf visibility',
+          spendStatus: 'unknown_until_researched',
+          validationMethod: 'Price-pack architecture check across Blinkit/Amazon/modern trade shelves',
+        },
+      ],
+      regulatoryMap: {
+        title: isFoodBev
+          ? `Food Safety, Nutraceutical Claims & Packaged Goods Regime (${geography})`
+          : `Consumer Safety, Quality Certification & Labelling Regime (${geography})`,
+        governingBodies: isIndia
+          ? isFoodBev
+            ? [
+                'FSSAI (Food Safety and Standards Authority of India — Nutraceuticals & Functional Foods Regulations)',
+                'Legal Metrology (Packaged Commodities) Rules',
+                'ASCI (Advertising Standards Council of India — Health & Nutrition Claim Guidelines)',
+              ]
+            : [
+                'BIS (Bureau of Indian Standards — Mandatory QCO Product Certification)',
+                'Legal Metrology (Packaged Commodities) Rules',
+                'CCPA (Central Consumer Protection Authority)',
+              ]
+          : ['FDA / FTC Consumer Product Safety & Labelling Authorities'],
+        complianceRequirements: isFoodBev
+          ? [
+              'FSSAI product approval / nutraceutical category licensing & batch lab COA testing',
+              'Substantiated front-of-pack nutritional & clean-label claims (zero misleading sugar/protein claims)',
+              'Shelf-life stability & dark-store expiry compliance (typically >=70% remaining shelf life at warehouse inwarding)',
+            ]
+          : [
+              'Mandatory BIS / product safety certification & batch quality testing',
+              'MRP, country-of-origin, and consumer labelling compliance under Legal Metrology',
+            ],
+        moatVsCostAssessment:
+          'Regulatory compliance screens out uncertified kitchen/grey-market entrants from quick commerce and modern trade, but functions as an operating floor rather than a moat against Hindustan Unilever, Tata Consumer, Nestle, or ITC.',
+      },
+      operatingMetrics: [
+        { key: 'net_order_value', label: 'Net Order Value / ASP', formula: 'MRP - Channel Discounts - GST', unit: 'currency/order', whyItMatters: 'Must absorb physical weight logistics, packaging & dark-store inwarding fees', requiredSourceCategories: ['pricing_channel_checks', 'primary_fieldwork_uploads'] },
+        { key: 'gross_margin_pct', label: 'Brand Gross Margin %', formula: '(Net Revenue - Landed Ingredients/BOM - Co-Man - Primary Packaging) / Net Revenue', unit: '%', whyItMatters: 'Consumer brands below 50% GM struggle to stay contribution-positive after 25–35% quick-commerce take + ads', requiredSourceCategories: ['public_company_disclosures', 'primary_fieldwork_uploads'] },
+        { key: 'orders_per_customer_12m', label: '12-Month Full-Price Repeat Rate', formula: 'Total Full-Price Orders in 12m / Cohort New Buyers', unit: 'orders/yr', whyItMatters: 'Separates true daily-habit consumer brands from one-time curiosity trial', requiredSourceCategories: ['primary_fieldwork_uploads', 'customer_reviews_sentiment'] },
+        { key: 'paid_cac', label: 'Blended & Paid CAC (incl. Q-Com Ads)', formula: '(Performance Ads + Quick-Commerce Search/Listing Spend) / Paid New Customers', unit: 'currency/customer', whyItMatters: 'Quick-commerce ad bidding inflates effective CAC unless organic brand pull compounds', requiredSourceCategories: ['quick_commerce_retail', 'primary_fieldwork_uploads'] },
+      ],
+    };
+  }
+
+  // Marketplace, Deep Tech, Climate, General Venture
   return {
     industryBoundaries: {
       includedSubsectors: [
@@ -626,6 +709,7 @@ export function buildDynamicResearchPlan(params: {
   geography?: string;
   researchMode?: ResearchModeV4;
   fundDna?: FundDnaMandateV4 | null;
+  archetypeHint?: BusinessModelArchetype;
 }): DynamicResearchPlanV4 {
   const industry = params.industry.trim();
   if (!industry) {
@@ -635,7 +719,15 @@ export function buildDynamicResearchPlan(params: {
   const geography = (params.geography || params.fundDna?.parameters.geographyFocus?.[0] || 'India').trim();
   const researchMode = normalizeResearchModeV4(params.researchMode);
   const modeBudget = RESEARCH_MODE_BUDGETS_V4[researchMode];
-  const vertical = classifyIndustryVerticalV4(industry, subSector);
+  let vertical = classifyIndustryVerticalV4(industry, subSector);
+  if (vertical === 'general_venture' && params.archetypeHint) {
+    if (params.archetypeHint === 'consumer_repeat_cpg') vertical = 'consumer_cpg';
+    else if (params.archetypeHint === 'b2b_saas') vertical = 'tech_software';
+    else if (params.archetypeHint === 'fintech_infra') vertical = 'fintech';
+    else if (params.archetypeHint === 'healthcare_bio') vertical = 'healthcare_bio';
+    else if (params.archetypeHint === 'marketplace') vertical = 'marketplace';
+    else if (params.archetypeHint === 'deep_tech_hardware') vertical = 'deep_tech_hardware';
+  }
   const archetype = mapVerticalToArchetypeV4(vertical);
   const sourcePlan = routeSourcesForIndustry(industry, geography, subSector);
   const profile = buildIndustrySpecificProfile(industry, subSector, geography, vertical);
@@ -1398,7 +1490,18 @@ export async function executeResearchLoopV4(params: {
     },
   });
 
-  const deduplication = deduplicateSyndicatedSources(bounded.result.rawSources);
+  const rawDedup = deduplicateSyndicatedSources(bounded.result.rawSources);
+  const scoredSources = scoreAndFilterSourcesV5(rawDedup.canonicalItems, {
+    industry: plan.industry,
+    subSector: plan.subSector,
+    geography: plan.geography,
+    vertical: plan.vertical,
+  });
+  const deduplication = {
+    ...rawDedup,
+    canonicalItems: scoredSources.rankedItems,
+    independentSourceCount: scoredSources.rankedItems.length,
+  };
   const observations = extractObservationsFromSources(deduplication.canonicalItems, currency, plan.geography);
   const observedVars = new Set(observations.map((o) => o.variableName));
 

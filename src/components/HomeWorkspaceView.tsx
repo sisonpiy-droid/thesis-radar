@@ -58,7 +58,7 @@ export interface ThesisSummaryCard {
   updatedAt?: string;
 }
 
-import { SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
+import { buildSauceFundDnaMandate, SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
 import { SauceBrandMark } from './sauce/SauceBrandMark';
 
 interface HomeWorkspaceViewProps {
@@ -478,6 +478,7 @@ export function HomeWorkspaceView({
       let receivedTerminal = false;
 
       try {
+        const sauceMandate = isSauceActive ? buildSauceFundDnaMandate() : undefined;
         const res = await fetch('/api/theses/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -487,6 +488,13 @@ export function HomeWorkspaceView({
             currency: geoMeta.currency,
             researchMode: params.depth,
             enableLivePublicDiscovery: true,
+            ...(sauceMandate
+              ? {
+                  businessModelArchetype: 'consumer_repeat_cpg',
+                  fundDna: sauceMandate,
+                  fundDnaMandate: sauceMandate,
+                }
+              : {}),
           }),
           signal: controller.signal,
         });

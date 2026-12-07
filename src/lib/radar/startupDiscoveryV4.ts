@@ -190,6 +190,30 @@ const PRESS_AND_DIRECTORY_HOSTS = new Set([
   'netlify.app',
   'google.com',
   'bing.com',
+  'indianstartupnews.com',
+  'kenresearch.com',
+  'imarcgroup.com',
+  'futuremarketinsights.com',
+  'marketsandmarkets.com',
+  'etfoodworld.com',
+  'retail4growth.com',
+  'fnbnews.com',
+  'startuppedia.in',
+  'startuptalky.com',
+  'analyticsindiamag.com',
+  'financialexpress.com',
+  'ndtv.com',
+  'hindustantimes.com',
+  'timesofindia.indiatimes.com',
+  'businesstoday.in',
+  'zeebiz.com',
+  'cnbctv18.com',
+  'precedenceresearch.com',
+  'verifiedmarketresearch.com',
+  'databridgemarketresearch.com',
+  'globenewswire.com',
+  'ibef.org',
+  'ficci.in',
 ]);
 
 const EXCLUDED_PUBLISHERS_AND_PLATFORMS = new Set([
@@ -263,6 +287,30 @@ const EXCLUDED_PUBLISHERS_AND_PLATFORMS = new Set([
   'crossref',
   'arxiv',
   'github',
+  'indianstartupnews',
+  'indian startup news',
+  'ken research',
+  'kenresearch',
+  'imarc',
+  'imarc group',
+  'future market insights',
+  'marketsandmarkets',
+  'etfoodworld',
+  'et foodworld',
+  'retail4growth',
+  'fnbnews',
+  'startuppedia',
+  'startuptalky',
+  'analytics india mag',
+  'financial express',
+  'business today',
+  'times of india',
+  'hindustan times',
+  'cnbc tv18',
+  'precedence research',
+  'verified market research',
+  'ibef',
+  'ficci',
 ]);
 
 const EXCLUDED_MEGA_CAP_INCUMBENTS = new Set([
@@ -673,7 +721,7 @@ const EXCLUDED_GENERIC_TERMS = new Set([
 ]);
 
 const LEADING_NON_ENTITY_PREFIX =
-  /^(?:The|A|An|In|On|At|By|For|With|From|Into|While|Where|When|Meanwhile|However|Moreover|Furthermore|Additionally|Also|Next|First|Second|Third|Finally|Notably|Specifically|Recently|Today|Now|Indian|Global|Local|Urban|Modern|Emerging|Leading|Top|Best|New|Fast[- ]growing|Early[- ]stage|[A-Z][a-z]+-based)\s+/;
+  /^(?:About|Home|Welcome\s+to|Shop|Buy|Official|Meet|Discover|Explore|Visit|Contact|Privacy|Terms|Why|How|Get|Try|Join|The|A|An|In|On|At|By|For|With|From|Into|While|Where|When|Meanwhile|However|Moreover|Furthermore|Additionally|Also|Next|First|Second|Third|Finally|Notably|Specifically|Recently|Today|Now|Indian|Global|Local|Urban|Modern|Emerging|Leading|Top(?:\s+\d+)?|Best(?:\s+\d+)?|List\s+of|New|Fast[- ]growing|Early[- ]stage|[A-Z][a-z]+-based)\s+/i;
 
 const GENERIC_FOUNDER_SUMMARY_PATTERNS = [
   /^Public website metadata only/i,
@@ -1983,6 +2031,13 @@ interface ResolvedCluster {
   compactNames: Set<string>;
 }
 
+function normalizeBrandRootAlias(compact: string): string {
+  const stripped = compact
+    .replace(/^(?:about|my|get|try|shop|buy|use|go|hey|the|drink|eat|official)/, '')
+    .replace(/(?:india|official|store|shop|foods?|beverages?|drinks?|labs?|tech|hq|co|in)$/, '');
+  return stripped.length >= 4 ? stripped : compact;
+}
+
 function collectDraftSignatures(d: CandidateDraft): {
   canonicalKey: string;
   domains: Set<string>;
@@ -1992,8 +2047,9 @@ function collectDraftSignatures(d: CandidateDraft): {
   nameKeys: Set<string>;
   compactNames: Set<string>;
 } {
+  const cleanedDisplayName = cleanExtractedCandidate(d.companyName) || d.companyName;
   const canonicalKey = canonicalizeStartupIdentity({
-    companyName: d.companyName,
+    companyName: cleanedDisplayName,
     websiteUrl: d.websiteUrl,
     githubRepo: d.githubRepo,
   });
@@ -2007,13 +2063,17 @@ function collectDraftSignatures(d: CandidateDraft): {
 
   const registerName = (raw?: string) => {
     if (!raw) return;
-    const trimmed = raw.trim();
+    const trimmed = cleanExtractedCandidate(raw) || raw.trim();
     if (!trimmed || /^https?:\/\//i.test(trimmed) || looksLikeBareDomainOrSlug(trimmed)) return;
     const key = canonicalizeNameString(trimmed);
     if (key && key !== 'unknown-entity') {
       nameKeys.add(key);
       const compact = key.replace(/[^a-z0-9]/g, '');
-      if (compact.length >= 4) compactNames.add(compact);
+      if (compact.length >= 4) {
+        compactNames.add(compact);
+        const rootAlias = normalizeBrandRootAlias(compact);
+        if (rootAlias.length >= 4) compactNames.add(rootAlias);
+      }
     }
   };
 
@@ -2030,7 +2090,11 @@ function collectDraftSignatures(d: CandidateDraft): {
       domains.add(dom.host);
       domainRoots.add(dom.rootToken);
       const compact = dom.rootToken.replace(/[^a-z0-9]/g, '');
-      if (compact.length >= 4) compactNames.add(compact);
+      if (compact.length >= 4) {
+        compactNames.add(compact);
+        const rootAlias = normalizeBrandRootAlias(compact);
+        if (rootAlias.length >= 4) compactNames.add(rootAlias);
+      }
     }
   };
 
@@ -2073,7 +2137,7 @@ function clustersOverlap(
     if (b.nameKeys.has(nk) || b.domainRoots.has(nk) || b.githubOrgs.has(nk)) return true;
   }
   for (const cn of a.compactNames) {
-    if (cn.length >= 5 && b.compactNames.has(cn)) return true;
+    if (cn.length >= 4 && b.compactNames.has(cn)) return true;
   }
   return false;
 }
@@ -2083,6 +2147,12 @@ function resolveAndMergeCandidateDrafts(drafts: CandidateDraft[]): Array<[string
 
   for (const d of drafts) {
     if (!d.companyName?.trim()) continue;
+    const cleanedName = cleanExtractedCandidate(d.companyName);
+    if (cleanedName && !isExcludedEntityName(cleanedName)) {
+      d.companyName = cleanedName;
+    } else if (isExcludedEntityName(d.companyName)) {
+      continue;
+    }
     const sig = collectDraftSignatures(d);
     const existing = clusters.find((c) => clustersOverlap(sig, c));
 
@@ -2329,14 +2399,23 @@ export async function discoverStartupsV4(
         if (!cleaned || isMegaCapIncumbent(cleaned.displayName)) continue;
         const form = typeof item.metadata?.form === 'string' ? item.metadata.form : '10-K';
         const isPreIpo = /^s-1/i.test(form);
+        const isTargetIndia = /\bindia\b/i.test(geography || '');
+        const filingMentionsIndia = /\b(india|indian|bharat|20-f)\b/i.test(`${item.title} ${item.excerpt}`);
+        const resolvedGeo =
+          isTargetIndia && !filingMentionsIndia
+            ? 'United States (Global SEC Comparator)'
+            : geography || 'United States';
         drafts.push({
           companyName: cleaned.displayName,
           aliases: cleaned.rawEntity !== cleaned.displayName ? [cleaned.rawEntity] : [],
           subCategory: subSector,
           stage: isPreIpo ? 'S-1 / Pre-IPO' : 'Public / SEC Filer',
-          geography: geography || 'United States',
+          geography: resolvedGeo,
           businessSummary: item.excerpt,
-          founderSummary: 'Statutory SEC EDGAR registrant — verify executive leadership and private comps.',
+          founderSummary:
+            isTargetIndia && !filingMentionsIndia
+              ? 'U.S. SEC EDGAR public comparator — outside India seed geography; verify local India peers separately.'
+              : 'Statutory SEC EDGAR registrant — verify executive leadership and private comps.',
           evidenceSources: [
             {
               sourceId: item.id,

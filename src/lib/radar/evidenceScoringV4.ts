@@ -535,6 +535,101 @@ function buildCompanyDecisionRationaleV5(params: {
     headlineReason = `Rejected after failing verified mandatory ${failedGates.length === 1 ? 'gate' : 'gates'} (${failedLabels}), overriding ${opportunityQuality !== null ? `${opportunityQuality}/100` : 'unrated'} attractiveness.`;
   }
 
+  const passedGates = gateChecks.filter((g) => g.status === 'passed');
+  const semanticTokens = Array.from(
+    new Set(
+      `${subject.sector} ${subject.subCategory || ''}`
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+    )
+  );
+  const descBlob = `${subject.companyName} ${subject.subCategory || ''} ${subject.businessSummary || ''}`.toLowerCase();
+  const conceptHits = semanticTokens.filter((t) => descBlob.includes(t)).length;
+  const conceptOverlapScore =
+    semanticTokens.length > 0 ? Math.min(100, Math.round((conceptHits / Math.min(semanticTokens.length, 4)) * 75 + 25)) : 60;
+  const thesisAlignmentScore = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        fundFit * 0.55 +
+          conceptOverlapScore * 0.25 +
+          (opportunityQuality ?? 55) * 0.2 -
+          failedGates.length * 18
+      )
+    )
+  );
+
+  const whyItMatched: string[] = [];
+  if (passedGates.length > 0) {
+    whyItMatched.push(
+      `Cleared ${passedGates.length} mandate gate(s): ${passedGates.slice(0, 3).map((g) => g.label).join('; ')}.`
+    );
+  }
+  for (const sf of strengthFactors.slice(0, 2)) {
+    whyItMatched.push(sf);
+  }
+  if (conceptHits > 0) {
+    whyItMatched.push(
+      `Direct sector & positioning alignment with "${subject.sector}" (${subject.geography}${subject.stage ? `, ${subject.stage}` : ''}).`
+    );
+  }
+  if (whyItMatched.length === 0) {
+    whyItMatched.push(
+      `Matched sector discovery scope for "${subject.sector}" (${subject.geography}); primary diligence required to substantiate thesis fit.`
+    );
+  }
+
+  const whyItDidNotMatch: string[] = [];
+  for (const g of failedGates) {
+    whyItDidNotMatch.push(`Mandate gate failed — ${g.label}: ${g.note}`);
+  }
+  for (const c of weakCriteria.slice(0, 2)) {
+    whyItDidNotMatch.push(`Weak ${c.criterionKey} (${c.criterionLabel}: ${c.score}/5): ${c.evidenceSummary.slice(0, 140)}`);
+  }
+  if (whyItDidNotMatch.length === 0 && disposition !== 'shortlisted') {
+    whyItDidNotMatch.push(
+      disposition === 'diligence_flag'
+        ? `Held pending primary verification — Evidence Confidence is ${evidenceConfidence}/100 across ${knownWeightPct}% weighted criteria.`
+        : `Opportunity Quality (${opportunityQuality ?? 'unrated'}/100) sits below shortlist cutoff (${shortlistThreshold}/100).`
+    );
+  }
+
+  const positiveSignals = [
+    ...strengthFactors.slice(0, 3),
+    ...passedGates.slice(0, 2).map((g) => `Mandate gate passed: ${g.label}`),
+  ];
+  const negativeSignals = [
+    ...failedGates.map((g) => `Failed gate: ${g.label} (${g.note})`),
+    ...weakCriteria.slice(0, 2).map((c) => `Low ${c.criterionKey} (${c.score}/5): ${c.criterionLabel}`),
+  ];
+  const missingInformation = Array.from(
+    new Set(
+      criterionEvaluations
+        .flatMap((c) => c.missingInformation)
+        .filter(Boolean)
+    )
+  ).slice(0, 6);
+  const keyAssumptions = [
+    ...(stealthProtected
+      ? ['Sparse-data protection applied: unverified criteria are held as U with uncertainty bounds rather than penalized as zeroes.']
+      : []),
+    ...(unknownGates.length > 0
+      ? [`${unknownGates.length} mandate gate(s) remain unverified pending primary disclosure (${unknownGates.slice(0, 3).map((g) => g.label).join(', ')}).`]
+      : []),
+    `Weighted across ${criterionEvaluations.length} configurable rubric criteria (shortlist >= ${shortlistThreshold}, safe bucket >= ${safeBucketFloor}).`,
+  ];
+  const confidenceLevel: 'High' | 'Medium' | 'Low' | 'Very low' =
+    evidenceConfidence >= 75
+      ? 'High'
+      : evidenceConfidence >= 50
+        ? 'Medium'
+        : evidenceConfidence >= 25
+          ? 'Low'
+          : 'Very low';
+
   return {
     disposition,
     headlineReason,
@@ -542,6 +637,14 @@ function buildCompanyDecisionRationaleV5(params: {
     riskOrGapFactors: riskOrGapFactors.slice(0, 8),
     attractivenessVsConfidenceNote,
     nextDiligenceActions,
+    thesisAlignmentScore,
+    whyItMatched: whyItMatched.slice(0, 4),
+    whyItDidNotMatch: whyItDidNotMatch.slice(0, 4),
+    positiveSignals: positiveSignals.slice(0, 5),
+    negativeSignals: negativeSignals.slice(0, 5),
+    missingInformation,
+    keyAssumptions,
+    confidenceLevel,
     ...(bringBackTrigger ? { bringBackTrigger } : {}),
   };
 }

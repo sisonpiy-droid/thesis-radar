@@ -47,6 +47,7 @@ import type {
   EvidenceGraphNode,
   RevisionProposal,
 } from '@/lib/platform/evidenceGraph';
+import { evaluateResearchQualityGateV5 } from '@/lib/radar/researchQualityGateV5';
 import {
   computeMarketSizingModel,
   computeUnitEconomicsModel,
@@ -355,6 +356,10 @@ export function ThesisReaderV3View({
     initialTab && VALID_READER_TABS.has(initialTab as ReaderTab)
       ? (initialTab as ReaderTab)
       : 'executive'
+  );
+  const qualityAudit = useMemo(
+    () => thesis.v5QualityAudit ?? evaluateResearchQualityGateV5(thesis),
+    [thesis]
   );
 
   useEffect(() => {
@@ -1684,6 +1689,97 @@ export function ThesisReaderV3View({
           {/* TAB 1: EXECUTIVE SUMMARY, CENTRAL THESIS, GEOGRAPHY, VALUE CHAIN & PLAY/SECTOR FRAMEWORK */}
           {readingMode !== 'partner_brief' && activeTab === 'executive' && (
         <div className="space-y-5">
+          {/* Chief Investment Research Reviewer Quality Control Gate */}
+          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A] font-medium">
+                  Chief Investment Research Reviewer · Quality Gate
+                </div>
+                <p className="text-xs text-[#27272A] mt-1 leading-relaxed max-w-3xl">
+                  {qualityAudit.reviewerSummary}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono text-xs font-semibold text-[#111318] tabular-nums px-2.5 py-1 rounded-lg bg-[#F4F2EC] border border-[#E2DFD7]">
+                  QA {qualityAudit.overallQualityScore}/100
+                </span>
+                <span
+                  className={`font-mono text-[10px] uppercase tracking-wider font-semibold px-2.5 py-1 rounded-lg border ${
+                    qualityAudit.readinessStatus === 'ic_ready'
+                      ? 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30'
+                      : qualityAudit.readinessStatus === 'needs_verification'
+                        ? 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30'
+                        : 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30'
+                  }`}
+                >
+                  {qualityAudit.readinessStatus === 'ic_ready'
+                    ? 'IC Ready'
+                    : qualityAudit.readinessStatus === 'needs_verification'
+                      ? 'Needs Verification'
+                      : 'Weak Research Flagged'}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {qualityAudit.checks.map((ch) => (
+                <div
+                  key={ch.checkId}
+                  title={ch.detail}
+                  className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-3 py-2 space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-medium text-[#27272A] truncate">{ch.label}</span>
+                    <span
+                      className={`font-mono text-[10px] font-semibold tabular-nums shrink-0 ${
+                        ch.status === 'pass'
+                          ? 'text-[#0F766E]'
+                          : ch.status === 'warn'
+                            ? 'text-[#B45309]'
+                            : 'text-[#B91C1C]'
+                      }`}
+                    >
+                      {ch.score}
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-[#71717A] line-clamp-2 leading-snug">{ch.detail}</p>
+                </div>
+              ))}
+            </div>
+
+            {qualityAudit.claimsRequiringVerification.length > 0 && (
+              <div className="pt-2 border-t border-[#ECEAE3] space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Claims &amp; Gaps Requiring Primary Verification ({qualityAudit.claimsRequiringVerification.length})
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {qualityAudit.claimsRequiringVerification.slice(0, 4).map((cv) => (
+                    <div
+                      key={cv.id}
+                      className="rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] px-3 py-2 text-[11px] space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[#111318]">{cv.area}</span>
+                        <span
+                          className={`font-mono text-[9.5px] uppercase px-1.5 py-0.5 rounded ${
+                            cv.priority === 'high'
+                              ? 'bg-[#B91C1C]/10 text-[#B91C1C]'
+                              : 'bg-[#B45309]/10 text-[#B45309]'
+                          }`}
+                        >
+                          {cv.priority}
+                        </span>
+                      </div>
+                      <p className="text-[#3F3F46] line-clamp-2">{cv.claimOrGap}</p>
+                      <p className="text-[10px] text-[#71717A]">Verify via: {cv.recommendedSource}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* 30-Second Partner Brief (v5ResearchDepth.thirtySecondBrief) */}
           {thesis.v5ResearchDepth?.thirtySecondBrief && (
             <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">

@@ -64,6 +64,7 @@ import {
   buildResearchDepthBriefV5,
   enrichResearchDepthWithGeminiV5,
 } from './researchDepthV5';
+import { evaluateResearchQualityGateV5 } from './researchQualityGateV5';
 import {
   buildDynamicResearchPlan,
   executeResearchLoopV4,
@@ -945,11 +946,13 @@ function collectPipelineTelemetryV5(params: {
   const modelsUsed = modelsSet.size > 0 ? [...modelsSet] : ['deterministic-local-v5'];
 
   const gatewayMode: PipelineTelemetryV5['gatewayMode'] =
-    gw?.gatewayMode === 'openrouter_google_only' ||
-    liveDirectCalls > 0 ||
-    (!disableLiveLlm && (isGeminiDirectConfigured() || isOpenRouterConfigured()))
-      ? 'openrouter_google_only'
-      : 'deterministic_local';
+    !disableLiveLlm && isGeminiDirectConfigured()
+      ? 'gemini_direct_primary'
+      : gw?.gatewayMode === 'openrouter_google_only' ||
+          liveDirectCalls > 0 ||
+          (!disableLiveLlm && isOpenRouterConfigured())
+        ? 'openrouter_google_only'
+        : 'deterministic_local';
 
   return {
     totalElapsedMs,
@@ -999,6 +1002,7 @@ async function handlePlanResearch(ctx: StepExecutionContext): Promise<StepExecut
     geography,
     researchMode,
     fundDna: activeFundDna ?? undefined,
+    archetypeHint: input.businessModelArchetype,
   });
 
   const allQueries = [
@@ -1226,6 +1230,13 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
       period: item.publishedDate.slice(0, 10),
       url: item.url,
       reliability: item.reliabilityScore,
+      freshnessTier: item.freshnessTier,
+      topicalRelevanceScore: item.topicalRelevanceScore,
+      geoAlignmentScore: item.geoAlignmentScore,
+      claimRelationship:
+        item.metadata?.claimRelationship === 'global_comparator'
+          ? 'global_comparator'
+          : 'supports',
     });
   }
 
@@ -2368,6 +2379,8 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   };
 
   thesis.analystIcPrepPack = buildAnalystIcPrepPack(thesis);
+  // Chief Investment Research Reviewer Quality Gate: audit reliability, freshness, relevance, entity hygiene & consistency
+  thesis.v5QualityAudit = evaluateResearchQualityGateV5(thesis);
 
   const stepPrincipal = buildStepPrincipal(ctx);
 

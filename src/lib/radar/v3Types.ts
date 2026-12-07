@@ -14,6 +14,7 @@ import type {
   ResearchDepthBriefV5,
   ResearchExecutionResultV4,
   ResearchModeV4,
+  ResearchQualityAuditV5,
   ThesisAssassinationReportV4,
   UniverseScoringReportV4,
 } from './v4Types';
@@ -507,6 +508,10 @@ export interface EvidenceRegisterItem {
   url?: string;
   reliability?: number;
   status?: 'active' | 'contradicted' | 'user_verified';
+  freshnessTier?: 'fresh' | 'aging' | 'stale' | 'unknown';
+  topicalRelevanceScore?: number;
+  geoAlignmentScore?: number;
+  claimRelationship?: 'supports' | 'contextualizes' | 'contradicts' | 'global_comparator';
 }
 
 export interface RevisionLogEntry {
@@ -812,6 +817,8 @@ export interface ThesisDocument {
   v5MandateAlignment?: MandateAlignmentReportV5;
   v5DevilsAdvocate?: DevilsAdvocateReviewV5;
   v5Telemetry?: PipelineTelemetryV5;
+  /** Chief Investment Research Reviewer Quality Gate Audit */
+  v5QualityAudit?: ResearchQualityAuditV5;
 }
 
 /* -------------------------------------------------------------------------- */

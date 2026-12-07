@@ -43,7 +43,7 @@ interface FundDnaLaunchContext {
   safeBucketFloor?: number;
 }
 
-import { SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
+import { buildSauceFundDnaMandate, SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
 import { SauceBrandMark } from './sauce/SauceBrandMark';
 
 interface NewThesisWizardViewProps {
@@ -438,6 +438,9 @@ export function NewThesisWizardView({
 
     const assumptionPayload = buildExplicitAssumptionOverrides();
 
+    const effectiveMandate =
+      selectedMandate ?? (isSauceActive ? buildSauceFundDnaMandate() : undefined);
+
     return {
       industry: industry.trim(),
       subSector: subSector.trim(),
@@ -446,10 +449,10 @@ export function NewThesisWizardView({
       currency,
       researchMode,
       ...assumptionPayload,
-      fundDna: selectedMandate ?? undefined,
-      fundDnaMandate: selectedMandate ?? undefined,
+      fundDna: effectiveMandate,
+      fundDnaMandate: effectiveMandate,
       fundParameters: {
-        fundName: selectedMandate?.parameters.fundName || 'Active Investment Workspace',
+        fundName: effectiveMandate?.parameters.fundName || 'Active Investment Workspace',
         currency,
         checkSize,
         entryPostMoney,

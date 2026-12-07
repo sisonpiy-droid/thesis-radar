@@ -104,6 +104,14 @@ export interface RetrievedSourceItemV4 {
   contentHash: string;
   syndicationGroupId?: string;
   isSyndicatedCopy?: boolean;
+  /** Data freshness classification relative to current date */
+  freshnessTier?: 'fresh' | 'aging' | 'stale' | 'unknown';
+  /** 0..100 topical alignment score against target industry & subsector */
+  topicalRelevanceScore?: number;
+  /** 0..100 geographic alignment score against target thesis geography */
+  geoAlignmentScore?: number;
+  /** Effective ranking score combining authority, freshness, topical & geo fit */
+  effectiveAuthorityScore?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -907,7 +915,7 @@ export interface PipelineTelemetryV5 {
   promptTokens: number;
   completionTokens: number;
   estimatedCostUsd: number;
-  gatewayMode: 'openrouter_google_only' | 'deterministic_local';
+  gatewayMode: 'gemini_direct_primary' | 'openrouter_google_only' | 'deterministic_local';
   modelsUsed: string[];
 }
 
@@ -919,4 +927,59 @@ export interface CompanyDecisionRationaleV5 {
   attractivenessVsConfidenceNote: string;
   nextDiligenceActions: string[];
   bringBackTrigger?: string;
+  /** Semantic thesis-to-company alignment score (0..100) beyond raw keyword overlap */
+  thesisAlignmentScore?: number;
+  /** Explicit cited reasons explaining WHY this startup matches the thesis & fund mandate */
+  whyItMatched?: string[];
+  /** Explicit reasons explaining WHY it did not match, was demoted, or carries rejection risk */
+  whyItDidNotMatch?: string[];
+  /** Verified / structured positive investment signals */
+  positiveSignals?: string[];
+  /** Verified / structured negative or risk signals */
+  negativeSignals?: string[];
+  /** Explicit missing diligence information required to tighten score confidence */
+  missingInformation?: string[];
+  /** Explicit assumptions embedded in the current evaluation */
+  keyAssumptions?: string[];
+  /** Plain-language confidence classification derived from evidenceConfidence */
+  confidenceLevel?: 'High' | 'Medium' | 'Low' | 'Very low';
+}
+
+export interface ResearchQualityCheckV5 {
+  checkId:
+    | 'source_reliability'
+    | 'evidence_freshness'
+    | 'topical_geo_relevance'
+    | 'evidence_coverage'
+    | 'entity_hygiene'
+    | 'internal_consistency'
+    | 'analytical_depth'
+    | 'claim_verification';
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  score: number; // 0..100
+  detail: string;
+}
+
+export interface ClaimVerificationTargetV5 {
+  id: string;
+  area: string;
+  claimOrGap: string;
+  reasonFlagged: string;
+  recommendedSource: string;
+  priority: 'high' | 'medium';
+}
+
+export interface ResearchQualityAuditV5 {
+  auditedAt: string;
+  overallQualityScore: number; // 0..100
+  readinessStatus: 'ic_ready' | 'needs_verification' | 'weak_research_flagged';
+  reviewerSummary: string;
+  freshSourcesPct: number;
+  staleSourcesCount: number;
+  primaryAuthorityPct: number;
+  suspectedEntityIssuesCount: number;
+  checks: ResearchQualityCheckV5[];
+  flaggedWeaknesses: string[];
+  claimsRequiringVerification: ClaimVerificationTargetV5[];
 }

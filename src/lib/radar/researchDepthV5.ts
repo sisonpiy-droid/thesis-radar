@@ -214,6 +214,8 @@ function matchEvidenceIds(
   const matched = evidenceRegister
     .filter((ev) => {
       if (!allowUnknown && ev.tag === 'U') return false;
+      if (ev.freshnessTier === 'stale') return false;
+      if (ev.topicalRelevanceScore !== undefined && ev.topicalRelevanceScore < 25) return false;
       return pattern.test(`${ev.claim} ${ev.source}`);
     })
     .sort((a, b) => tagRank(b.tag) - tagRank(a.tag));
@@ -2144,7 +2146,8 @@ export function buildResearchDepthBriefV5(
       ? ` (modeled base leader SOM ${fmtMoney(fp, baseSom)}; ${targetScaleStr} requires ${baseSamShare}% like-for-like SAM share)`
       : ` (targeting ${targetScaleStr} leader scale over ${fp.horizonYears}y, pending verified bottom-up SAM)`;
 
-  const oneSentenceHypothesis = `In ${geography}, deploying ${checkStr} at <=${entryStr} post-money into ${industry}${subSector && subSector !== industry ? ` (${subSector})` : ''} clears ${fp.fundName} venture hurdles ONLY if a challenger captures the ${bp.highCaptureLayerShort} profit pool with verified cohort retention rather than subsidizing commoditized ${bp.lowTrapLayerShort}${scaleQualifier}.`;
+  const lowTrapPhrase = bp.lowTrapLayerShort.replace(/^commoditized\s+/i, '');
+  const oneSentenceHypothesis = `In ${geography}, deploying ${checkStr} at <=${entryStr} post-money into ${industry}${subSector && subSector !== industry ? ` (${subSector})` : ''} clears ${fp.fundName} venture hurdles ONLY if a challenger captures the ${bp.highCaptureLayerShort} profit pool with verified cohort retention rather than subsidizing commoditized ${lowTrapPhrase}${scaleQualifier}.`;
 
   const whyNowDrivers: ResearchDepthBriefV5['thirtySecondBrief']['whyNowDrivers'] =
     bp.whyNowTemplates.map((tmpl) => {
