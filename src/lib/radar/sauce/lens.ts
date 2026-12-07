@@ -3,7 +3,7 @@
 // Pure functions only, so they are testable and nothing here is estimated.
 
 import type { FundDnaMandateV4, FundDnaParameters23 } from '../v4Types';
-import { DEFAULT_SEVEN_CRITERIA } from '../rubricStudio';
+import { DEFAULT_SEVEN_CRITERIA } from '../v3Types';
 
 export const SAUCE_MANDATE = {
   firm: 'Sauce.vc',
