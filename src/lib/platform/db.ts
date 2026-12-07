@@ -361,6 +361,9 @@ let pgConsecutiveFailures = 0;
 let pgAppliedMigrations: string[] = [];
 let pgRetryAfterMs = 0;
 
+let activePgSource: ResolvedPgConfig['source'] = 'none';
+let activePgHost: string | null = null;
+
 interface ResolvedPgConfig {
   url: string;
   source:
@@ -373,29 +376,40 @@ interface ResolvedPgConfig {
   host: string | null;
 }
 
-function resolvePostgresConnectionInfo(): ResolvedPgConfig {
+function resolvePostgresCandidates(): ResolvedPgConfig[] {
   const candidates: Array<{
     source: Exclude<ResolvedPgConfig['source'], 'none'>;
     raw: string | undefined;
   }> = [
     { source: 'PRIMARY_DATABASE_URL', raw: process.env.PRIMARY_DATABASE_URL },
-    { source: 'PRIMARY_POSTGRES_URL', raw: process.env.PRIMARY_POSTGRES_URL },
+    // Prefer Supavisor session pooler (:5432) ahead of transaction pooler (:6543) to avoid shared-node EMAXCONN
     { source: 'PRIMARY_POSTGRES_URL_NON_POOLING', raw: process.env.PRIMARY_POSTGRES_URL_NON_POOLING },
+    { source: 'PRIMARY_POSTGRES_URL', raw: process.env.PRIMARY_POSTGRES_URL },
     { source: 'DATABASE_URL', raw: process.env.DATABASE_URL },
     { source: 'POSTGRES_URL', raw: process.env.POSTGRES_URL },
   ];
+  const out: ResolvedPgConfig[] = [];
+  const seen = new Set<string>();
   for (const c of candidates) {
     const trimmed = c.raw?.trim();
-    if (!trimmed) continue;
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
     let host: string | null = null;
     try {
       host = new URL(trimmed).hostname;
     } catch {
       host = null;
     }
-    return { url: trimmed, source: c.source, host };
+    out.push({ url: trimmed, source: c.source, host });
   }
-  return { url: '', source: 'none', host: null };
+  return out;
+}
+
+function resolvePostgresConnectionInfo(): ResolvedPgConfig {
+  if (activeDb?.kind === 'postgresql' && activePgUrl) {
+    return { url: activePgUrl, source: activePgSource, host: activePgHost };
+  }
+  return resolvePostgresCandidates()[0] ?? { url: '', source: 'none', host: null };
 }
 
 function getPoolStats(): DatabasePoolStats | null {
@@ -669,10 +683,12 @@ function preparePgPoolOptions(connectionString: string): {
 async function createPostgresAdapter(connectionString: string): Promise<RelationalDb> {
   const { Pool: PgPool } = await import('pg');
   const pgOpts = preparePgPoolOptions(connectionString);
+  const isServerless = Boolean(process.env.VERCEL);
+  const configuredMax = Number(process.env.PG_POOL_MAX || (isServerless ? 2 : 6));
   const pool = new PgPool({
     connectionString: pgOpts.connectionString,
-    max: Number(process.env.PG_POOL_MAX || 6),
-    idleTimeoutMillis: 20_000,
+    max: isServerless ? Math.min(2, Math.max(1, configuredMax)) : Math.max(1, configuredMax),
+    idleTimeoutMillis: isServerless ? 5_000 : 20_000,
     connectionTimeoutMillis: 8_000,
     allowExitOnIdle: true,
     ssl: pgOpts.ssl,
@@ -777,46 +793,55 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
   return adapter;
 }
 
-async function connectPostgresWithRetry(pgUrl: string): Promise<RelationalDb> {
-  const maxAttempts = 2;
+async function connectPostgresWithFailover(
+  candidates: ResolvedPgConfig[]
+): Promise<{ adapter: RelationalDb; chosen: ResolvedPgConfig }> {
   let lastErr: unknown = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await createPostgresAdapter(pgUrl);
-    } catch (err) {
-      lastErr = err;
-      if (isPermanentPgError(err) || attempt === maxAttempts) {
-        throw err;
+  for (const cand of candidates) {
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const adapter = await createPostgresAdapter(cand.url);
+        return { adapter, chosen: cand };
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const failFast = isPermanentPgError(err) || /EMAXCONN|max client connections/i.test(msg);
+        if (failFast || attempt === maxAttempts) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 300 * attempt));
       }
-      await new Promise((r) => setTimeout(r, 350 * attempt));
     }
   }
   throw lastErr;
 }
 
 export async function getDb(opts?: { forceRetry?: boolean }): Promise<RelationalDb> {
-  const pgCfg = resolvePostgresConnectionInfo();
-  const pgUrl = pgCfg.url;
+  const candidates = resolvePostgresCandidates();
+  const primaryUrl = candidates[0]?.url ?? '';
   if (opts?.forceRetry) {
     pgRetryAfterMs = 0;
   }
-  if (pgUrl && Date.now() >= pgRetryAfterMs) {
-    if (activeDb && activeDb.kind === 'postgresql' && activePgUrl === pgUrl) {
+  if (candidates.length > 0 && Date.now() >= pgRetryAfterMs) {
+    if (activeDb && activeDb.kind === 'postgresql' && candidates.some((c) => c.url === activePgUrl)) {
       return activeDb;
     }
-    if (pgInitPromise && activePgUrl === pgUrl) {
+    if (pgInitPromise) {
       return pgInitPromise;
     }
-    if (activePgPool && activePgUrl !== pgUrl) {
+    if (activePgPool && !candidates.some((c) => c.url === activePgUrl)) {
       await activePgPool.end().catch(() => undefined);
       activePgPool = null;
       activeDb = null;
     }
-    activePgUrl = pgUrl;
     lastPgError = null;
-    const init = connectPostgresWithRetry(pgUrl)
-      .then((adapter) => {
+    const init = connectPostgresWithFailover(candidates)
+      .then(({ adapter, chosen }) => {
         activeDb = adapter;
+        activePgUrl = chosen.url;
+        activePgSource = chosen.source;
+        activePgHost = chosen.host;
         pgRetryAfterMs = 0;
         lastPgConnectedAt = new Date().toISOString();
         pgConsecutiveFailures = 0;
@@ -830,6 +855,8 @@ export async function getDb(opts?: { forceRetry?: boolean }): Promise<Relational
         lastPgErrorAt = new Date().toISOString();
         pgConsecutiveFailures += 1;
         activePgUrl = '';
+        activePgSource = 'none';
+        activePgHost = null;
         // Back off 60s on quota/permanent errors, 15s on transient network errors
         pgRetryAfterMs = Date.now() + (isPermanentPgError(err) ? 60_000 : 15_000);
         // Graceful runtime degradation when external Postgres hits quota/outage while keeping
@@ -850,7 +877,7 @@ export async function getDb(opts?: { forceRetry?: boolean }): Promise<Relational
   }
 
   // Fail closed when strict production DB mode is explicitly requested and no Postgres URL is configured
-  if (!pgUrl && process.env.ASCENSION_STRICT_DB === '1') {
+  if (!primaryUrl && process.env.ASCENSION_STRICT_DB === '1') {
     throw new Error(
       'DATABASE_NOT_CONFIGURED: PostgreSQL DATABASE_URL is required when ASCENSION_STRICT_DB=1.'
     );
@@ -973,6 +1000,8 @@ export const getRelationalDb = getDb;
 export async function resetDbConnectionForTest(): Promise<void> {
   pgInitPromise = null;
   sqliteInitPromise = null;
+  activePgSource = 'none';
+  activePgHost = null;
   if (activePgPool) {
     await activePgPool.end().catch(() => undefined);
     activePgPool = null;

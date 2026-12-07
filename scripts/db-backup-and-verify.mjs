@@ -20,8 +20,8 @@ const outFile = args[1] || `backup-thesisradar-${new Date().toISOString().replac
 
 const rawConnStr = (
   process.env.PRIMARY_DATABASE_URL ||
-  process.env.PRIMARY_POSTGRES_URL ||
   process.env.PRIMARY_POSTGRES_URL_NON_POOLING ||
+  process.env.PRIMARY_POSTGRES_URL ||
   process.env.DATABASE_URL ||
   process.env.POSTGRES_URL ||
   ''
