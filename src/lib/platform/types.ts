@@ -85,7 +85,13 @@ export interface DatabaseStatus {
   durableProduction: boolean;
   schemaVersion: string;
   writeIntegrityMode?: WriteIntegrityMode;
-  connectionSource?: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL' | 'none';
+  connectionSource?:
+    | 'PRIMARY_DATABASE_URL'
+    | 'PRIMARY_POSTGRES_URL'
+    | 'PRIMARY_POSTGRES_URL_NON_POOLING'
+    | 'DATABASE_URL'
+    | 'POSTGRES_URL'
+    | 'none';
   connectionHost?: string | null;
   lastConnectedAt?: string | null;
   lastErrorCode?: string | null;

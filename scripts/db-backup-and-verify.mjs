@@ -18,14 +18,29 @@ const args = process.argv.slice(2);
 const mode = args[0] || '--check';
 const outFile = args[1] || `backup-thesisradar-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
 
-const connStr = (process.env.PRIMARY_DATABASE_URL || process.env.DATABASE_URL || '').trim();
-if (!connStr) {
-  console.error('ERROR: Set PRIMARY_DATABASE_URL or DATABASE_URL before running this script.');
+const rawConnStr = (
+  process.env.PRIMARY_DATABASE_URL ||
+  process.env.PRIMARY_POSTGRES_URL ||
+  process.env.PRIMARY_POSTGRES_URL_NON_POOLING ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  ''
+).trim();
+if (!rawConnStr) {
+  console.error('ERROR: Set PRIMARY_DATABASE_URL, PRIMARY_POSTGRES_URL, or DATABASE_URL before running this script.');
   process.exit(1);
 }
 
-const parsed = new URL(connStr);
+const parsed = new URL(rawConnStr);
 const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+const isSupabase = parsed.hostname.toLowerCase().includes('.supabase.com') || parsed.hostname.toLowerCase().includes('.supabase.co');
+let connStr = rawConnStr;
+if (isSupabase) {
+  const cleaned = new URL(rawConnStr);
+  cleaned.searchParams.delete('sslmode');
+  cleaned.searchParams.delete('supa');
+  connStr = cleaned.toString();
+}
 
 async function connectClient() {
   const client = new Client({

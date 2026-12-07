@@ -5,23 +5,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
-if (!databaseUrl) {
+const rawDatabaseUrl = (
+  process.env.PRIMARY_DATABASE_URL ||
+  process.env.PRIMARY_POSTGRES_URL ||
+  process.env.PRIMARY_POSTGRES_URL_NON_POOLING ||
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  ''
+).trim();
+if (!rawDatabaseUrl) {
   console.log(
-    '[db:migrate] DATABASE_URL not set. Local dev/test initializes normalized SQLite (0002 + 0003 V4 schema) automatically. Set DATABASE_URL (e.g., Neon PostgreSQL) to apply PostgreSQL migrations.'
+    '[db:migrate] No PostgreSQL URL configured. Local dev/test initializes normalized SQLite (0002 + 0003 V4 schema) automatically. Set PRIMARY_POSTGRES_URL or DATABASE_URL to apply PostgreSQL migrations.'
   );
   process.exit(0);
 }
 
-const isLocal = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
-const isNeon = databaseUrl.includes('.neon.tech') || databaseUrl.includes('sslmode=require');
+let databaseUrl = rawDatabaseUrl;
+let hostname = '';
+try {
+  const u = new URL(rawDatabaseUrl);
+  hostname = u.hostname.toLowerCase();
+  if (hostname.includes('.supabase.com') || hostname.includes('.supabase.co')) {
+    u.searchParams.delete('sslmode');
+    u.searchParams.delete('supa');
+    databaseUrl = u.toString();
+  }
+} catch {
+  // leave rawDatabaseUrl as-is
+}
+
+const isLocal = hostname === 'localhost' || hostname === '127.0.0.1';
+const isNeon = hostname.includes('.neon.tech');
 
 const pool = new Pool({
   connectionString: databaseUrl,
   max: Number(process.env.PG_POOL_MAX || 5),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
-  ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
+  ssl: isLocal ? undefined : { rejectUnauthorized: isNeon },
 });
 
 const migrationsDir = path.join(process.cwd(), 'db', 'migrations');

@@ -363,16 +363,24 @@ let pgRetryAfterMs = 0;
 
 interface ResolvedPgConfig {
   url: string;
-  source: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL' | 'none';
+  source:
+    | 'PRIMARY_DATABASE_URL'
+    | 'PRIMARY_POSTGRES_URL'
+    | 'PRIMARY_POSTGRES_URL_NON_POOLING'
+    | 'DATABASE_URL'
+    | 'POSTGRES_URL'
+    | 'none';
   host: string | null;
 }
 
 function resolvePostgresConnectionInfo(): ResolvedPgConfig {
   const candidates: Array<{
-    source: 'PRIMARY_DATABASE_URL' | 'DATABASE_URL' | 'POSTGRES_URL';
+    source: Exclude<ResolvedPgConfig['source'], 'none'>;
     raw: string | undefined;
   }> = [
     { source: 'PRIMARY_DATABASE_URL', raw: process.env.PRIMARY_DATABASE_URL },
+    { source: 'PRIMARY_POSTGRES_URL', raw: process.env.PRIMARY_POSTGRES_URL },
+    { source: 'PRIMARY_POSTGRES_URL_NON_POOLING', raw: process.env.PRIMARY_POSTGRES_URL_NON_POOLING },
     { source: 'DATABASE_URL', raw: process.env.DATABASE_URL },
     { source: 'POSTGRES_URL', raw: process.env.POSTGRES_URL },
   ];
@@ -631,17 +639,43 @@ function normalizePgParams(params: unknown[] = []): unknown[] {
   return params.map((p) => (p instanceof Date ? p.toISOString() : p));
 }
 
+function preparePgPoolOptions(connectionString: string): {
+  connectionString: string;
+  ssl: undefined | { rejectUnauthorized: boolean };
+} {
+  let cleanUrl = connectionString;
+  let hostname = '';
+  try {
+    const u = new URL(connectionString);
+    hostname = u.hostname.toLowerCase();
+    const isSupabase = hostname.includes('.supabase.com') || hostname.includes('.supabase.co');
+    if (isSupabase) {
+      // Strip sslmode/supa params so pg v8 does not override ssl.rejectUnauthorized=false on Supavisor pooler certs
+      u.searchParams.delete('sslmode');
+      u.searchParams.delete('supa');
+      cleanUrl = u.toString();
+    }
+  } catch {
+    // Keep original connectionString if URL parsing fails
+  }
+  const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+  const isNeon = hostname.includes('.neon.tech') || connectionString.includes('.neon.tech');
+  return {
+    connectionString: cleanUrl,
+    ssl: isLocal ? undefined : { rejectUnauthorized: isNeon },
+  };
+}
+
 async function createPostgresAdapter(connectionString: string): Promise<RelationalDb> {
   const { Pool: PgPool } = await import('pg');
-  const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
-  const isNeon = connectionString.includes('.neon.tech') || connectionString.includes('sslmode=require');
+  const pgOpts = preparePgPoolOptions(connectionString);
   const pool = new PgPool({
-    connectionString,
+    connectionString: pgOpts.connectionString,
     max: Number(process.env.PG_POOL_MAX || 6),
     idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 4_000,
+    connectionTimeoutMillis: 8_000,
     allowExitOnIdle: true,
-    ssl: isLocal ? undefined : { rejectUnauthorized: isNeon ? true : false },
+    ssl: pgOpts.ssl,
   });
 
   // Fast-path Neon/Postgres cold start: check already-applied migrations in a single query
