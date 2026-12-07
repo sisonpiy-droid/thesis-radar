@@ -118,6 +118,7 @@ async function sha1Key(text: string): Promise<string> {
 
 export function ThesisTrackerView({
   theses,
+  referenceCase,
   isCloningRef = false,
   onOpenThesis,
   onCreateNew,
@@ -125,14 +126,35 @@ export function ThesisTrackerView({
   onOpenReference,
 }: {
   theses: ThesisSummaryCard[];
+  referenceCase?: ThesisSummaryCard;
   isCloningRef?: boolean;
   onOpenThesis: (id: string) => void;
   onCreateNew?: () => void;
   onCloneReference?: () => void;
   onOpenReference?: () => void;
 }) {
+  const selectableTheses = React.useMemo(() => {
+    const map = new Map<string, ThesisSummaryCard>();
+    // Put session-cached theses first, then canonical reference benchmark, then server list
+    const sessionBacked: ThesisSummaryCard[] = [];
+    const serverOnly: ThesisSummaryCard[] = [];
+    for (const t of theses) {
+      if (getCachedSessionThesis(t.id)) sessionBacked.push(t);
+      else serverOnly.push(t);
+    }
+    for (const t of sessionBacked) map.set(t.id, t);
+    if (referenceCase) map.set(referenceCase.id, referenceCase);
+    for (const t of serverOnly) {
+      if (!map.has(t.id)) map.set(t.id, t);
+    }
+    return Array.from(map.values());
+  }, [theses, referenceCase]);
+
   const preferredInitialId =
-    theses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ?? theses[0]?.id ?? '';
+    selectableTheses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ??
+    referenceCase?.id ??
+    selectableTheses[0]?.id ??
+    '';
   const [thesisId, setThesisId] = useState<string>(preferredInitialId);
   const [data, setData] = useState<Payload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
@@ -240,7 +262,7 @@ export function ThesisTrackerView({
   }, []);
 
   useEffect(() => {
-    if (theses.length === 0) {
+    if (selectableTheses.length === 0) {
       if (thesisId) {
         setThesisId('');
         setData(null);
@@ -250,11 +272,14 @@ export function ThesisTrackerView({
       }
       return;
     }
-    if (!thesisId || !theses.some((t) => t.id === thesisId)) {
-      const preferred = theses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ?? theses[0].id;
+    if (!thesisId || !selectableTheses.some((t) => t.id === thesisId)) {
+      const preferred =
+        selectableTheses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ??
+        referenceCase?.id ??
+        selectableTheses[0].id;
       setThesisId(preferred);
     }
-  }, [theses, thesisId]);
+  }, [selectableTheses, thesisId, referenceCase?.id]);
   useEffect(() => { void load(thesisId); }, [thesisId, load]);
 
   async function act(body: Record<string, unknown>) {
@@ -416,19 +441,21 @@ export function ThesisTrackerView({
             A thesis stays useful only while it can still be proven wrong. Mark each falsification condition as you test it, log catalysts, and record why conviction moved.
           </p>
         </div>
-        {theses.length > 0 && (
+        {selectableTheses.length > 0 && (
           <label className="text-xs text-[#3F4542]">
             Thesis
             <select className={`${field} mt-1 min-w-[16rem]`} value={thesisId} onChange={(e) => setThesisId(e.target.value)}>
-              {theses.map((t) => (
-                <option key={t.id} value={t.id}>{t.title} (v{t.version})</option>
+              {selectableTheses.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title} ({t.isReferenceCase ? 'Reference Benchmark' : `v${t.version}`})
+                </option>
               ))}
             </select>
           </label>
         )}
       </div>
 
-      {theses.length === 0 && (
+      {selectableTheses.length === 0 && (
         <div className="rounded-2xl bg-white border border-[#E6E4DE] p-8 sm:p-10 text-center space-y-4">
           <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E6E4DE] flex items-center justify-center text-[#52525B]">
             <Radar className="h-5 w-5" />
@@ -475,7 +502,35 @@ export function ThesisTrackerView({
           </div>
         </div>
       )}
-      {error && <div role="alert" className="border border-[#B3261E] text-[#B3261E] px-3 py-2 text-xs">{error}</div>}
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#B3261E]/35 bg-[#B3261E]/[0.04] text-[#B3261E] px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{error}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {referenceCase && thesisId !== referenceCase.id && (
+              <button
+                type="button"
+                onClick={() => setThesisId(referenceCase.id)}
+                className="px-3 py-1.5 rounded-lg bg-[#111318] text-white text-[11px] font-medium hover:bg-[#27272A] transition"
+              >
+                Track Toys Reference Benchmark
+              </button>
+            )}
+            {onCloneReference && (
+              <button
+                type="button"
+                disabled={isCloningRef}
+                onClick={onCloneReference}
+                className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[#111318] text-[11px] font-medium hover:bg-[#F4F2EC] transition disabled:opacity-60"
+              >
+                Clone Editable Copy
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {scanNotice && (
         <div
           role="status"

@@ -2009,6 +2009,7 @@ export function ThesisRadarApp({
           {activeView === 'tracker' && (
             <ThesisTrackerView
               theses={orgTheses}
+              referenceCase={referenceCaseSummary}
               isCloningRef={isCloningRef}
               onOpenThesis={(id) => void handleOpenThesis(id)}
               onCreateNew={() => navigateTo('new-thesis')}
