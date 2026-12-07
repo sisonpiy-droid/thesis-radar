@@ -145,8 +145,19 @@ export function ThesisCompareView({
 }: ThesisCompareViewProps) {
   const selectableTheses = useMemo<ThesisSummaryCard[]>(() => {
     const map = new Map<string, ThesisSummaryCard>();
-    for (const t of orgTheses) map.set(t.id, t);
+    // Prioritize session-cached workspace theses first so freshly created/cloned theses
+    // always resolve cleanly even across ephemeral serverless preview containers.
+    const sessionBacked: ThesisSummaryCard[] = [];
+    const serverOnly: ThesisSummaryCard[] = [];
+    for (const t of orgTheses) {
+      if (getCachedSessionThesis(t.id)) sessionBacked.push(t);
+      else serverOnly.push(t);
+    }
+    for (const t of sessionBacked) map.set(t.id, t);
     map.set(referenceCase.id, referenceCase);
+    for (const t of serverOnly) {
+      if (!map.has(t.id)) map.set(t.id, t);
+    }
     return Array.from(map.values());
   }, [orgTheses, referenceCase]);
 
@@ -240,6 +251,17 @@ export function ThesisCompareView({
             /* skip */
           }
         }
+        if (resolvedDocs.length < 2 && !resolvedDocs.some((d) => d.id === referenceCase.id)) {
+          try {
+            const refRes = await fetch(`/api/theses/${encodeURIComponent(referenceCase.id)}`, { cache: 'no-store' });
+            if (refRes.ok) {
+              const refJson = (await refRes.json()) as { thesis?: ThesisDocument };
+              if (refJson.thesis) resolvedDocs.push(refJson.thesis);
+            }
+          } catch {
+            /* skip */
+          }
+        }
         if (resolvedDocs.length >= 2) {
           const fallbackMeta: Record<string, { mandateFitScore: number | null; skepticismScore: number | null }> = {};
           for (const d of resolvedDocs) {
@@ -252,7 +274,9 @@ export function ThesisCompareView({
           setReport(compareTheses(resolvedDocs));
           return;
         }
-        setErrorMsg(data.error || 'Could not compute thesis comparison.');
+        setErrorMsg(
+          'One of the selected preview theses is no longer cached in this serverless instance. Select the Reference Case plus any thesis created in this session, or clone a fresh copy to compare.'
+        );
         setReport(null);
         return;
       }
@@ -264,7 +288,7 @@ export function ThesisCompareView({
       setLoading(false);
       setLoadingV5Meta(false);
     }
-  }, []);
+  }, [referenceCase.id]);
 
   const visualComparisonItems = useMemo<CrossThesisMetricItem[]>(() => {
     if (!report) return [];

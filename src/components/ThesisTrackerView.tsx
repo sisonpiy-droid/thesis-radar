@@ -131,7 +131,9 @@ export function ThesisTrackerView({
   onCloneReference?: () => void;
   onOpenReference?: () => void;
 }) {
-  const [thesisId, setThesisId] = useState<string>(theses[0]?.id ?? '');
+  const preferredInitialId =
+    theses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ?? theses[0]?.id ?? '';
+  const [thesisId, setThesisId] = useState<string>(preferredInitialId);
   const [data, setData] = useState<Payload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
