@@ -260,6 +260,18 @@ export function ThesisRadarApp({
     });
   }, []);
 
+  // Automatically align fund context when landing directly on /sauce (zero header/page contradiction)
+  useEffect(() => {
+    if (activeView === 'sauce' && !isSauceActive) {
+      setIsSauceActive(true);
+      try {
+        window.localStorage.setItem(ACTIVE_FIRM_STORAGE_KEY, 'sauce');
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [activeView, isSauceActive]);
+
   // Hydrate Sauce.vc active workspace identity from backend (preserves current deep-link URL!)
   useEffect(() => {
     const syncSauceFirm = async () => {
@@ -1821,7 +1833,7 @@ export function ThesisRadarApp({
         </header>
 
         {/* Main Content Canvas */}
-        <main className="flex-1 min-w-0 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24">
+        <main className="flex-1 min-w-0 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-32">
           <div ref={viewContainerRef} key={`${activeView}-${urlThesisId ?? ''}`} className="view-enter">
             {activeView === 'guide' && (
               <HowToUseView
@@ -1965,11 +1977,19 @@ export function ThesisRadarApp({
           {activeView === 'tracker' && (
             <ThesisTrackerView
               theses={orgTheses}
+              isCloningRef={isCloningRef}
               onOpenThesis={(id) => void handleOpenThesis(id)}
+              onCreateNew={() => navigateTo('new-thesis')}
+              onCloneReference={() => void handleCloneReference()}
+              onOpenReference={() => void handleOpenThesis(referenceCaseSummary.id)}
             />
           )}
 
-          {activeView === 'company-profiles' && <CompanyProfilesV4View />}
+          {activeView === 'company-profiles' && (
+            <CompanyProfilesV4View
+              onOpenReferenceBenchmark={() => void handleOpenThesis(referenceCaseSummary.id, 'companies')}
+            />
+          )}
 
           {activeView === 'fund-dna' && <FundDnaStudioView />}
 
@@ -1985,7 +2005,7 @@ export function ThesisRadarApp({
             <DiscoveryRadarView
               runResult={runResult}
               mandate={mandate}
-              workspaceName={activeWorkspace.name}
+              workspaceName={isSauceActive ? 'Sauce.vc Workspace' : activeWorkspace.name}
               pipelineStatuses={pipelineStatuses}
               dealOwners={dealOwners}
               dealNotes={dealNotes}
@@ -1997,6 +2017,7 @@ export function ThesisRadarApp({
               onDownloadDigest={handleDownloadDigest}
               onExportCsv={handleExportCsv}
               onCopySlackAlert={handleCopySlackAlert}
+              onOpenReferenceBenchmark={() => void handleOpenThesis(referenceCaseSummary.id, 'companies')}
             />
           )}
 

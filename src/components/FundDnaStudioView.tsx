@@ -714,7 +714,7 @@ export function FundDnaStudioView({ onLaunchResearch }: FundDnaStudioViewProps =
         <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="fund-dna-shortlist-threshold" className="font-mono text-[10px] uppercase font-semibold text-[#0F766E]">
-              Shortlist Threshold (shortlistThreshold)
+              Shortlist Cutoff Score
             </label>
             <input
               id="fund-dna-shortlist-threshold"
@@ -753,7 +753,7 @@ export function FundDnaStudioView({ onLaunchResearch }: FundDnaStudioViewProps =
         <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="fund-dna-safe-bucket-floor" className="font-mono text-[10px] uppercase font-semibold text-[#B45309]">
-              Safe-Bucket Floor (safeBucketFloor)
+              Safe-Bucket Minimum Score
             </label>
             <input
               id="fund-dna-safe-bucket-floor"
@@ -867,23 +867,23 @@ export function FundDnaStudioView({ onLaunchResearch }: FundDnaStudioViewProps =
               type="button"
               disabled={saving}
               onClick={() => void handleSaveActiveMandate()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-60 transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#D4D0C7] text-[#111318] font-medium text-xs disabled:opacity-60 transition"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5 text-[#0F766E]" />}
               Save &amp; Activate DNA
             </button>
             <button
               type="button"
               disabled={launchingResearch || saving}
               onClick={() => void handleLaunchResearchUnderMandate()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-60 transition shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-medium text-xs disabled:opacity-60 transition shadow-sm"
             >
               {launchingResearch ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <ArrowRight className="h-3.5 w-3.5" />
               )}
-              Launch Research Under This Mandate →
+              Launch Research Under This Mandate
             </button>
           </div>
         </div>
@@ -907,8 +907,8 @@ export function FundDnaStudioView({ onLaunchResearch }: FundDnaStudioViewProps =
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   activeTab === t.id
-                    ? 'bg-[#1D4ED8] text-white font-semibold'
-                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-[#111318] text-white font-semibold'
+                    : 'bg-[#F4F2EC] text-[#52525B] hover:text-[#111318]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />

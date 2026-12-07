@@ -117,10 +117,18 @@ async function sha1Key(text: string): Promise<string> {
 
 export function ThesisTrackerView({
   theses,
+  isCloningRef = false,
   onOpenThesis,
+  onCreateNew,
+  onCloneReference,
+  onOpenReference,
 }: {
   theses: ThesisSummaryCard[];
+  isCloningRef?: boolean;
   onOpenThesis: (id: string) => void;
+  onCreateNew?: () => void;
+  onCloneReference?: () => void;
+  onOpenReference?: () => void;
 }) {
   const [thesisId, setThesisId] = useState<string>(theses[0]?.id ?? '');
   const [data, setData] = useState<Payload | null>(null);
@@ -308,8 +316,50 @@ export function ThesisTrackerView({
       </div>
 
       {theses.length === 0 && (
-        <div className="espresso-card p-8 text-sm text-[#3F4542]">
-          No theses in this workspace yet. Create one from New Thesis, then track it here. The reference case is read-only and cannot be tracked.
+        <div className="rounded-2xl bg-white border border-[#E6E4DE] p-8 sm:p-10 text-center space-y-4">
+          <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E6E4DE] flex items-center justify-center text-[#52525B]">
+            <Radar className="h-5 w-5" />
+          </div>
+          <div className="space-y-1.5 max-w-lg mx-auto">
+            <h2 className="font-display text-base font-semibold text-[#111318]">
+              No active workspace theses being tracked yet
+            </h2>
+            <p className="text-xs text-[#52525B] leading-relaxed">
+              Clone the read-only Indian Kids&apos; Toys benchmark into your workspace to test live falsification monitoring immediately, or generate a new sector thesis.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {onCloneReference && (
+              <button
+                type="button"
+                disabled={isCloningRef}
+                onClick={onCloneReference}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition disabled:opacity-60"
+              >
+                {isCloningRef ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {isCloningRef ? 'Cloning Benchmark...' : 'Clone Reference Case to Track'}
+              </button>
+            )}
+            {onCreateNew && (
+              <button
+                type="button"
+                onClick={onCreateNew}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] transition"
+              >
+                Create New Thesis
+              </button>
+            )}
+            {onOpenReference && (
+              <button
+                type="button"
+                onClick={onOpenReference}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-[#52525B] hover:text-[#111318] transition"
+              >
+                Inspect Toys Reference
+                <ExternalLink className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
       {error && <div role="alert" className="border border-[#B3261E] text-[#B3261E] px-3 py-2 text-xs">{error}</div>}

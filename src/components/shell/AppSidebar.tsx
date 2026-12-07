@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   BookOpen,
   Building2,
   Check,
   ChevronDown,
+  ChevronRight,
   Compass,
   Cpu,
   Dna,
@@ -111,7 +112,7 @@ export function AppSidebar({
   onNavigate,
   wsDropdownRef,
 }: AppSidebarProps) {
-  const navGroups: SidebarNavGroup[] = [
+  const coreNavGroups: SidebarNavGroup[] = [
     {
       label: 'Workspace',
       items: [
@@ -135,40 +136,45 @@ export function AppSidebar({
           id: 'library',
           view: 'library',
           libraryMode: 'saved',
-          label: 'Saved Theses',
+          label: 'Thesis Library',
           icon: Library,
           badge: orgThesesCount > 0 ? String(orgThesesCount) : undefined,
         },
-        { id: 'compare', view: 'library', libraryMode: 'compare', label: 'Compare', icon: Scale },
-        { id: 'research', view: 'research-workspace', label: 'Live Research', icon: Activity },
         { id: 'tracker', view: 'tracker', label: 'Thesis Tracker', icon: ListChecks },
+        { id: 'compare', view: 'library', libraryMode: 'compare', label: 'Compare', icon: Scale },
       ],
     },
     {
-      label: 'Startup Discovery',
+      label: 'Deal Flow & Mandate',
       items: [
         { id: 'companies', view: 'company-profiles', label: 'Companies', icon: Building2 },
-        { id: 'radar', view: 'radar', label: 'Discovery Radar', icon: Radar },
-        { id: 'scout', view: 'scout', label: 'Live Scout', icon: Globe },
-        { id: 'pipeline', view: 'pipeline', label: 'Pipeline CRM', icon: Kanban },
-      ],
-    },
-    {
-      label: 'Mandate & Platform',
-      items: [
         { id: 'fund-dna', view: 'fund-dna', label: 'Fund DNA', icon: Dna },
-        { id: 'rubrics', view: 'rubrics', label: 'Rubric Studio', icon: Scale },
-        { id: 'backtest', view: 'backtest', label: 'Backtest Lab', icon: History },
-        { id: 'evals', view: 'evals', label: 'AI Trust & Evals', icon: FlaskConical },
-        { id: 'providers', view: 'providers', label: 'Providers', icon: ServerCog },
-        { id: 'sources', view: 'sources', label: 'Source Probe', icon: Plug },
-        { id: 'integrations', view: 'integrations', label: 'Webhooks & CRM', icon: Webhook },
-        { id: 'architecture', view: 'architecture', label: 'Architecture', icon: Cpu },
         { id: 'settings', view: 'settings', label: 'Settings', icon: SlidersHorizontal },
-        { id: 'guide', view: 'guide', label: 'Playbook', icon: BookOpen },
       ],
     },
   ];
+
+  const platformToolsItems: SidebarNavItem[] = [
+    { id: 'research', view: 'research-workspace', label: 'Live Research', icon: Activity },
+    { id: 'radar', view: 'radar', label: 'Discovery Radar', icon: Radar },
+    { id: 'scout', view: 'scout', label: 'Live Scout', icon: Globe },
+    { id: 'pipeline', view: 'pipeline', label: 'Pipeline CRM', icon: Kanban },
+    { id: 'rubrics', view: 'rubrics', label: 'Rubric Studio', icon: Scale },
+    { id: 'backtest', view: 'backtest', label: 'Backtest Lab', icon: History },
+    { id: 'providers', view: 'providers', label: 'Providers', icon: ServerCog },
+    { id: 'sources', view: 'sources', label: 'Data Sources', icon: Plug },
+    { id: 'integrations', view: 'integrations', label: 'Webhooks & CRM', icon: Webhook },
+    { id: 'evals', view: 'evals', label: 'Quality Benchmarks', icon: FlaskConical },
+    { id: 'architecture', view: 'architecture', label: 'System Architecture', icon: Cpu },
+    { id: 'guide', view: 'guide', label: 'Workspace Guide', icon: BookOpen },
+  ];
+
+  const isToolRouteActive = platformToolsItems.some((item) => activeView === item.view);
+  const [toolsExpanded, setToolsExpanded] = useState(isToolRouteActive);
+
+  useEffect(() => {
+    if (isToolRouteActive) setToolsExpanded(true);
+  }, [isToolRouteActive]);
 
   const isItemActive = (item: SidebarNavItem): boolean => {
     if (item.view === 'library') {
@@ -426,7 +432,7 @@ export function AppSidebar({
         aria-label="Workspace navigation"
         className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-4"
       >
-        {navGroups.map((group) => (
+        {coreNavGroups.map((group) => (
           <div key={group.label} className="space-y-0.5">
             {!isCollapsed && (
               <div className="px-2.5 pb-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[#8E8C84]">
@@ -444,7 +450,11 @@ export function AppSidebar({
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => {
-                    onNavigate(item.view, { libraryMode: item.libraryMode });
+                    if (item.view === 'sauce' && !isSauceActive) {
+                      onActivateSauce();
+                    } else {
+                      onNavigate(item.view, { libraryMode: item.libraryMode });
+                    }
                     if (isMobile) onCloseMobile();
                   }}
                   className={`relative flex items-center rounded-lg text-[12.5px] transition duration-150 ${
@@ -464,7 +474,7 @@ export function AppSidebar({
                     <span
                       aria-hidden="true"
                       className={`absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full ${
-                        useSauceTone ? 'bg-[#F97316]' : 'bg-[#1D4ED8]'
+                        useSauceTone ? 'bg-[#F97316]' : 'bg-[#111318]'
                       }`}
                     />
                   )}
@@ -474,7 +484,7 @@ export function AppSidebar({
                         active
                           ? useSauceTone
                             ? 'text-[#F97316]'
-                            : 'text-[#1D4ED8]'
+                            : 'text-[#111318]'
                           : 'text-[#71717A]'
                       }`}
                     />
@@ -504,6 +514,59 @@ export function AppSidebar({
             })}
           </div>
         ))}
+
+        {/* Progressive Disclosure: Specialist Sourcing & Platform Tools */}
+        {!isCollapsed && (
+          <div className="pt-2 border-t border-[#E6E4DE]/80 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setToolsExpanded((v) => !v)}
+              aria-expanded={toolsExpanded}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-[0.12em] text-[#71717A] hover:text-[#111318] hover:bg-[#EAE8E1]/60 transition"
+            >
+              <span>Platform &amp; Tools ({platformToolsItems.length})</span>
+              <ChevronRight
+                className={`h-3 w-3 transition-transform duration-150 ${
+                  toolsExpanded ? 'rotate-90' : ''
+                }`}
+              />
+            </button>
+
+            {toolsExpanded && (
+              <div className="space-y-0.5 pt-0.5">
+                {platformToolsItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = isItemActive(item);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        onNavigate(item.view, { libraryMode: item.libraryMode });
+                        if (isMobile) onCloseMobile();
+                      }}
+                      className={`relative w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition duration-150 ${
+                        active
+                          ? 'bg-white text-[#111318] font-medium border border-[#E6E4DE] shadow-[0_1px_2px_rgba(17,19,24,0.04)]'
+                          : 'text-[#64748B] hover:text-[#111318] hover:bg-[#EAE8E1]/75 border border-transparent'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[#111318]"
+                        />
+                      )}
+                      <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#111318]' : 'text-[#8E8C84]'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </nav>
 
       {/* Bottom Collapse Expand Control (when collapsed) */}

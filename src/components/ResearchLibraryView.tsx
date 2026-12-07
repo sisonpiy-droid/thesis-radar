@@ -283,7 +283,7 @@ export function ResearchLibraryView({
             <button
               type="button"
               onClick={onCreateNew}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-semibold text-xs transition shadow-sm"
             >
               <Plus className="h-3.5 w-3.5" />
               New Thesis
@@ -302,17 +302,21 @@ export function ResearchLibraryView({
           onCreateNew={onCreateNew}
         />
       ) : (
-        <div className="space-y-6">
-          {/* Section 1: Customer's Private Workspace Theses */}
-          <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 sm:p-6 space-y-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3.5">
+        <div className="flex flex-col gap-6">
+          {/* Section 1: Customer's Private Workspace Theses (reorders below Benchmark when empty so best work leads) */}
+          <section
+            className={`rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4 ${
+              orgTheses.length === 0 ? 'order-2' : 'order-1'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E4DE] pb-3.5">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#0F172A]">
+                <h2 className="font-display text-base font-semibold text-[#111318]">
                   Your Workspace Theses ({filteredOrgTheses.length}
                   {hasActiveFilter ? ` of ${orgTheses.length}` : ''})
                 </h2>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  Stored in normalized tenant-scoped database records — strictly isolated from reference cases.
+                  Private investment memos generated or cloned by your team, isolated from shared benchmarks.
                 </p>
               </div>
               {orgTheses.length >= 1 && (
@@ -424,14 +428,14 @@ export function ResearchLibraryView({
                   Generate an autonomous thesis for any industry or clone the isolated Reference Study below to test custom assumptions and side-by-side comparisons.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={onCreateNew}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Create New Thesis
-                  </button>
+                    <button
+                      type="button"
+                      onClick={onCreateNew}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-semibold text-xs transition"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Create New Thesis
+                    </button>
                   <button
                     type="button"
                     disabled={isCloningRef}
@@ -562,7 +566,11 @@ export function ResearchLibraryView({
           </section>
 
           {/* Section 2: Isolated Reference Case Shelf */}
-          <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 sm:p-6 space-y-4 shadow-sm">
+          <section
+            className={`rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4 ${
+              orgTheses.length === 0 ? 'order-1' : 'order-2'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3.5">
               <div>
                 <span className="font-mono text-[11px] uppercase tracking-wider text-[#B45309] font-medium">

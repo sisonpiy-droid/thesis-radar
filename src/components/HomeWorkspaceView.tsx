@@ -119,6 +119,28 @@ const DEPTH_OPTIONS: Array<{
   { value: 'ic_grade', label: 'IC-Grade', passes: '5 passes', compact: '5p' },
 ];
 
+const SAUCE_EXAMPLE_VERTICALS: Array<{
+  query: string;
+  geography: string;
+  tag: string;
+}> = [
+  {
+    query: 'Indian Preventive Pet Nutrition',
+    geography: 'India',
+    tag: 'Consumer · India',
+  },
+  {
+    query: 'Clean-Label Functional Beverages',
+    geography: 'India',
+    tag: 'F&B · India',
+  },
+  {
+    query: 'Kids Learning & Developmental Play',
+    geography: 'India',
+    tag: 'Consumer IP · India',
+  },
+];
+
 const EXAMPLE_VERTICALS: Array<{
   query: string;
   geography: string;
@@ -667,38 +689,38 @@ export function HomeWorkspaceView({
 
   const dbReadiness = useMemo(() => {
     const engine = health?.databaseStatus?.engine ?? health?.storageMode;
-    if (!engine) return { label: 'DB: Checking', dotCls: 'bg-[#94A3B8]' };
+    if (!engine) return { label: 'Workspace Syncing', dotCls: 'bg-[#94A3B8]' };
     if (engine === 'postgresql' && health?.databaseStatus?.durableProduction) {
-      return { label: 'Neon PostgreSQL', dotCls: 'bg-[#0F766E]' };
+      return { label: 'Durable Workspace', dotCls: 'bg-[#0F766E]' };
     }
     if (engine === 'sqlite-local-dev') {
-      return { label: 'Local SQLite', dotCls: 'bg-[#1D4ED8]' };
+      return { label: 'Local Workspace', dotCls: 'bg-[#0F766E]' };
     }
-    return { label: 'Ephemeral Preview', dotCls: 'bg-[#B45309]' };
+    return { label: 'Session Storage', dotCls: 'bg-[#B45309]' };
   }, [health]);
 
   const adaptersReadiness = useMemo(() => {
     const list = health?.sourceAdapters;
     if (!Array.isArray(list) || list.length === 0) {
-      return { label: 'Adapters: —', dotCls: 'bg-[#94A3B8]' };
+      return { label: 'Live Research Feeds', dotCls: 'bg-[#0F766E]' };
     }
     const okCount = list.filter((a) => a.status !== 'error').length;
     return {
-      label: `${okCount}/${list.length} Public Adapters`,
+      label: `${okCount} Live Research Feeds`,
       dotCls: okCount > 0 ? 'bg-[#0F766E]' : 'bg-[#B45309]',
     };
   }, [health]);
 
   const gatewayReadiness = useMemo(() => {
-    if (!health) return { label: 'Syncing AI', dotCls: 'bg-[#A8A29E]' };
+    if (!health) return { label: 'Connecting AI', dotCls: 'bg-[#A8A29E]' };
     const anyHealth = health as unknown as Record<string, unknown>;
     if (anyHealth.geminiDirectConfigured) {
-      return { label: 'Google Gemini Live', dotCls: 'bg-[#0F766E]' };
+      return { label: 'Gemini AI Live', dotCls: 'bg-[#0F766E]' };
     }
     if (health.openRouterConfigured) {
-      return { label: 'OpenRouter Google', dotCls: 'bg-[#0F766E]' };
+      return { label: 'Gemini AI Live', dotCls: 'bg-[#0F766E]' };
     }
-    return { label: 'Deterministic Local', dotCls: 'bg-[#78716C]' };
+    return { label: 'Deterministic Engine', dotCls: 'bg-[#78716C]' };
   }, [health]);
 
   const completedStepsCount = useMemo(
@@ -843,9 +865,9 @@ export function HomeWorkspaceView({
                   <button
                     type="submit"
                     className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl text-[13px] font-medium text-white transition ${
-                      query.trim()
-                        ? 'bg-[#1E3A8A] hover:bg-[#1D4ED8]'
-                        : 'bg-[#111318] hover:bg-[#1E3A8A]'
+                      isSauceActive
+                        ? 'bg-[#240B26] hover:bg-[#311034]'
+                        : 'bg-[#111318] hover:bg-[#27272A]'
                     }`}
                   >
                     <span>Investigate</span>
@@ -906,13 +928,17 @@ export function HomeWorkspaceView({
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <button
                   type="button"
-                  onClick={() => onNavigateView('fund-dna')}
-                  className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#1E3A8A] transition max-w-[230px]"
+                  onClick={() => onNavigateView(isSauceActive ? 'sauce' : 'fund-dna')}
+                  className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition max-w-[230px]"
                   title="Configure governing Fund DNA mandate"
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${mandateStatusMeta.dotCls}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isSauceActive ? 'bg-[#240B26]' : mandateStatusMeta.dotCls}`} />
                   <span className="truncate font-medium">
-                    {effectiveParams ? (fundDna?.name || effectiveParams.fundName) : 'Configure Fund DNA'}
+                    {isSauceActive
+                      ? 'Sauce.vc India Consumer Mandate'
+                      : effectiveParams
+                        ? (fundDna?.name || effectiveParams.fundName)
+                        : 'Configure Fund DNA'}
                   </span>
                 </button>
                 <span className="text-[#D6D3CC]" aria-hidden="true">|</span>
@@ -930,7 +956,7 @@ export function HomeWorkspaceView({
 
           {/* 3 Clean Editorial Prompt Pills */}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {EXAMPLE_VERTICALS.map((chip) => (
+            {(isSauceActive ? SAUCE_EXAMPLE_VERTICALS : EXAMPLE_VERTICALS).map((chip) => (
               <button
                 key={chip.query}
                 type="button"

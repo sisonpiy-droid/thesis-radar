@@ -27,7 +27,7 @@ const TOYS_TABS = [
   { group: 'Thesis', items: [['overview', 'Overview'], ['fit', 'Fit with Sauce'], ['hesitations', 'Four hesitations'], ['thesis', 'Thesis and tests']] },
   { group: 'Market', items: [['dash', 'Charts and calculators'], ['market', 'Market headroom'], ['growth', "What's growing"], ['plays', 'Which play wins'], ['gtm', 'Go-to-market']] },
   { group: 'Companies', items: [['pipeline', '21-startup screen'], ['proof', 'Proof and right to win']] },
-  { group: 'Decide', items: [['v3', 'V3 call and gates'], ['decide', 'First move and scorecard'], ['returns', 'Returns and exit'], ['risks', 'Risks and limits']] },
+  { group: 'Decide', items: [['v3', 'Investment call & gates'], ['decide', 'First move and scorecard'], ['returns', 'Returns and exit'], ['risks', 'Risks and limits']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
 ] as const;
 

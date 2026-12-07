@@ -142,11 +142,11 @@ export function ProviderCenterV4View() {
       <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#17694A]">
-              Section 32 · Provider &amp; Source Configuration Center (/api/providers)
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-medium">
+              Data Sources, AI Gateways &amp; Stack Integrations
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#14171A] mt-0.5">
-              AI Gateways, Research Sources &amp; VC Stack Readiness Matrix
+            <h1 className="editorial-heading text-[26px] font-normal text-[#111318] mt-0.5 leading-tight">
+              AI Gateways, Research Sources &amp; VC Stack Readiness
             </h1>
             <p className="text-xs text-[#3F4542] mt-1 max-w-3xl">
               Honestly distinguishes live public unauthenticated registries from credential-gated commercial APIs and upload-only workflows. Never fabricates a connected status without verified credentials.
@@ -209,8 +209,8 @@ export function ProviderCenterV4View() {
               onClick={() => setCategoryFilter(cat)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                 categoryFilter === cat
-                  ? 'bg-[#D93A0F] text-[#E4EAE7] font-semibold'
-                  : 'bg-[#DFE6E2] text-[#3F4542] hover:text-[#14171A]'
+                  ? 'bg-[#111318] text-white font-semibold'
+                  : 'bg-[#F4F2EC] text-[#52525B] hover:text-[#111318]'
               }`}
             >
               {CATEGORY_LABELS[cat]}

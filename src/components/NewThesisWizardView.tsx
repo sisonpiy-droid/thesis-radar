@@ -206,8 +206,20 @@ export function NewThesisWizardView({
   const [checkSize, setCheckSize] = useState(5);
   const [entryPostMoney, setEntryPostMoney] = useState(60);
   const [fundSize, setFundSize] = useState(300);
-  const [targetRevenueScale, setTargetRevenueScale] = useState(1000);
-  const [horizonYears, setHorizonYears] = useState(8);
+  const [targetRevenueScale, setTargetRevenueScale] = useState(isSauceActive ? SAUCE_MANDATE.revenueBarCr : 1000);
+  const [horizonYears, setHorizonYears] = useState(isSauceActive ? SAUCE_MANDATE.horizonYears[1] : 8);
+
+  // Synchronize Sauce.vc fund economics into wizard defaults whenever Sauce context is activated
+  useEffect(() => {
+    if (!isSauceActive || selectedMandateId !== 'none') return;
+    setGeography('India');
+    setArchetype('consumer_repeat_cpg');
+    setCurrency('INR_CR');
+    setCheckSize(SAUCE_MANDATE.firstChequeCr[1]);
+    setEntryPostMoney(60);
+    setTargetRevenueScale(SAUCE_MANDATE.revenueBarCr);
+    setHorizonYears(SAUCE_MANDATE.horizonYears[1]);
+  }, [isSauceActive, selectedMandateId]);
 
   const [assumptionTag, setAssumptionTag] = useState<'user_provided' | 'explicit_scenario_assumption'>('user_provided');
   const [assumptionDraft, setAssumptionDraft] = useState<OptionalAssumptionDraft>({
@@ -866,8 +878,8 @@ export function NewThesisWizardView({
     <div className="max-w-4xl mx-auto space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
-            5-Step Autonomous Research Control Plane · Live NDJSON Streaming
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-medium">
+            Structured Investment Thesis Workflow · 5 Steps
           </span>
           <h1 className="editorial-heading text-[28px] font-normal text-[#111318] mt-0.5 leading-tight">
             Create New Investment Thesis
@@ -888,7 +900,7 @@ export function NewThesisWizardView({
             <SauceBrandMark tone="light" height={16} />
             <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
             <span className="text-xs text-white/90">
-              Active Fund Context: India Consumer Brands · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · ₹{SAUCE_MANDATE.revenueBarCr} cr revenue bar
+              Mandate pre-calibrated: India Consumer Brands · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · ₹{SAUCE_MANDATE.revenueBarCr} cr revenue bar · &gt;{SAUCE_MANDATE.brandGrossMarginMin}% GM
             </span>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F97316]">
@@ -902,9 +914,9 @@ export function NewThesisWizardView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold text-[#1D4ED8]">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Governing Fund DNA Mandate
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold text-[#111318]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#0F766E]" />
+                Governing Fund Mandate
               </span>
               {selectedMandate ? (
                 <>
@@ -915,9 +927,13 @@ export function NewThesisWizardView({
                     Shortlist &ge; {shortlistThreshold} · Safe Bucket &ge; {safeBucketFloor}
                   </span>
                 </>
+              ) : isSauceActive ? (
+                <span className="px-2 py-0.5 rounded-full bg-[#240B26]/10 border border-[#240B26]/25 font-mono text-[10px] font-semibold text-[#240B26]">
+                  Sauce.vc Mandate Defaults Applied
+                </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full bg-[#B45309]/10 border border-[#B45309]/30 font-mono text-[10px] text-[#B45309]">
-                  {loadingMandates ? 'Loading Fund DNA...' : 'Custom Wizard Parameters (No Saved Mandate)'}
+                <span className="px-2 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E2DFD7] font-mono text-[10px] text-[#52525B]">
+                  {loadingMandates ? 'Loading Fund DNA...' : 'Wizard Parameters (Editable Below)'}
                 </span>
               )}
             </div>
@@ -992,10 +1008,12 @@ export function NewThesisWizardView({
             onClick={() => setStep(item.n)}
             className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition ${
               step === item.n
-                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-semibold'
+                ? isSauceActive
+                  ? 'bg-[#240B26] text-white border-[#240B26] font-semibold'
+                  : 'bg-[#111318] text-white border-[#111318] font-semibold'
                 : step > item.n
                   ? 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35'
-                  : 'bg-white text-[#64748B] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                  : 'bg-white text-[#64748B] border-[#E2DFD7] hover:border-[#CFCBC0]'
             }`}
           >
             {item.label}
@@ -1019,7 +1037,7 @@ export function NewThesisWizardView({
                   key={p.label}
                   type="button"
                   onClick={() => applyQuickPick(p)}
-                  className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs text-[#1D4ED8] font-medium transition"
+                  className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#111318] font-medium transition"
                 >
                   {p.label}
                 </button>
@@ -1591,7 +1609,9 @@ export function NewThesisWizardView({
                 type="button"
                 disabled={isRunning}
                 onClick={() => void handleStreamGenerate()}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-60 text-white font-semibold text-sm transition shadow-sm"
+                className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl disabled:opacity-60 text-white font-semibold text-sm transition shadow-sm ${
+                  isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
+                }`}
               >
                 {isRunning && executionMode === 'stream' ? (
                   <>
@@ -1638,7 +1658,9 @@ export function NewThesisWizardView({
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white font-semibold text-xs transition ${
+                isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
+              }`}
             >
               Next Step
               <ArrowRight className="h-3.5 w-3.5" />

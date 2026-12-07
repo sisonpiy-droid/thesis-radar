@@ -141,7 +141,11 @@ const EPISTEMIC_SHORT: Record<EpistemicClassV4, string> = {
 
 const CRITERIA_KEYS: RubricCriterionKey[] = ['RQ', 'MO', 'UE', 'CA', 'FM', 'DA', 'VF'];
 
-export function CompanyProfilesV4View() {
+export function CompanyProfilesV4View({
+  onOpenReferenceBenchmark,
+}: {
+  onOpenReferenceBenchmark?: () => void;
+} = {}) {
   const [activeTab, setActiveTab] = useState<ProfilesTab>('profiles');
   const [profiles, setProfiles] = useState<CompanyIntelligenceProfileV4[]>([]);
   const [loading, setLoading] = useState(true);
@@ -491,21 +495,21 @@ export function CompanyProfilesV4View() {
       <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
-              Startup Discovery 2.0 · Living Company Intelligence Profiles
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-medium">
+              Company Intelligence &amp; Investment Scoring
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-0.5">
-              Canonical Profiles, Explainable Scoring &amp; Audited Overrides
+            <h1 className="editorial-heading text-[26px] font-normal text-[#111318] mt-0.5 leading-tight">
+              Company Profiles &amp; Scoring Matrix
             </h1>
-            <p className="text-xs text-[#475569] mt-1 max-w-3xl">
-              Evaluated across 5 strictly separate dimensions (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) with Verified vs. Unverified signal separation, stealth-company protection, and audited partner overrides.
+            <p className="text-xs text-[#52525B] mt-1 max-w-3xl">
+              Evaluate target companies across five independent axes (Opportunity Quality, Evidence Confidence, Fund Fit, Research Completeness, Investment Actionability) with audited partner overrides.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void loadProfiles()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs text-[#0F172A] transition"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#111318] transition"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
@@ -514,7 +518,7 @@ export function CompanyProfilesV4View() {
               type="button"
               disabled={comparing || profiles.length === 0}
               onClick={() => void handleBuildComparison()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-medium text-xs disabled:opacity-45 transition"
             >
               {comparing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Columns className="h-3.5 w-3.5" />}
               Compare Selected ({compareIds.length || Math.min(profiles.length, 6)})
@@ -522,7 +526,7 @@ export function CompanyProfilesV4View() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#E2E8F0]">
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#E6E4DE]">
           {(
             [
               { id: 'profiles', label: `Living Profiles (${profiles.length})`, icon: Building2 },
@@ -539,8 +543,8 @@ export function CompanyProfilesV4View() {
                 onClick={() => setActiveTab(t.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                   activeTab === t.id
-                    ? 'bg-[#1D4ED8] text-white font-semibold'
-                    : 'bg-[#F1F5F9] text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-[#111318] text-white font-semibold'
+                    : 'bg-[#F4F2EC] text-[#52525B] hover:text-[#111318]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -643,18 +647,29 @@ export function CompanyProfilesV4View() {
               </div>
               <p className="text-xs text-[#64748B] max-w-lg mx-auto">
                 {profiles.length === 0
-                  ? 'Workspaces start strictly empty with zero fabricated startups. Run Startup Discovery 2.0 or add a real target company under "Discover / Add Companies".'
+                  ? 'Add target startups or run sector discovery to build private company dossiers — or inspect the 32 companies already mapped in the Indian Kids’ Toys reference benchmark.'
                   : 'Reset the disposition filter pills or search query to inspect the full screened universe.'}
               </p>
               {profiles.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('discover')}
-                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Discover or Add Companies
-                </button>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('discover')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white font-medium text-xs transition"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Discover or Add Companies
+                  </button>
+                  {onOpenReferenceBenchmark && (
+                    <button
+                      type="button"
+                      onClick={onOpenReferenceBenchmark}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] font-medium text-xs transition"
+                    >
+                      Inspect 32-Company Toys Benchmark
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"

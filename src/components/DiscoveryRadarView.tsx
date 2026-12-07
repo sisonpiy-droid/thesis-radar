@@ -944,6 +944,7 @@ interface DiscoveryRadarViewProps {
   onDownloadDigest: () => void;
   onExportCsv: () => void;
   onCopySlackAlert: () => void;
+  onOpenReferenceBenchmark?: () => void;
 }
 
 export function DiscoveryRadarView({
@@ -961,6 +962,7 @@ export function DiscoveryRadarView({
   onDownloadDigest,
   onExportCsv,
   onCopySlackAlert,
+  onOpenReferenceBenchmark,
 }: DiscoveryRadarViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tierFilter, setTierFilter] = useState<'ALL' | ConvictionTier>('ALL');
@@ -1015,14 +1017,13 @@ export function DiscoveryRadarView({
               Discovery Radar
             </h2>
             {runResult && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#DFE6E2] border border-[#BECEC6] font-mono text-[10px] text-[#17694A]">
-                {runResult.providerUsed} · {runResult.totalLatencyMs}ms · $
-                {runResult.totalCostUsd.toFixed(4)}
+              <span className="px-2.5 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E2DFD7] font-mono text-[10px] text-[#0F766E]">
+                Live Signal Engine · {runResult.rankedDossiers.length} scored
               </span>
             )}
           </div>
-          <p className="text-xs text-[#626A66] mt-0.5">
-            <span className="text-[#8A5A12] font-medium">{workspaceName}</span> · {mandate.mandateTitle} · Check {mandate.targetCheckRange}
+          <p className="text-xs text-[#52525B] mt-0.5">
+            <span className="text-[#111318] font-medium">{workspaceName}</span> · {mandate.mandateTitle} · Check {mandate.targetCheckRange}
           </p>
         </div>
 
@@ -1031,7 +1032,7 @@ export function DiscoveryRadarView({
             type="button"
             disabled={isScanning}
             onClick={() => void onRunScan(false)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D93A0F] hover:bg-[#BF2F08] disabled:opacity-60 text-[#E4EAE7] font-semibold text-xs transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] disabled:opacity-60 text-white font-medium text-xs transition"
           >
             {isScanning ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1040,6 +1041,16 @@ export function DiscoveryRadarView({
             )}
             Re-Scan Universe
           </button>
+
+          {onOpenReferenceBenchmark && (!runResult || runResult.rankedDossiers.length === 0) && (
+            <button
+              type="button"
+              onClick={onOpenReferenceBenchmark}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] transition"
+            >
+              Inspect 32-Company Benchmark
+            </button>
+          )}
 
           <button
             type="button"

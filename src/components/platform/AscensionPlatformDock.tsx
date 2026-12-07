@@ -617,11 +617,11 @@ export function AscensionPlatformDock({
         <button
           type="button"
           onClick={() => setDockCollapsed(false)}
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 min-h-[44px] sm:min-h-[36px] rounded-lg border border-[#E2E8F0] bg-white/95 px-3.5 py-2 text-xs font-medium text-[#0F172A] shadow-sm backdrop-blur-md transition hover:border-[#1D4ED8]/50 hover:text-[#1D4ED8]"
-          title="Open IC Copilot & Platform Controls"
-          aria-label="Open IC Copilot and Platform Controls"
+          className="fixed bottom-3 right-4 z-40 inline-flex items-center gap-1.5 h-8 rounded-full border border-[#E2DFD7] bg-[#FAF9F6]/95 px-3 text-[11.5px] font-medium text-[#111318] shadow-[0_6px_20px_-8px_rgba(17,19,24,0.28)] backdrop-blur-md transition hover:bg-[#111318] hover:text-white hover:border-[#111318]"
+          title="Open IC Copilot"
+          aria-label="Open IC Copilot"
         >
-          <BookOpen className="h-3.5 w-3.5 text-[#1D4ED8]" />
+          <BookOpen className="h-3.5 w-3.5 opacity-80" />
           <span>IC Copilot</span>
           {pendingApprovals > 0 && (
             <span className="rounded-full bg-[#B45309]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309] tabular-nums">
