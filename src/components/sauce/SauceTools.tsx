@@ -11,21 +11,23 @@ import {
 import { MARKET } from '@/lib/radar/sauce/toysCase';
 import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 
-export const card = 'espresso-card p-5';
-export const h2 = 'font-display text-base font-bold text-[#14171A]';
-export const muted = 'text-xs text-[#3F4542]';
-const field = 'w-full border border-[#B8C2BD] bg-white px-2.5 py-2 text-xs text-[#14171A]';
+export const card =
+  'bg-white border border-[#E6E4DE] rounded-xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)]';
+export const h2 = 'font-display text-[15px] font-semibold tracking-tight text-[#111318]';
+export const muted = 'text-xs text-[#52525B] leading-relaxed';
+const field =
+  'w-full rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-2 text-xs text-[#111318] focus:outline-none focus:border-[#2B0D2C] transition';
 
 export function Num({ label, value, onChange, step = 1, min, max, suffix }: {
   label: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; suffix?: string;
 }) {
   return (
-    <label className="block text-xs text-[#3F4542]">
+    <label className="block text-xs text-[#52525B]">
       {label}
       <div className="mt-1 flex items-center gap-1.5">
         <input type="number" className={field} value={Number.isFinite(value) ? value : ''} step={step} min={min} max={max}
           onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))} />
-        {suffix && <span className="shrink-0">{suffix}</span>}
+        {suffix && <span className="shrink-0 font-mono text-[11px] text-[#71717A]">{suffix}</span>}
       </div>
     </label>
   );
@@ -34,24 +36,32 @@ export function Slider({ label, value, onChange, min, max, step = 1, suffix = ''
   label: string; value: number; onChange: (n: number) => void; min: number; max: number; step?: number; suffix?: string;
 }) {
   return (
-    <label className="block text-xs text-[#3F4542]">
-      <span className="flex justify-between"><span>{label}</span><strong className="text-[#14171A] font-mono">{value}{suffix}</strong></span>
-      <input type="range" className="w-full mt-1 accent-[#14171A]" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    <label className="block text-xs text-[#52525B]">
+      <span className="flex justify-between gap-2">
+        <span>{label}</span>
+        <strong className="text-[#111318] font-mono tabular-nums">{value}{suffix}</strong>
+      </span>
+      <input type="range" className="w-full mt-1.5 accent-[#2B0D2C] cursor-pointer" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
     </label>
   );
 }
 export function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="border border-[#B8C2BD] bg-white/60 p-3">
-      <div className="font-mono text-lg font-bold text-[#14171A]">{value}</div>
-      <div className="text-xs text-[#3F4542] mt-0.5">{label}</div>
-      {sub && <div className="text-[11px] text-[#3F4542] mt-0.5">{sub}</div>}
+    <div className="rounded-lg border border-[#E6E4DE] bg-[#FAF9F6] p-3.5">
+      <div className="font-mono text-lg font-semibold text-[#111318] tabular-nums">{value}</div>
+      <div className="text-xs text-[#52525B] mt-0.5">{label}</div>
+      {sub && <div className="text-[11px] text-[#71717A] mt-0.5">{sub}</div>}
     </div>
   );
 }
 export function TagPill({ tag }: { tag: string }) {
-  const c = tag === 'official' ? 'border-[#17694A] text-[#17694A]' : tag === 'reported' ? 'border-[#3F4542] text-[#3F4542]' : 'border-[#8A5A12] text-[#8A5A12]';
-  return <span className={`inline-block border px-1.5 py-0.5 text-[11px] uppercase tracking-wide ${c}`}>{tag}</span>;
+  const c =
+    tag === 'official'
+      ? 'border-[#0F766E]/30 bg-[#0F766E]/[0.08] text-[#0F766E]'
+      : tag === 'reported'
+        ? 'border-[#E2DFD7] bg-[#F4F2EC] text-[#3F3F46]'
+        : 'border-[#B45309]/30 bg-[#B45309]/[0.08] text-[#B45309]';
+  return <span className={`inline-block rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide ${c}`}>{tag}</span>;
 }
 
 /* ------------------------------ Headroom ------------------------------ */

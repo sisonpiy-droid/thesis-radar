@@ -15,6 +15,8 @@
   --ink-muted: #71717A;
   --cobalt: #1D4ED8;
   --cobalt-hover: #1E3A8A;
+  --sauce-plum: #2B0D2C;
+  --sauce-accent: #D93A0F;
   --verified: #0F766E;
   --assumption: #B45309;
   --risk: #B91C1C;
@@ -187,6 +189,34 @@
 
 .cobalt-pulse {
   animation: cobaltPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sauceOverlayEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sauceCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sauce-overlay-enter {
+  animation: sauceOverlayEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sauce-card-enter {
+  animation: sauceCardEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Institutional Cobalt Range Slider (preserved for Financial Labs & Sandbox sub-views) */

@@ -15,7 +15,7 @@ import {
   Play,
   Download,
   FileSpreadsheet,
-  Sparkles,
+  Compass,
   CornerDownLeft,
   X,
   Building2,
@@ -27,12 +27,14 @@ import {
   Dna,
   Activity,
   ServerCog,
+  Layers,
 } from 'lucide-react';
 import { MANDATE_TEMPLATES } from '@/lib/radar/presets';
 import type { FundWorkspace, RankedStartupDossier, SourcingMandate } from '@/lib/radar/types';
 
 export type ActiveView =
   | 'home'
+  | 'industries'
   | 'new-thesis'
   | 'library'
   | 'reader'
@@ -60,8 +62,10 @@ interface CommandPaletteProps {
   onClose: () => void;
   workspaces: FundWorkspace[];
   activeWorkspaceId: string;
+  isSauceActive?: boolean;
   dossiers: RankedStartupDossier[];
   onSwitchWorkspace: (workspaceId: string) => void;
+  onActivateSauce?: () => void;
   onOpenNewWorkspaceModal: () => void;
   onNavigate: (view: ActiveView) => void;
   onOpenCompare?: () => void;
@@ -88,8 +92,10 @@ export function CommandPalette({
   onClose,
   workspaces,
   activeWorkspaceId,
+  isSauceActive = false,
   dossiers,
   onSwitchWorkspace,
+  onActivateSauce,
   onOpenNewWorkspaceModal,
   onNavigate,
   onOpenCompare,
@@ -105,6 +111,23 @@ export function CommandPalette({
 
   const items = useMemo<PaletteItem[]>(() => {
     const actions: PaletteItem[] = [
+      ...(onActivateSauce
+        ? [
+            {
+              id: 'act-sauce-workspace',
+              group: 'Actions' as const,
+              title: isSauceActive
+                ? 'Open Sauce.vc Institutional Desk (Active)'
+                : 'Enter Sauce.vc Fund Workspace',
+              subtitle:
+                'Activate Sauce.vc mandate (₹4–5 cr cheque, <₹100 cr cap, PLAY scorecard & Toys case)',
+              keywords: 'sauce vc ventures consumer brands toys mandate switch fund workspace',
+              icon: Compass,
+              accent: '#2B0D2C',
+              onSelect: onActivateSauce,
+            },
+          ]
+        : []),
       {
         id: 'act-compare-theses',
         group: 'Actions',
@@ -187,6 +210,16 @@ export function CommandPalette({
         icon: Home,
         accent: '#1D4ED8',
         onSelect: () => onNavigate('home'),
+      },
+      {
+        id: 'nav-industries',
+        group: 'Navigation',
+        title: 'Industries & Sector Coverage',
+        subtitle: 'Explore curated benchmarks, Sauce consumer verticals & workspace theses by sector',
+        keywords: 'industries sectors verticals coverage toys food beverage personal care pet',
+        icon: Layers,
+        accent: '#1D4ED8',
+        onSelect: () => onNavigate('industries'),
       },
       {
         id: 'nav-new-thesis',
@@ -382,7 +415,7 @@ export function CommandPalette({
       title: d.candidate.companyName,
       subtitle: `${d.candidate.sector} · Fit ${d.thesisFitScore} · Vel ${d.momentumVelocityScore} · ${d.convictionTier.replaceAll('_', ' ')}`,
       keywords: `${d.candidate.companyName} ${d.candidate.sector} ${d.candidate.geography} ${d.candidate.githubRepo ?? ''}`,
-      icon: Sparkles,
+      icon: Building2,
       accent:
         d.convictionTier === 'TIER_1_MEET_NOW'
           ? '#0F766E'
@@ -413,8 +446,10 @@ export function CommandPalette({
   }, [
     workspaces,
     activeWorkspaceId,
+    isSauceActive,
     dossiers,
     onSwitchWorkspace,
+    onActivateSauce,
     onOpenNewWorkspaceModal,
     onNavigate,
     onOpenCompare,

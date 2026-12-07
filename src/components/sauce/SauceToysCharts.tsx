@@ -11,11 +11,19 @@ const th = 'py-1.5 pr-3 text-left font-semibold text-[#3F4542]';
 const td = 'py-1.5 pr-3 text-[#14171A]';
 const f0 = (n: number) => Math.round(n).toLocaleString('en-IN');
 
-export function Bar({ label, value, max, text, tone = '#14171A' }: { label: string; value: number; max: number; text?: string; tone?: string }) {
+export function Bar({ label, value, max, text, tone = '#2B0D2C' }: { label: string; value: number; max: number; text?: string; tone?: string }) {
   return (
-    <div className="text-xs">
-      <div className="flex justify-between"><span className="text-[#14171A]">{label}</span><span className="font-mono">{text ?? f0(value)}</span></div>
-      <div className="h-2.5 bg-[#E4EAE7] mt-1"><div className="h-2.5" style={{ width: `${Math.max(0, Math.min(100, (value / max) * 100))}%`, background: tone }} /></div>
+    <div className="text-xs group">
+      <div className="flex justify-between gap-2">
+        <span className="text-[#111318] font-medium">{label}</span>
+        <span className="font-mono tabular-nums text-[#3F3F46]">{text ?? f0(value)}</span>
+      </div>
+      <div className="h-2 rounded-full bg-[#ECEAE3] mt-1.5 overflow-hidden">
+        <div
+          className="h-2 rounded-full transition-all duration-300"
+          style={{ width: `${Math.max(0, Math.min(100, (value / max) * 100))}%`, background: tone }}
+        />
+      </div>
     </div>
   );
 }
@@ -98,25 +106,72 @@ export function PathTo1000({ starts = STARTS }: { starts?: Array<{ name: string;
   const [custom, setCustom] = useState(30);
   const [yrs, setYrs] = useState(8);
   const [goal, setGoal] = useState(1000);
+  const [hoverYr, setHoverYr] = useState<number | null>(null);
   const start = starts[i].name === 'Custom' ? custom : starts[i].cr;
   const cagr = (Math.pow(goal / Math.max(start, 0.1), 1 / yrs) - 1) * 100;
   const pts = Array.from({ length: yrs + 1 }, (_, y) => start * Math.pow(1 + cagr / 100, y));
-  const W = 560, H = 160, mx = Math.max(...pts, 1);
-  const line = pts.map((v, y) => `${(y / yrs) * (W - 20) + 10},${H - 10 - (v / mx) * (H - 20)}`).join(' ');
+  const W = 560, H = 180, padL = 36, padR = 18, padT = 18, padB = 26;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const mx = Math.max(...pts, 1);
+  const coords = pts.map((v, y) => ({
+    y,
+    val: v,
+    cx: padL + (y / yrs) * plotW,
+    cy: padT + plotH - (v / mx) * plotH,
+  }));
+  const line = coords.map((c) => `${c.cx},${c.cy}`).join(' ');
+  const area = `${padL},${padT + plotH} ${line} ${padL + plotW},${padT + plotH}`;
+  const activePt = hoverYr !== null ? coords[hoverYr] : null;
+
   return (
     <section className={card}>
-      <h2 className={h2}>The path to the revenue bar</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className={h2}>The path to the revenue bar</h2>
+        {activePt && (
+          <span className="font-mono text-[11px] px-2.5 py-1 rounded-md bg-[#2B0D2C] text-white tabular-nums">
+            Year {activePt.y}: Rs {f0(activePt.val)} cr
+          </span>
+        )}
+      </div>
       <div className="mt-3 grid gap-3 md:grid-cols-4">
-        <label className="text-xs text-[#3F4542] md:col-span-2">Start from
-          <select className="mt-1 w-full border border-[#B8C2BD] bg-white px-2 py-1.5 text-xs text-[#14171A]" value={i} onChange={(e) => setI(+e.target.value)}>{starts.map((s, k) => <option key={s.name} value={k}>{s.name}</option>)}</select></label>
+        <label className="text-xs text-[#52525B] md:col-span-2">Start from
+          <select className="mt-1 w-full rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-2 text-xs text-[#111318] focus:outline-none focus:border-[#2B0D2C]" value={i} onChange={(e) => setI(+e.target.value)}>{starts.map((s, k) => <option key={s.name} value={k}>{s.name}</option>)}</select></label>
         {starts[i].name === 'Custom' && <Num label="Revenue today (cr)" value={custom} onChange={setCustom} min={1} />}
         <Num label="Goal (cr)" value={goal} onChange={setGoal} step={100} min={100} />
         <Slider label={`Years: ${yrs}`} value={yrs} onChange={setYrs} min={3} max={10} />
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2"><Stat label="Growth needed a year" value={`${cagr.toFixed(0)}%`} /><Stat label="Revenue in last year" value={`${f0(pts[yrs])} cr`} /><Stat label="Start" value={`${start} cr`} /></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-3 w-full" role="img" aria-label="Revenue path"><polyline points={line} fill="none" stroke="#D93A0F" strokeWidth="2.5" />
-        {pts.map((v, y) => <circle key={y} cx={(y / yrs) * (W - 20) + 10} cy={H - 10 - (v / mx) * (H - 20)} r="3" fill="#14171A" />)}</svg>
-      <p className={`${muted} mt-2`}>From about 55 cr, Smartivity needs about 44% a year for 8 years (62% over 6). Younger brands need 65-95% a year. For reference, the document cites Sauce's own Hocco on track for 800-1,000 cr net sales in year three and Innovist at 500 cr and cash-flow positive. V3 sets the India-only base case at about 281 cr in year 8.</p>
+      <div className="mt-3 grid grid-cols-3 gap-2.5"><Stat label="Growth needed a year" value={`${cagr.toFixed(0)}%`} /><Stat label="Revenue in last year" value={`${f0(pts[yrs])} cr`} /><Stat label="Start" value={`${start} cr`} /></div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-4 w-full overflow-visible" role="img" aria-label="Revenue trajectory path">
+        {[0, 0.5, 1].map((t) => {
+          const gy = padT + plotH - t * plotH;
+          return (
+            <g key={t}>
+              <line x1={padL} y1={gy} x2={W - padR} y2={gy} stroke="#ECEAE3" strokeWidth="1" />
+              <text x={padL - 6} y={gy + 3} textAnchor="end" fontSize="9" fill="#71717A" fontFamily="monospace">
+                {f0(mx * t)}
+              </text>
+            </g>
+          );
+        })}
+        <polygon points={area} fill="#D93A0F" fillOpacity="0.07" />
+        <polyline points={line} fill="none" stroke="#D93A0F" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" />
+        {coords.map((c) => (
+          <g
+            key={c.y}
+            onMouseEnter={() => setHoverYr(c.y)}
+            onMouseLeave={() => setHoverYr(null)}
+            className="cursor-pointer"
+          >
+            <circle cx={c.cx} cy={c.cy} r={hoverYr === c.y ? 5.5 : 3.5} fill={hoverYr === c.y ? '#D93A0F' : '#2B0D2C'} stroke="#FFFFFF" strokeWidth="1.5" />
+            <text x={c.cx} y={H - 6} textAnchor="middle" fontSize="9" fill="#71717A" fontFamily="monospace">
+              Y{c.y}
+            </text>
+            <title>{`Year ${c.y}: Rs ${f0(c.val)} cr`}</title>
+          </g>
+        ))}
+      </svg>
+      <p className={`${muted} mt-2`}>From about 55 cr, Smartivity needs about 44% a year for 8 years (62% over 6). Younger brands need 65-95% a year. For reference, the document cites Sauce&apos;s own Hocco on track for 800-1,000 cr net sales in year three and Innovist at 500 cr and cash-flow positive. V3 sets the India-only base case at about 281 cr in year 8.</p>
     </section>
   );
 }

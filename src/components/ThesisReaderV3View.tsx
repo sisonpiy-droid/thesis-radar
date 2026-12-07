@@ -92,6 +92,8 @@ interface ThesisReaderV3ViewProps {
   onThesisUpdated: (updated: ThesisDocument) => void;
   onCloneReference: () => void;
   isCloningRef: boolean;
+  initialTab?: string | null;
+  onTabChange?: (tab: string) => void;
 }
 
 type ReadingMode = 'partner_brief' | 'full_thesis' | 'analyst_workspace';
@@ -326,15 +328,50 @@ const EVIDENCE_TAG_COLORS: Record<EvidenceTag, string> = {
   U: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30',
 };
 
+const VALID_READER_TABS = new Set<ReaderTab>([
+  'executive',
+  'financials',
+  'companies',
+  'assassination',
+  'voi',
+  'redteam',
+  'evidence',
+  'versions',
+  'icprep',
+  'handoff',
+]);
+
 export function ThesisReaderV3View({
   thesis,
   onBack,
   onThesisUpdated,
   onCloneReference,
   isCloningRef,
+  initialTab,
+  onTabChange,
 }: ThesisReaderV3ViewProps) {
   const [readingMode, setReadingMode] = useState<ReadingMode>('full_thesis');
-  const [activeTab, setActiveTab] = useState<ReaderTab>('executive');
+  const [activeTab, setActiveTabState] = useState<ReaderTab>(() =>
+    initialTab && VALID_READER_TABS.has(initialTab as ReaderTab)
+      ? (initialTab as ReaderTab)
+      : 'executive'
+  );
+
+  useEffect(() => {
+    if (initialTab && VALID_READER_TABS.has(initialTab as ReaderTab)) {
+      setActiveTabState(initialTab as ReaderTab);
+    } else if (!initialTab) {
+      setActiveTabState('executive');
+    }
+  }, [initialTab, thesis.id]);
+
+  const setActiveTab = useCallback(
+    (next: ReaderTab) => {
+      setActiveTabState(next);
+      onTabChange?.(next);
+    },
+    [onTabChange]
+  );
   const [showGraphDrawer, setShowGraphDrawer] = useState(false);
   const [refineDrawerOpen, setRefineDrawerOpen] = useState(false);
 

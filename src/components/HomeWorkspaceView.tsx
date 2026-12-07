@@ -58,16 +58,21 @@ export interface ThesisSummaryCard {
   updatedAt?: string;
 }
 
+import { SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
+import { SauceBrandMark } from './sauce/SauceBrandMark';
+
 interface HomeWorkspaceViewProps {
   orgTheses: ThesisSummaryCard[];
   referenceCase: ThesisSummaryCard;
   isCloningRef: boolean;
+  isSauceActive?: boolean;
   onStartNewThesis: () => void;
   onOpenThesis: (id: string) => void;
   onCloneReference: () => void;
   onNavigateView: (view: string) => void;
   onThesisCreatedFromStream?: (thesis: ThesisDocument) => void;
   onOpenCompare?: () => void;
+  onOpenSauceDesk?: () => void;
 }
 
 interface FundDnaApiResponse {
@@ -312,12 +317,14 @@ export function HomeWorkspaceView({
   orgTheses,
   referenceCase,
   isCloningRef,
+  isSauceActive = false,
   onStartNewThesis,
   onOpenThesis,
   onCloneReference,
   onNavigateView,
   onThesisCreatedFromStream,
   onOpenCompare,
+  onOpenSauceDesk,
 }: HomeWorkspaceViewProps) {
   // Live Fund DNA & Runtime Health telemetry (strictly real backend state — zero fake KPIs)
   const [fundDna, setFundDna] = useState<FundDnaMandateV4 | null>(null);
@@ -719,9 +726,32 @@ export function HomeWorkspaceView({
   );
 
   return (
-    <div className="max-w-[1060px] mx-auto pb-16 space-y-14">
+    <div className="max-w-[1060px] mx-auto pb-16 space-y-12">
+      {/* Active Sauce.vc Institutional Banner when Sauce Workspace is Selected */}
+      {isSauceActive && (
+        <div className="rounded-xl bg-[#240B26] text-white px-5 py-3.5 border border-[#3B153E] flex flex-wrap items-center justify-between gap-3 archival-rise">
+          <div className="flex flex-wrap items-center gap-3">
+            <SauceBrandMark tone="light" height={17} />
+            <span className="h-4 w-px bg-white/20" aria-hidden="true" />
+            <span className="text-xs text-white/90">
+              Active Fund Workspace · India-First Consumer Brands (₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · &gt;{SAUCE_MANDATE.brandGrossMarginMin}% GM)
+            </span>
+          </div>
+          {onOpenSauceDesk && (
+            <button
+              type="button"
+              onClick={onOpenSauceDesk}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium text-white transition"
+            >
+              <span>Open Sauce.vc Desk</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 1. SERENE EDITORIAL HERO & SCULPTURAL FLOATING COMPOSER */}
-      <section aria-label="Research command desk" className="pt-8 sm:pt-14 space-y-8">
+      <section aria-label="Research command desk" className="pt-4 sm:pt-8 space-y-8">
         <div className="max-w-[780px] mx-auto text-center space-y-5">
           {/* Whisper-Quiet Live System Status Eyebrow (zero grey box) */}
           <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#71717A]">

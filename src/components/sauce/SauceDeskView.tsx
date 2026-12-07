@@ -5,12 +5,13 @@
 // with Sauce's filters, then shows the result beside the same interactive tools.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
 import { SAUCE_MANDATE, type CriterionKey } from '@/lib/radar/sauce/lens';
 import { TOY_STARTUPS } from '@/lib/radar/sauce/toysCase';
 import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { ThesisSummaryCard } from '../HomeWorkspaceView';
+import { SauceBrandMark } from './SauceBrandMark';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
 import * as P from './SauceToysPanels';
 import { Dashboard, SectorDashboard } from './SauceToysCharts';
@@ -83,18 +84,57 @@ function useWorkspace() {
   return { ws, authed, status, save };
 }
 
-export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
+export function SauceDeskView({
+  theses,
+  onOpenThesis,
+  onThesesChanged,
+  initialIndustry,
+  initialTab,
+  onStateChange,
+}: {
   theses: ThesisSummaryCard[];
   onOpenThesis: (id: string) => void;
   onThesesChanged: () => void;
+  initialIndustry?: string | null;
+  initialTab?: string | null;
+  onStateChange?: (industry: string, tab: string) => void;
 }) {
   const { ws, authed, status, save } = useWorkspace();
-  const [industry, setIndustry] = useState<string>(TOYS);
+  const [industry, setIndustryState] = useState<string>(initialIndustry || TOYS);
   const [custom, setCustom] = useState('');
-  const [tab, setTab] = useState('overview');
+  const [tab, setTabState] = useState<string>(
+    initialTab || ((initialIndustry || TOYS) === TOYS ? 'overview' : 'gen')
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [doc, setDoc] = useState<ThesisDocument | null>(null);
+
+  // Sync from URL back/forward/deep-link changes
+  useEffect(() => {
+    const nextInd = initialIndustry || TOYS;
+    setIndustryState(nextInd);
+    const defaultT = nextInd === TOYS ? 'overview' : 'gen';
+    setTabState(initialTab || defaultT);
+  }, [initialIndustry, initialTab]);
+
+  const setIndustry = useCallback(
+    (nextInd: string) => {
+      const nextT = nextInd === TOYS ? 'overview' : 'gen';
+      setIndustryState(nextInd);
+      setTabState(nextT);
+      setError(null);
+      onStateChange?.(nextInd, nextT);
+    },
+    [onStateChange]
+  );
+
+  const setTab = useCallback(
+    (nextT: string) => {
+      setTabState(nextT);
+      onStateChange?.(industry, nextT);
+    },
+    [industry, onStateChange]
+  );
 
   // The app loads theses once at start; pull them again as soon as we know someone is signed in.
   useEffect(() => { if (authed) onThesesChanged(); // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,7 +146,6 @@ export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
     [theses, industry, isToys]
   );
 
-  useEffect(() => { setTab(isToys ? 'overview' : 'gen'); setError(null); }, [industry, isToys]);
   useEffect(() => {
     setDoc(null);
     if (!existing) return;
@@ -158,46 +197,152 @@ export function SauceDeskView({ theses, onOpenThesis, onThesesChanged }: {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-[#14171A]">Sauce Desk</h1>
-          <p className="text-xs text-[#3F4542] mt-1 max-w-2xl">
-            Pick an industry. The thesis is framed the way Sauce decides: Rs 4-5 cr first cheque, under Rs {SAUCE_MANDATE.valuationCapCr} cr valuation, a path to Rs {SAUCE_MANDATE.revenueBarCr} cr revenue, brand margins above {SAUCE_MANDATE.brandGrossMarginMin}%, India-first.
-          </p>
-        </div>
-        {status && <span className="text-xs text-[#3F4542]" aria-live="polite">{status}</span>}
-      </div>
+      {/* Authentic Institutional Sauce.vc Workspace Masthead */}
+      <section className="rounded-2xl bg-[#240B26] text-white px-6 py-5 border border-[#3B153E] shadow-[0_14px_38px_-22px_rgba(36,11,38,0.55)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-3">
+              <SauceBrandMark tone="light" height={22} />
+              <span className="hidden sm:block h-4 w-px bg-white/20" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-white/85">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#F97316]" />
+                Dedicated Institutional Fund Workspace
+              </span>
+              {status && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#34D399]" aria-live="polite">
+                  <CheckCircle2 className="h-3 w-3" />
+                  {status}
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-[13px] text-white/80 max-w-3xl leading-relaxed">
+              Select an industry to evaluate through Sauce.vc&apos;s stated investment mandate: India-first consumer brands, owned IP over manufacturing, and strict capital discipline.
+            </p>
+          </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" role="tablist" aria-label="Industry">
-        {INDUSTRIES.map((i) => (
-          <button key={i.name} role="tab" aria-selected={industry === i.name} onClick={() => setIndustry(i.name)}
-            className={`text-left border p-3 ${industry === i.name ? 'border-[#14171A] bg-[#14171A] text-white' : 'border-[#B8C2BD] bg-white/60 hover:border-[#14171A]'}`}>
-            <div className="text-sm font-semibold">{i.name}</div>
-            <div className={`text-[11px] mt-1 ${industry === i.name ? 'text-[#E4EAE7]' : 'text-[#3F4542]'}`}>{i.curated ? 'Full thesis ready' : theses.some((t) => t.industry.toLowerCase() === i.name.toLowerCase()) ? 'Thesis generated' : 'Generate thesis'}</div>
-          </button>
-        ))}
-        <form className="border border-dashed border-[#B8C2BD] p-3 flex flex-col gap-1.5" onSubmit={(e) => { e.preventDefault(); if (custom.trim().length > 2) { setIndustry(custom.trim()); setCustom(''); } }}>
-          <label className="text-xs text-[#3F4542]" htmlFor="sauce-custom">Another industry</label>
-          <div className="flex gap-1.5"><input id="sauce-custom" className="min-w-0 flex-1 border border-[#B8C2BD] bg-white px-2 py-1.5 text-xs" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. Kids' apparel" /><button className="border border-[#14171A] px-2.5 text-xs font-semibold" type="submit">Go</button></div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 font-mono text-[11px]">
+            <div className="rounded-lg bg-white/[0.07] border border-white/10 px-3 py-2">
+              <div className="text-[10px] text-white/60">First Cheque</div>
+              <div className="font-semibold text-white mt-0.5 tabular-nums">
+                ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr
+              </div>
+            </div>
+            <div className="rounded-lg bg-white/[0.07] border border-white/10 px-3 py-2">
+              <div className="text-[10px] text-white/60">Valuation Cap</div>
+              <div className="font-semibold text-white mt-0.5 tabular-nums">
+                &lt; ₹{SAUCE_MANDATE.valuationCapCr} cr
+              </div>
+            </div>
+            <div className="rounded-lg bg-white/[0.07] border border-white/10 px-3 py-2">
+              <div className="text-[10px] text-white/60">Revenue Bar</div>
+              <div className="font-semibold text-white mt-0.5 tabular-nums">
+                ₹{SAUCE_MANDATE.revenueBarCr} cr ({SAUCE_MANDATE.horizonYears[0]}–{SAUCE_MANDATE.horizonYears[1]}y)
+              </div>
+            </div>
+            <div className="rounded-lg bg-white/[0.07] border border-white/10 px-3 py-2">
+              <div className="text-[10px] text-white/60">Margin / Payback</div>
+              <div className="font-semibold text-white mt-0.5 tabular-nums">
+                &gt;{SAUCE_MANDATE.brandGrossMarginMin}% · ≤{SAUCE_MANDATE.paybackMaxMonths}m
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Industry Selector Grid */}
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6" role="tablist" aria-label="Industry">
+        {INDUSTRIES.map((i) => {
+          const selected = industry === i.name;
+          const hasGenerated = theses.some((t) => t.industry.toLowerCase() === i.name.toLowerCase());
+          return (
+            <button
+              key={i.name}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setIndustry(i.name)}
+              className={`text-left rounded-xl border p-3.5 transition duration-150 ${
+                selected
+                  ? 'border-[#2B0D2C] bg-[#2B0D2C] text-white shadow-sm'
+                  : 'border-[#E6E4DE] bg-white hover:border-[#CFCBC0] hover:bg-[#FAF9F6] text-[#111318]'
+              }`}
+            >
+              <div className="text-[13px] font-semibold leading-snug">{i.name}</div>
+              <div
+                className={`text-[11px] mt-1 font-mono ${
+                  selected ? 'text-white/75' : 'text-[#71717A]'
+                }`}
+              >
+                {i.curated ? 'Full thesis ready' : hasGenerated ? 'Thesis generated' : 'Generate thesis'}
+              </div>
+            </button>
+          );
+        })}
+        <form
+          className="rounded-xl border border-dashed border-[#D6D3CC] bg-white/80 p-3 flex flex-col justify-between gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (custom.trim().length > 2) {
+              setIndustry(custom.trim());
+              setCustom('');
+            }
+          }}
+        >
+          <label className="text-[11px] font-mono uppercase tracking-wider text-[#71717A]" htmlFor="sauce-custom">
+            Custom sector
+          </label>
+          <div className="flex gap-1.5">
+            <input
+              id="sauce-custom"
+              className="min-w-0 flex-1 rounded-lg border border-[#E2DFD7] bg-white px-2 py-1 text-xs text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#2B0D2C]"
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              placeholder="e.g. Kids' apparel"
+            />
+            <button
+              className="rounded-lg bg-[#2B0D2C] hover:bg-[#3F1441] text-white px-2.5 py-1 text-xs font-medium transition"
+              type="submit"
+            >
+              Go
+            </button>
+          </div>
         </form>
       </div>
-      {!isToys && !INDUSTRIES.some((i) => i.name === industry) && <p className="text-xs text-[#3F4542]">Custom industry: {industry}</p>}
+      {!isToys && !INDUSTRIES.some((i) => i.name === industry) && (
+        <p className="text-xs font-mono text-[#52525B]">Custom sector active: {industry}</p>
+      )}
 
-      <div className="grid gap-6 lg:grid-cols-[13rem_1fr]">
-        <nav aria-label="Thesis sections" className="space-y-4 lg:sticky lg:top-4 self-start">
+      <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
+        <nav aria-label="Thesis sections" className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-4 lg:sticky lg:top-20 self-start">
           {tabs.map((g) => (
             <div key={g.group}>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#3F4542] mb-1">{g.group}</div>
+              <div className="px-2 text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#71717A] mb-1.5">
+                {g.group}
+              </div>
               <ul className="flex flex-wrap lg:block gap-1">
                 {g.items.map(([id, label]) => (
-                  <li key={id}><button aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}
-                    className={`w-full text-left px-2.5 py-1.5 text-xs border-l-2 ${tab === id ? 'border-[#D93A0F] bg-white font-semibold text-[#14171A]' : 'border-transparent text-[#3F4542] hover:text-[#14171A]'}`}>{label}</button></li>
+                  <li key={id}>
+                    <button
+                      type="button"
+                      aria-current={tab === id ? 'page' : undefined}
+                      onClick={() => setTab(id)}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition ${
+                        tab === id
+                          ? 'bg-[#2B0D2C]/[0.08] text-[#2B0D2C] font-semibold border-l-2 border-[#D93A0F]'
+                          : 'text-[#52525B] hover:text-[#111318] hover:bg-[#F4F2EC]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  </li>
                 ))}
               </ul>
             </div>
           ))}
         </nav>
-        <div className="min-w-0">{body}</div>
+        <div className="min-w-0 view-enter" key={`${industry}-${tab}`}>
+          {body}
+        </div>
       </div>
     </div>
   );

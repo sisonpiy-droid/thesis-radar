@@ -43,9 +43,13 @@ interface FundDnaLaunchContext {
   safeBucketFloor?: number;
 }
 
+import { SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
+import { SauceBrandMark } from './sauce/SauceBrandMark';
+
 interface NewThesisWizardViewProps {
   onThesisGenerated: (thesis: ThesisDocument) => void;
   onCancel: () => void;
+  isSauceActive?: boolean;
 }
 
 interface LivePipelineStepState {
@@ -178,7 +182,11 @@ function formatDurationMs(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWizardViewProps) {
+export function NewThesisWizardView({
+  onThesisGenerated,
+  onCancel,
+  isSauceActive = false,
+}: NewThesisWizardViewProps) {
   const [step, setStep] = useState(1);
   const [industry, setIndustry] = useState('');
   const [subSector, setSubSector] = useState('');
@@ -331,11 +339,19 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
             `Loaded from Fund DNA Studio: "${chosenMandate.name}" (v${chosenMandate.version}) · Shortlist >= ${sl}, Safe Bucket >= ${sf}`
           );
         }
+      } else if (isSauceActive) {
+        setCurrency('INR_CR');
+        setGeography('India');
+        setArchetype('consumer_repeat_cpg');
+        setCheckSize(SAUCE_MANDATE.firstChequeCr[1]);
+        setEntryPostMoney(60);
+        setTargetRevenueScale(SAUCE_MANDATE.revenueBarCr);
+        setHorizonYears(SAUCE_MANDATE.horizonYears[1]);
       }
     } finally {
       setLoadingMandates(false);
     }
-  }, [applyMandateToWizard]);
+  }, [applyMandateToWizard, isSauceActive]);
 
   useEffect(() => {
     void loadActiveMandates();
@@ -853,18 +869,33 @@ export function NewThesisWizardView({ onThesisGenerated, onCancel }: NewThesisWi
           <span className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8] font-semibold">
             5-Step Autonomous Research Control Plane · Live NDJSON Streaming
           </span>
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] mt-0.5">
+          <h1 className="editorial-heading text-[28px] font-normal text-[#111318] mt-0.5 leading-tight">
             Create New Investment Thesis
           </h1>
         </div>
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-xs text-[#334155] hover:text-[#0F172A] transition"
+          className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition"
         >
-          Back to Home
+          Back to Overview
         </button>
       </div>
+
+      {isSauceActive && (
+        <div className="rounded-xl bg-[#240B26] text-white px-4 py-3 border border-[#3B153E] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <SauceBrandMark tone="light" height={16} />
+            <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
+            <span className="text-xs text-white/90">
+              Active Fund Context: India Consumer Brands · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · ₹{SAUCE_MANDATE.revenueBarCr} cr revenue bar
+            </span>
+          </div>
+          <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/10 text-[#F97316]">
+            Sauce Lens Active
+          </span>
+        </div>
+      )}
 
       {/* Active Fund DNA Mandate Governance Badge & Inline Mandate Switcher */}
       <section className="espresso-card rounded-2xl p-4 space-y-3">
