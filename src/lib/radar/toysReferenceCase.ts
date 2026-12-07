@@ -18,6 +18,7 @@ import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { computeInformationValuePlan } from './informationValueEngine';
 import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
 import { buildResearchDepthBriefV5 } from './researchDepthV5';
+import { evaluateResearchQualityGateV5 } from './researchQualityGateV5';
 import { createDefaultRubric, DEFAULT_SEVEN_CRITERIA } from './rubricStudio';
 import type {
   ConfidenceLevel,
@@ -1779,6 +1780,7 @@ export function getToysReferenceCase(): ThesisDocument {
   baseDoc.v5MandateAlignment = v5MandateAlignment;
   baseDoc.v5DevilsAdvocate = v5DevilsAdvocate;
   baseDoc.analystIcPrepPack = buildAnalystIcPrepPack(baseDoc);
+  baseDoc.v5QualityAudit = evaluateResearchQualityGateV5(baseDoc);
   cachedToysReferenceCase = baseDoc;
   return structuredClone(baseDoc);
 }
