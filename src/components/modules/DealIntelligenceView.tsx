@@ -27,9 +27,75 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import type { DealDocumentKind, DealRoomRecord } from '@/lib/modules/dealIntelligence';
+import type {
+  DealDocumentKind,
+  DealMetricKey,
+  DealRoomRecord,
+  ExtractedDealMetric,
+} from '@/lib/modules/dealIntelligence';
 import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { ThesisSummaryCard } from '@/components/HomeWorkspaceView';
+import { useAnimeStaggerReveal, useAnimeStateConfirm } from '@/lib/motion/animeMotion';
+
+interface SauceReconciliationTrackSpec {
+  key: DealMetricKey;
+  label: string;
+  gateLabel: string;
+  gateValue: number;
+  direction: 'min' | 'max' | 'target';
+  defaultScaleMax: number;
+  isPct?: boolean;
+}
+
+const SAUCE_RECONCILIATION_TRACKS: SauceReconciliationTrackSpec[] = [
+  {
+    key: 'gross_margin_pct',
+    label: 'Brand Gross Margin',
+    gateLabel: 'Sauce ≥ 50%',
+    gateValue: 50,
+    direction: 'min',
+    defaultScaleMax: 100,
+    isPct: true,
+  },
+  {
+    key: 'pre_money_valuation_cr',
+    label: 'Pre-Money Valuation',
+    gateLabel: 'Sauce ≤ ₹100 cr cap',
+    gateValue: 100,
+    direction: 'max',
+    defaultScaleMax: 140,
+  },
+  {
+    key: 'cac_payback_months',
+    label: 'CAC Payback',
+    gateLabel: 'Sauce ≤ 12 mo',
+    gateValue: 12,
+    direction: 'max',
+    defaultScaleMax: 24,
+  },
+  {
+    key: 'repeat_rate_12m_pct',
+    label: '12m Repeat Rate',
+    gateLabel: 'Sauce ≥ 25%',
+    gateValue: 25,
+    direction: 'min',
+    defaultScaleMax: 75,
+    isPct: true,
+  },
+  {
+    key: 'annual_revenue_cr',
+    label: 'Annualised Revenue',
+    gateLabel: 'Sauce ₹500 cr 7Y bar',
+    gateValue: 500,
+    direction: 'target',
+    defaultScaleMax: 500,
+  },
+];
+
+function computeReq7YrCagrPct(currentCr: number, targetCr = 500): number {
+  if (!Number.isFinite(currentCr) || currentCr <= 0 || currentCr >= targetCr) return 0;
+  return Math.round((Math.pow(targetCr / currentCr, 1 / 7) - 1) * 1000) / 10;
+}
 
 interface DealIntelligenceViewProps {
   launchContext?: CrossModuleLaunchContext;
@@ -91,9 +157,12 @@ export function DealIntelligenceView({
   const [roomThesisId, setRoomThesisId] = useState('');
   const [savingPreRead, setSavingPreRead] = useState(false);
   const [refreshingPreRead, setRefreshingPreRead] = useState(false);
+  const [preReadSavedTick, setPreReadSavedTick] = useState<number>(0);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const syncedRoomKeyRef = useRef<string | null>(null);
+  const dealWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const preReadConfirmRef = useRef<HTMLSpanElement | null>(null);
 
   const loadRooms = useCallback(async () => {
     setLoading(true);
@@ -207,6 +276,7 @@ export function DealIntelligenceView({
       return;
     }
     setSelectedDealId(nextId);
+    setPreReadSavedTick(0);
   }
 
   async function handleCreateRoom(e: React.FormEvent) {
@@ -404,6 +474,7 @@ export function DealIntelligenceView({
       const updated = json.dealRoom as DealRoomRecord;
       setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       syncEditorFromRoom(updated);
+      setPreReadSavedTick((t) => t + 1);
       setNotice({ tone: 'ok', text: `Partner Pre-Read & thesis link saved (v${updated.version}).` });
     } catch {
       setNotice({ tone: 'err', text: 'Network error saving Partner Pre-Read.' });
@@ -473,6 +544,111 @@ export function DealIntelligenceView({
     () => (selectedRoom?.killFlags ?? []).filter((k) => k.state === 'tripped'),
     [selectedRoom?.killFlags]
   );
+
+  const reconciliationTracks = useMemo(() => {
+    if (!selectedRoom) return [];
+    const metrics = selectedRoom.extractedMetrics ?? [];
+    if (metrics.length === 0) return [];
+
+    const docTime = new Map((selectedRoom.documents ?? []).map((d) => [d.id, d.uploadedAt || '']));
+    const pickLatestForKind = (
+      candidates: ExtractedDealMetric[],
+      kind: DealDocumentKind
+    ): ExtractedDealMetric | undefined => {
+      const matching = candidates.filter((m) => m.citation.documentKind === kind);
+      if (matching.length === 0) return undefined;
+      return [...matching].sort((a, b) => {
+        const tA = docTime.get(a.citation.documentId) ?? '';
+        const tB = docTime.get(b.citation.documentId) ?? '';
+        return tB.localeCompare(tA);
+      })[0];
+    };
+
+    return SAUCE_RECONCILIATION_TRACKS.flatMap((spec) => {
+      const keyMetrics = metrics.filter((m) => m.metricKey === spec.key && Number.isFinite(m.value));
+      if (keyMetrics.length === 0) return [];
+
+      const misMetric = pickLatestForKind(keyMetrics, 'mis_spreadsheet');
+      const deckMetric = pickLatestForKind(keyMetrics, 'pitch_deck');
+      const otherMetric =
+        pickLatestForKind(keyMetrics, 'founder_call_notes') ??
+        pickLatestForKind(keyMetrics, 'other');
+      const authMetric =
+        selectedRoom.authoritativeMetrics?.[spec.key] ?? misMetric ?? deckMetric ?? otherMetric ?? keyMetrics[0];
+
+      const contradiction = (selectedRoom.contradictions ?? []).find((c) => c.metricKey === spec.key);
+      const observedVals = [misMetric?.value, deckMetric?.value, !misMetric && !deckMetric ? otherMetric?.value : undefined]
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const maxVal = Math.max(...observedVals, 0);
+
+      let scaleMax = spec.defaultScaleMax;
+      let showGateMarkerOnTrack = true;
+      if (spec.direction === 'target') {
+        if (maxVal < 250) {
+          scaleMax = Math.max(maxVal * 1.35, 25);
+          showGateMarkerOnTrack = false;
+        } else {
+          scaleMax = Math.max(spec.gateValue * 1.15, maxVal * 1.15);
+        }
+      } else {
+        const rawMax = Math.max(spec.defaultScaleMax, maxVal * 1.18, spec.gateValue * 1.25);
+        scaleMax = spec.isPct && maxVal <= 100 ? Math.min(100, rawMax) : rawMax;
+      }
+
+      const toPct = (v: number) => Math.max(2, Math.min(98, (Math.max(0, v) / Math.max(1e-6, scaleMax)) * 100));
+      const gatePct = showGateMarkerOnTrack ? toPct(spec.gateValue) : 100;
+      const misPct = misMetric ? toPct(misMetric.value) : null;
+      const deckPct = deckMetric ? toPct(deckMetric.value) : null;
+      const otherPct = !misMetric && !deckMetric && otherMetric ? toPct(otherMetric.value) : null;
+
+      let statusTone: 'pass' | 'fail' | 'conflict' = 'pass';
+      let statusLabel = 'Clears Gate';
+      const req7YrCagr = spec.key === 'annual_revenue_cr' ? computeReq7YrCagrPct(authMetric.value, spec.gateValue) : null;
+
+      if (contradiction) {
+        statusTone = 'conflict';
+        statusLabel = `Conflict · ${Math.round(contradiction.deltaPct)}% Δ`;
+      } else if (spec.direction === 'min') {
+        const passes = authMetric.value >= spec.gateValue;
+        statusTone = passes ? 'pass' : 'fail';
+        statusLabel = passes ? 'Clears Gate' : 'Below Gate';
+      } else if (spec.direction === 'max') {
+        const passes = authMetric.value <= spec.gateValue;
+        statusTone = passes ? 'pass' : 'fail';
+        statusLabel = passes ? 'Within Cap' : 'Above Cap';
+      } else {
+        const cagrVal = req7YrCagr ?? 0;
+        statusTone = cagrVal > 125 ? 'fail' : 'pass';
+        statusLabel = authMetric.value >= spec.gateValue ? 'At ₹500 cr Bar' : `${cagrVal}% 7Y CAGR`;
+      }
+
+      return [
+        {
+          spec,
+          misMetric,
+          deckMetric,
+          otherMetric: !misMetric && !deckMetric ? otherMetric : undefined,
+          authMetric,
+          contradiction,
+          misPct,
+          deckPct,
+          otherPct,
+          gatePct,
+          showGateMarkerOnTrack,
+          statusTone,
+          statusLabel,
+          req7YrCagr,
+        },
+      ];
+    });
+  }, [selectedRoom]);
+
+  useAnimeStaggerReveal(dealWorkspaceRef, '[data-motion-deal]', [selectedRoom?.id ?? ''], {
+    y: 6,
+    staggerMs: 36,
+  });
+
+  useAnimeStateConfirm(preReadConfirmRef, preReadSavedTick > 0 ? preReadSavedTick : null);
 
   return (
     <div className="space-y-6">
@@ -565,7 +741,7 @@ export function DealIntelligenceView({
           <button
             type="submit"
             disabled={creating}
-            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-60"
+            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-60 interactive-press"
           >
             {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
             Open Deal Room
@@ -626,7 +802,7 @@ export function DealIntelligenceView({
                     key={rm.id}
                     type="button"
                     onClick={() => handleSelectRoom(rm.id)}
-                    className={`w-full text-left rounded-xl border p-3 transition ${
+                    className={`w-full text-left rounded-xl border p-3 transition interactive-press ${
                       active
                         ? 'bg-[#111318] text-white border-[#111318]'
                         : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
@@ -653,7 +829,7 @@ export function DealIntelligenceView({
         </aside>
 
         {/* Active Deal Room Workspace */}
-        <div className="lg:col-span-9 space-y-5 min-w-0">
+        <div ref={dealWorkspaceRef} className="lg:col-span-9 space-y-5 min-w-0">
           {!selectedRoom ? (
             <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] p-10 text-center space-y-2">
               <Briefcase className="h-7 w-7 text-[#71717A] mx-auto" />
@@ -665,7 +841,7 @@ export function DealIntelligenceView({
           ) : (
             <>
               {/* Deal Room Header + Cross-Module Handoffs */}
-              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+              <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -699,7 +875,7 @@ export function DealIntelligenceView({
                         onClick={() =>
                           onNavigateModule('reader', { thesisId: selectedRoom.linkedThesisId! })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
                       >
                         <ArrowUpRight className="h-3.5 w-3.5" />
                         Compare with Thesis
@@ -714,7 +890,7 @@ export function DealIntelligenceView({
                           thesisId: selectedRoom.linkedThesisId ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
                       Commercial Signals
@@ -729,7 +905,7 @@ export function DealIntelligenceView({
                           dealId: selectedRoom.id,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Calculator className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Send Metrics to Model
@@ -744,7 +920,7 @@ export function DealIntelligenceView({
                           dealId: selectedRoom.id,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium interactive-press"
                     >
                       <FileOutput className="h-3.5 w-3.5" />
                       Generate IC Pack
@@ -754,7 +930,7 @@ export function DealIntelligenceView({
               </section>
 
               {/* Document Upload & Text Ingestion Dock */}
-              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
+              <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
                     <FileUp className="h-3.5 w-3.5" />
@@ -773,7 +949,7 @@ export function DealIntelligenceView({
                         type="button"
                         aria-pressed={docKind === k}
                         onClick={() => setDocKind(k)}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border ${
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border interactive-press ${
                           docKind === k
                             ? 'bg-[#111318] text-white border-[#111318]'
                             : 'bg-[#FAF9F6] text-[#52525B] border-[#E2DFD7]'
@@ -802,16 +978,22 @@ export function DealIntelligenceView({
                     onDragLeave={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      setIsDragging(false);
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                        setIsDragging(false);
+                      }
                     }}
                     onDrop={handleDrop}
-                    className={`md:col-span-5 rounded-xl border border-dashed p-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition focus-within:ring-2 focus-within:ring-[#111318] focus-within:ring-offset-1 ${
+                    className={`md:col-span-5 rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-all duration-150 focus-within:ring-2 focus-within:ring-[#111318] focus-within:ring-offset-1 ${
                       isDragging
-                        ? 'border-[#1D4ED8] bg-[#EFF6FF]'
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] scale-[1.015] shadow-sm ring-2 ring-[#1D4ED8]/15'
                         : 'border-[#D4D4D8] bg-[#FAF9F6] hover:border-[#111318]'
                     }`}
                   >
-                    <FileSpreadsheet className="h-6 w-6 text-[#52525B]" />
+                    <FileSpreadsheet
+                      className={`h-6 w-6 transition-transform duration-150 ${
+                        isDragging ? 'text-[#1D4ED8] scale-105' : 'text-[#52525B]'
+                      }`}
+                    />
                     <div className="text-xs font-medium text-[#111318]">
                       {isDragging ? 'Drop file to ingest' : 'Drop or click to upload Deal Document'}
                     </div>
@@ -867,7 +1049,7 @@ export function DealIntelligenceView({
                       <button
                         type="submit"
                         disabled={ingesting || !docText.trim()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] text-white text-xs font-medium disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] text-white text-xs font-medium disabled:opacity-50 interactive-press"
                       >
                         {ingesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                         Extract &amp; Reconcile
@@ -907,7 +1089,7 @@ export function DealIntelligenceView({
                           onClick={() => void handleRemoveDocument(d.id, d.name)}
                           aria-label={`Remove document ${d.name}`}
                           title={`Remove ${d.name}`}
-                          className="ml-0.5 p-0.5 rounded text-[#71717A] hover:text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
+                          className="ml-0.5 p-0.5 rounded text-[#71717A] hover:text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50 interactive-press"
                         >
                           {removingDocId === d.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -923,7 +1105,7 @@ export function DealIntelligenceView({
 
               {/* Contradictions Alert Banner */}
               {selectedRoom.contradictions.length > 0 && (
-                <section className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 space-y-3">
                   <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
                     <AlertTriangle className="h-4 w-4" />
                     Contradictions &amp; Arithmetic Inconsistencies Detected ({selectedRoom.contradictions.length})
@@ -962,7 +1144,7 @@ export function DealIntelligenceView({
 
               {/* Non-Contradiction Reconciliation Notes (Period / Projection / Scope Deltas) */}
               {(selectedRoom.reconciliationNotes?.length ?? 0) > 0 && (
-                <section className="rounded-2xl bg-[#EFF6FF]/70 border border-[#BFDBFE] p-4 space-y-2">
+                <section data-motion-deal className="rounded-2xl bg-[#EFF6FF]/70 border border-[#BFDBFE] p-4 space-y-2">
                   <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#1E40AF] flex items-center gap-1.5">
                     <Info className="h-3.5 w-3.5" />
                     Period / Basis / Scope Reconciliation Notes ({selectedRoom.reconciliationNotes!.length})
@@ -977,10 +1159,199 @@ export function DealIntelligenceView({
                 </section>
               )}
 
+              {/* Metric Reconciliation & Sauce Threshold Visual Strip (purely real extracted figures) */}
+              {(selectedRoom.extractedMetrics.length > 0 || selectedRoom.contradictions.length > 0) && (
+                <section
+                  data-motion-deal
+                  aria-label="Metric Reconciliation and Sauce Mandate Threshold Strip"
+                  className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                        Visual Financial Reconciliation · Sauce Mandate Gates
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-[#111318] mt-0.5">
+                        Metric Reconciliation &amp; Sauce Threshold Strip
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#52525B]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E] ring-2 ring-white shadow-sm" />
+                        MIS (Authoritative)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#1D4ED8] ring-2 ring-white shadow-sm" />
+                        Pitch Deck
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="inline-block w-0.5 h-3 bg-[#B45309]" />
+                        Sauce Gate
+                      </span>
+                    </div>
+                  </div>
+
+                  {reconciliationTracks.length === 0 ? (
+                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-3.5 py-2.5 text-xs text-[#52525B] flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        {selectedRoom.extractedMetrics.length} extracted metric(s) and{' '}
+                        {selectedRoom.contradictions.length} contradiction(s) logged — upload Pitch Deck or MIS figures for Gross Margin, Pre-Money Valuation, CAC Payback, 12m Repeat, or Annualised Revenue to plot Sauce mandate tracks.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {reconciliationTracks.map((t) => {
+                        const hasBoth = t.misPct !== null && t.deckPct !== null;
+                        const spanLeft = hasBoth ? Math.min(t.misPct!, t.deckPct!) : 0;
+                        const spanWidth = hasBoth ? Math.max(0.8, Math.abs(t.misPct! - t.deckPct!)) : 0;
+                        const toneCls =
+                          t.statusTone === 'conflict'
+                            ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                            : t.statusTone === 'pass'
+                              ? 'bg-[#ECFDF5] text-[#0F766E] border-[#A7F3D0]'
+                              : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]';
+
+                        return (
+                          <div
+                            key={t.spec.key}
+                            className={`rounded-xl border p-3 space-y-2 ${
+                              t.contradiction
+                                ? 'bg-[#FEF2F2]/35 border-[#FECACA]'
+                                : 'bg-[#FAF9F6] border-[#E6E4DE]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-semibold text-[#111318] truncate">
+                                  {t.spec.label}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold shrink-0 ${toneCls}`}
+                                >
+                                  {t.statusLabel}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 font-mono text-[10.5px] tabular-nums shrink-0">
+                                {t.misMetric && (
+                                  <span
+                                    className="font-semibold text-[#0F766E]"
+                                    title={`MIS: ${t.misMetric.citation.documentName} · ${t.misMetric.citation.location}`}
+                                  >
+                                    MIS {t.misMetric.formattedValue}
+                                  </span>
+                                )}
+                                {t.deckMetric && (
+                                  <span
+                                    className="font-semibold text-[#1D4ED8]"
+                                    title={`Pitch Deck: ${t.deckMetric.citation.documentName} · ${t.deckMetric.citation.location}`}
+                                  >
+                                    Deck {t.deckMetric.formattedValue}
+                                  </span>
+                                )}
+                                {t.otherMetric && (
+                                  <span
+                                    className="font-semibold text-[#3F3F46]"
+                                    title={`Notes: ${t.otherMetric.citation.documentName} · ${t.otherMetric.citation.location}`}
+                                  >
+                                    {t.otherMetric.formattedValue}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Comparative Horizontal Range Track */}
+                            <div className="relative h-6 flex items-center">
+                              <div className="relative w-full h-2 rounded-full bg-[#E7E5DF] overflow-hidden">
+                                {/* Shaded Sauce Pass Zone */}
+                                {t.showGateMarkerOnTrack && t.spec.direction === 'min' && (
+                                  <div
+                                    className="absolute inset-y-0 bg-[#0F766E]/15"
+                                    style={{ left: `${t.gatePct}%`, right: 0 }}
+                                  />
+                                )}
+                                {t.showGateMarkerOnTrack && t.spec.direction === 'max' && (
+                                  <div
+                                    className="absolute inset-y-0 left-0 bg-[#0F766E]/15"
+                                    style={{ width: `${t.gatePct}%` }}
+                                  />
+                                )}
+                                {/* Pitch Deck vs MIS Discrepancy Span */}
+                                {hasBoth && (
+                                  <div
+                                    className={`absolute inset-y-0 rounded-full ${
+                                      t.contradiction ? 'bg-[#DC2626]/70' : 'bg-[#1D4ED8]/45'
+                                    }`}
+                                    style={{ left: `${spanLeft}%`, width: `${spanWidth}%` }}
+                                  />
+                                )}
+                              </div>
+
+                              {/* Sauce Mandate Gate Hairline Marker */}
+                              {t.showGateMarkerOnTrack && (
+                                <div
+                                  title={t.spec.gateLabel}
+                                  className="absolute top-0.5 bottom-0.5 w-0.5 bg-[#B45309] pointer-events-none"
+                                  style={{ left: `${t.gatePct}%` }}
+                                />
+                              )}
+
+                              {/* Pitch Deck Value Dot */}
+                              {t.deckPct !== null && t.deckMetric && (
+                                <div
+                                  title={`Pitch Deck: ${t.deckMetric.formattedValue} (${t.deckMetric.citation.documentName} · ${t.deckMetric.citation.location})`}
+                                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-3 rounded-full bg-[#1D4ED8] border-2 border-white shadow-sm"
+                                  style={{ left: `${t.deckPct}%` }}
+                                />
+                              )}
+
+                              {/* MIS Value Dot (placed above Deck dot if equal) */}
+                              {t.misPct !== null && t.misMetric && (
+                                <div
+                                  title={`MIS: ${t.misMetric.formattedValue} (${t.misMetric.citation.documentName} · ${t.misMetric.citation.location})`}
+                                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-3 rounded-full bg-[#0F766E] border-2 border-white shadow-sm"
+                                  style={{ left: `${t.misPct}%` }}
+                                />
+                              )}
+
+                              {/* Call Notes / Other Source Dot */}
+                              {t.otherPct !== null && t.otherMetric && (
+                                <div
+                                  title={`Extracted: ${t.otherMetric.formattedValue} (${t.otherMetric.citation.documentName} · ${t.otherMetric.citation.location})`}
+                                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-3 rounded-full bg-[#52525B] border-2 border-white shadow-sm"
+                                  style={{ left: `${t.otherPct}%` }}
+                                />
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] text-[#71717A]">
+                              <span className="text-[#92400E] font-medium">
+                                {t.spec.gateLabel}
+                                {!t.showGateMarkerOnTrack && t.req7YrCagr !== null
+                                  ? ` → ${t.req7YrCagr}% CAGR needed`
+                                  : ''}
+                              </span>
+                              <span className="truncate max-w-[60%]">
+                                {[
+                                  t.misMetric ? `MIS: ${t.misMetric.citation.location}` : null,
+                                  t.deckMetric ? `Deck: ${t.deckMetric.citation.location}` : null,
+                                  t.otherMetric ? `${t.otherMetric.citation.location}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* Cited Financial Metrics + Sauce Mandate Gate Matrix */}
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
                 {/* Extracted Metrics with Exact Citations & Qualifiers */}
-                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
                   <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
                     Cited Extracted Metrics ({selectedRoom.extractedMetrics.length})
                   </div>
@@ -1065,7 +1436,7 @@ export function DealIntelligenceView({
                 </section>
 
                 {/* Sauce.vc Mandate Evaluation + Kill Flags */}
-                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
                       Sauce.vc Mandate Evaluation
@@ -1133,7 +1504,7 @@ export function DealIntelligenceView({
 
               {/* VOI Diligence Questions + Editable Partner Pre-Read */}
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
                   <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
                     High-Value Diligence Questions ({selectedRoom.diligenceQuestions.length})
                   </div>
@@ -1161,17 +1532,25 @@ export function DealIntelligenceView({
                   </div>
                 </section>
 
-                <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
                         Editable Partner Pre-Read
                       </div>
-                      {isPreReadDirty && (
+                      {isPreReadDirty ? (
                         <span className="px-1.5 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] font-mono text-[9.5px] font-semibold text-[#92400E]">
                           Unsaved edits
                         </span>
-                      )}
+                      ) : preReadSavedTick > 0 ? (
+                        <span
+                          ref={preReadConfirmRef}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[9.5px] font-semibold text-[#0F766E]"
+                        >
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          Saved v{selectedRoom.version}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <label htmlFor="di-preread-nextstep" className="sr-only">
@@ -1204,7 +1583,7 @@ export function DealIntelligenceView({
                         type="button"
                         disabled={refreshingPreRead}
                         onClick={() => void handleRefreshPreRead()}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-[#FDE68A] font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-[#FDE68A] font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50 interactive-press"
                       >
                         <RefreshCw className={`h-3 w-3 ${refreshingPreRead ? 'animate-spin' : ''}`} />
                         Refresh Auto-Summary
@@ -1299,7 +1678,7 @@ export function DealIntelligenceView({
                           type="button"
                           disabled={refreshingPreRead}
                           onClick={() => void handleRefreshPreRead()}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#3F3F46] text-xs font-medium disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#3F3F46] text-xs font-medium disabled:opacity-50 interactive-press"
                         >
                           <RefreshCw className={`h-3 w-3 ${refreshingPreRead ? 'animate-spin' : ''}`} />
                           Reset to Auto
@@ -1309,7 +1688,7 @@ export function DealIntelligenceView({
                         type="button"
                         disabled={savingPreRead}
                         onClick={() => void handleSavePreRead()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50 interactive-press"
                       >
                         {savingPreRead ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                         Save Pre-Read

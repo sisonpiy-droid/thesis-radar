@@ -5,7 +5,7 @@
 // revenue projections, margin assumptions, exit scenarios, MOIC, IRR, required exit revenue,
 // 2D sensitivity matrices & live formula-driven XLSX export.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -28,6 +28,31 @@ import {
 } from '@/lib/modules/financialModellingMath';
 import type { DealDocumentKind, DealRoomRecord, ExtractedDealMetric } from '@/lib/modules/dealIntelligence';
 import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
+import {
+  BklitAreaChart,
+  type BklitChartMarker,
+  type BklitChartPoint,
+  type BklitChartSeries,
+  type BklitRangeOption,
+  type BklitReferenceLine,
+} from '@/components/charts/BklitAreaChart';
+import { useAnimeStaggerReveal, useAnimeStateConfirm } from '@/lib/motion/animeMotion';
+
+function formatInrCrAxis(v: number): string {
+  if (!Number.isFinite(v)) return '—';
+  const sign = v < 0 ? '-' : '';
+  const abs = Math.abs(v);
+  if (abs >= 10000) return `${sign}₹${(abs / 1000).toFixed(1)}k`;
+  if (abs >= 100) return `${sign}₹${Math.round(abs).toLocaleString('en-IN')}`;
+  return `${sign}₹${Number(abs.toFixed(1)).toLocaleString('en-IN')}`;
+}
+
+function formatInrCrValue(v: number): string {
+  if (!Number.isFinite(v)) return '—';
+  const sign = v < 0 ? '-' : '';
+  const abs = Math.abs(Number(v.toFixed(2)));
+  return `${sign}₹${abs.toLocaleString('en-IN')} cr`;
+}
 
 type DealRoomWithAuthoritative = DealRoomRecord & {
   authoritativeMetrics?: Partial<Record<ExtractedDealMetric['metricKey'], ExtractedDealMetric>>;
@@ -103,6 +128,10 @@ export function IcFinancialModellingView({
   const [saving, setSaving] = useState(false);
   const [importingDeal, setImportingDeal] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [chartMetric, setChartMetric] = useState<'revenue' | 'ebitda'>('revenue');
+
+  const kpiGridRef = useRef<HTMLDivElement | null>(null);
+  const scenarioBadgeRef = useRef<HTMLSpanElement | null>(null);
 
   const effectiveCompanyId = useMemo(() => {
     if (!companyId) return undefined;
@@ -358,6 +387,107 @@ export function IcFinancialModellingView({
 
   const activeSc = computed.activeScenario;
 
+  const scenarioSeriesLookup = useMemo(() => {
+    const bear = computed.scenarios.find((s) => s.caseName === 'Bear') ?? computed.scenarios[0];
+    const base = computed.scenarios.find((s) => s.caseName === 'Base') ?? computed.scenarios[1] ?? activeSc;
+    const bull = computed.scenarios.find((s) => s.caseName === 'Bull') ?? computed.scenarios[2] ?? activeSc;
+    return { bear, base, bull };
+  }, [activeSc, computed.scenarios]);
+
+  const scenarioChartData = useMemo<BklitChartPoint[]>(() => {
+    const yrs = sanitizedInputs.holdingPeriodYears;
+    const { bear, base, bull } = scenarioSeriesLookup;
+    const pts: BklitChartPoint[] = [];
+    for (let y = 0; y <= yrs; y++) {
+      const bullRow = bull?.yearlySchedule.find((r) => r.year === y);
+      const baseRow = base?.yearlySchedule.find((r) => r.year === y);
+      const bearRow = bear?.yearlySchedule.find((r) => r.year === y);
+      pts.push({
+        label: `Y${y}`,
+        sublabel: y === 0 ? 'Entry Base' : y === yrs ? `Exit Year ${y}` : `Projected Yr ${y}`,
+        values: {
+          bull: chartMetric === 'revenue' ? bullRow?.revenueCr : bullRow?.ebitdaCr,
+          base: chartMetric === 'revenue' ? baseRow?.revenueCr : baseRow?.ebitdaCr,
+          bear: chartMetric === 'revenue' ? bearRow?.revenueCr : bearRow?.ebitdaCr,
+        },
+      });
+    }
+    return pts;
+  }, [chartMetric, sanitizedInputs.holdingPeriodYears, scenarioSeriesLookup]);
+
+  const scenarioChartSeries = useMemo<BklitChartSeries[]>(
+    () => [
+      {
+        key: 'bull',
+        label: `Bull (${scenarioSeriesLookup.bull?.revenueCagrPct ?? 0}% CAGR)`,
+        color: '#0F766E',
+        fillOpacity: 0.1,
+        strokeWidth: 1.85,
+        dashedFromIndex: 0,
+      },
+      {
+        key: 'base',
+        label: `Base (${scenarioSeriesLookup.base?.revenueCagrPct ?? 0}% CAGR)`,
+        color: '#1D4ED8',
+        fillOpacity: 0.2,
+        strokeWidth: 2.2,
+        dashedFromIndex: 0,
+      },
+      {
+        key: 'bear',
+        label: `Bear (${scenarioSeriesLookup.bear?.revenueCagrPct ?? 0}% CAGR)`,
+        color: '#B45309',
+        fillOpacity: 0.08,
+        strokeWidth: 1.85,
+        dashedFromIndex: 0,
+      },
+    ],
+    [scenarioSeriesLookup]
+  );
+
+  const scenarioChartReferenceLine = useMemo<BklitReferenceLine | null>(() => {
+    if (chartMetric !== 'revenue') return null;
+    const req = activeSc.requiredExitRevenueForTargetMoicCr;
+    if (req === null || !Number.isFinite(req)) return null;
+    return {
+      value: req,
+      label: `Target ${sanitizedInputs.targetFundMoic}x Exit Rev (₹${req.toLocaleString('en-IN')} cr)`,
+      color: '#B45309',
+    };
+  }, [activeSc.requiredExitRevenueForTargetMoicCr, chartMetric, sanitizedInputs.targetFundMoic]);
+
+  const scenarioChartRanges = useMemo<BklitRangeOption[] | undefined>(() => {
+    const yrs = sanitizedInputs.holdingPeriodYears;
+    if (yrs < 6) return undefined;
+    return [
+      { key: '3y', label: '3Y', startIndex: 0, endIndex: 4 },
+      { key: '5y', label: '5Y', startIndex: 0, endIndex: 6 },
+      { key: 'full', label: `Full (${yrs}Y)`, startIndex: 0, endIndex: yrs + 1 },
+    ];
+  }, [sanitizedInputs.holdingPeriodYears]);
+
+  const scenarioChartMarkers = useMemo<BklitChartMarker[]>(() => {
+    const yrs = sanitizedInputs.holdingPeriodYears;
+    const base = scenarioSeriesLookup.base;
+    if (!base) return [];
+    return [
+      {
+        index: yrs,
+        badge: `Exit Y${yrs}`,
+        title: `Exit Y${yrs} · Base Case`,
+        description: `Base Exit Val ₹${base.exitValuationCr.toLocaleString('en-IN')} cr · ${base.moic}x MOIC (${base.irrPct}% IRR)`,
+        color: '#1D4ED8',
+      },
+    ];
+  }, [sanitizedInputs.holdingPeriodYears, scenarioSeriesLookup.base]);
+
+  useAnimeStaggerReveal(kpiGridRef, '[data-motion-kpi]', [selectedModelId ?? 'standalone'], {
+    y: 6,
+    staggerMs: 38,
+  });
+
+  useAnimeStateConfirm(scenarioBadgeRef, `${activeCase}:${activeSc.clearsTargetMoic}`);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -379,7 +509,7 @@ export function IcFinancialModellingView({
             <button
               type="button"
               onClick={startNewStandalone}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] interactive-press"
             >
               <Plus className="h-3.5 w-3.5" />
               New Standalone Model
@@ -388,7 +518,7 @@ export function IcFinancialModellingView({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveModel()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-60 interactive-press"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               {isDirty ? 'Save Edits' : 'Save Model'}
@@ -404,7 +534,7 @@ export function IcFinancialModellingView({
                     });
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-medium interactive-press"
               >
                 <Download className="h-3.5 w-3.5" />
                 Formula XLSX{isDirty ? ' (Saved v' + (modelVersion ?? 1) + ')' : ''}
@@ -458,7 +588,7 @@ export function IcFinancialModellingView({
                 type="button"
                 disabled={importingDeal}
                 onClick={() => void importMetricsFromDeal(linkedDealId)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
               >
                 {importingDeal ? <Loader2 className="h-3 w-3 animate-spin" /> : <Briefcase className="h-3 w-3" />}
                 Sync Metrics from Deal Room
@@ -471,7 +601,7 @@ export function IcFinancialModellingView({
               <button
                 type="button"
                 onClick={() => onNavigateModule('reader', { thesisId: linkedThesisId })}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318]"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318] interactive-press"
               >
                 <ArrowUpRight className="h-3 w-3" /> Supporting Thesis
               </button>
@@ -487,7 +617,7 @@ export function IcFinancialModellingView({
                     thesisId: linkedThesisId ?? null,
                   })
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318]"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318] interactive-press"
               >
                 <Briefcase className="h-3 w-3" /> Source Company
               </button>
@@ -503,9 +633,9 @@ export function IcFinancialModellingView({
                   modelId: selectedModelId ?? null,
                 })
               }
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[11px] font-medium text-[#111318] hover:border-[#111318] interactive-press"
             >
-              <FileOutput className="h-3 w-3 text-[#7C3AED]" /> Send Model to IC Pack
+              <FileOutput className="h-3 w-3 text-[#1D4ED8]" /> Send Model to IC Pack
             </button>
           </div>
         </div>
@@ -664,7 +794,7 @@ export function IcFinancialModellingView({
                     key={basis}
                     type="button"
                     onClick={() => updateField('exitMultipleBasis', basis)}
-                    className={`px-2.5 py-1 text-[11px] font-mono uppercase ${
+                    className={`px-2.5 py-1 text-[11px] font-mono uppercase interactive-press ${
                       sanitizedInputs.exitMultipleBasis === basis
                         ? 'bg-[#111318] text-white'
                         : 'bg-[#FAF9F6] text-[#52525B]'
@@ -678,7 +808,7 @@ export function IcFinancialModellingView({
           </div>
         </section>
 
-        {/* Right Outputs: KPI Strip, Scenarios, Schedule, 2D Sensitivity */}
+        {/* Right Outputs: KPI Strip, Bklit Scenario Curve, Scenarios, Schedule, 2D Sensitivity */}
         <div className="xl:col-span-8 space-y-5 min-w-0">
           {/* Scenario Tabs + Headline Output Strip */}
           <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
@@ -692,7 +822,7 @@ export function IcFinancialModellingView({
                       setActiveCase(c);
                       setIsDirty(true);
                     }}
-                    className={`px-3 py-1 rounded-md text-xs font-medium transition ${
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition interactive-press ${
                       activeCase === c
                         ? 'bg-[#111318] text-white'
                         : 'text-[#52525B] hover:text-[#111318]'
@@ -703,6 +833,7 @@ export function IcFinancialModellingView({
                 ))}
               </div>
               <span
+                ref={scenarioBadgeRef}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-mono text-[10.5px] font-semibold ${
                   activeSc.clearsTargetMoic
                     ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#0F766E]'
@@ -710,6 +841,7 @@ export function IcFinancialModellingView({
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
+                {activeSc.caseName} ·{' '}
                 {activeSc.clearsTargetMoic
                   ? `Clears ${sanitizedInputs.targetFundMoic}x Target MOIC`
                   : activeSc.requiredExitRevenueForTargetMoicCr === null
@@ -718,8 +850,8 @@ export function IcFinancialModellingView({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
-              <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
+            <div ref={kpiGridRef} className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
+              <div data-motion-kpi className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
                 <div className="text-[9.5px] uppercase text-[#71717A]">Post-Money / Entry Own</div>
                 <div className="text-base font-bold text-[#111318] mt-1">
                   ₹{activeSc.postMoneyValuationCr} cr
@@ -728,7 +860,7 @@ export function IcFinancialModellingView({
                   {activeSc.entryOwnershipPct}% → {activeSc.dilutedOwnershipPct}% dil.
                 </div>
               </div>
-              <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
+              <div data-motion-kpi className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
                 <div className="text-[9.5px] uppercase text-[#71717A]">Exit Valuation (Y{sanitizedInputs.holdingPeriodYears})</div>
                 <div className="text-base font-bold text-[#111318] mt-1">
                   ₹{activeSc.exitValuationCr.toLocaleString('en-IN')} cr
@@ -737,12 +869,12 @@ export function IcFinancialModellingView({
                   Exit Rev ₹{activeSc.projectedExitRevenueCr} cr
                 </div>
               </div>
-              <div className="rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] p-3">
+              <div data-motion-kpi className="rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] p-3">
                 <div className="text-[9.5px] uppercase text-[#0F766E]">Gross Proceeds / MOIC</div>
                 <div className="text-base font-bold text-[#0F766E] mt-1">{activeSc.moic}x MOIC</div>
                 <div className="text-[10.5px] text-[#065F46]">₹{activeSc.grossProceedsCr} cr proceeds</div>
               </div>
-              <div className="rounded-xl bg-[#EFF6FF]/60 border border-[#BFDBFE] p-3">
+              <div data-motion-kpi className="rounded-xl bg-[#EFF6FF]/60 border border-[#BFDBFE] p-3">
                 <div className="text-[9.5px] uppercase text-[#1D4ED8]">Implied IRR</div>
                 <div className="text-base font-bold text-[#1D4ED8] mt-1">{activeSc.irrPct}%</div>
                 <div className="text-[10.5px] text-[#1E40AF]">
@@ -752,6 +884,63 @@ export function IcFinancialModellingView({
                     : `₹${activeSc.requiredExitRevenueForTargetMoicCr} cr`}
                 </div>
               </div>
+            </div>
+
+            {/* Live Interactive Bklit Scenario Curve (Bear / Base / Bull) */}
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                  Live Scenario Trajectory · Y0–Y{sanitizedInputs.holdingPeriodYears}
+                </div>
+                <div
+                  role="group"
+                  aria-label="Scenario chart metric mode"
+                  className="inline-flex items-center rounded-lg bg-[#F4F2EC] p-0.5 border border-[#E6E4DE]"
+                >
+                  {(
+                    [
+                      ['revenue', 'Projected Revenue (₹ cr)'],
+                      ['ebitda', 'Implied EBITDA (₹ cr)'],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={chartMetric === mode}
+                      onClick={() => setChartMetric(mode)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition interactive-press ${
+                        chartMetric === mode
+                          ? 'bg-white text-[#111318] font-semibold shadow-sm'
+                          : 'text-[#71717A] hover:text-[#111318]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <BklitAreaChart
+                eyebrow="Formula-Driven Scenario Fan"
+                title={
+                  chartMetric === 'revenue'
+                    ? 'Bull / Base / Bear Revenue Curve (₹ cr)'
+                    : 'Bull / Base / Bear Implied EBITDA Curve (₹ cr)'
+                }
+                subtitle={`Entry revenue ₹${sanitizedInputs.currentAnnualRevenueCr.toLocaleString('en-IN')} cr · ${sanitizedInputs.holdingPeriodYears}-year holding horizon · ${sanitizedInputs.exitMultiple}x ${sanitizedInputs.exitMultipleBasis.toUpperCase()} base exit`}
+                data={scenarioChartData}
+                series={scenarioChartSeries}
+                markers={scenarioChartMarkers}
+                referenceLine={scenarioChartReferenceLine}
+                ranges={scenarioChartRanges}
+                defaultRangeKey="full"
+                height={244}
+                yAxisFormatter={formatInrCrAxis}
+                valueFormatter={formatInrCrValue}
+                sourceNote="Outputs are formula-calculated from current assumptions; dashed lines indicate projected years."
+                ariaLabel={`Interactive Bear, Base, and Bull ${chartMetric === 'revenue' ? 'projected revenue' : 'implied EBITDA'} trajectory chart from Y0 to Y${sanitizedInputs.holdingPeriodYears}`}
+                className="!bg-[#FAF9F6]/45"
+              />
             </div>
 
             {/* Bear / Base / Bull Comparison Table */}

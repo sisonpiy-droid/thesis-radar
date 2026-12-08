@@ -6,7 +6,7 @@
 // 1-click Approve/Dismiss on Revision Proposals, catalyst calendar, and conviction log.
 // Only thesis text, retrieved cited sources, logged monitoring events, and analyst entries are shown. Nothing is fabricated.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -24,6 +24,16 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import {
+  useAnimeStaggerReveal,
+  useAnimeStateConfirm,
+} from '@/lib/motion/animeMotion';
+import {
+  BklitAreaChart,
+  type BklitChartMarker,
+  type BklitChartPoint,
+  type BklitChartSeries,
+} from '@/components/charts/BklitAreaChart';
 import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { EpistemicClassV4, RevisionProposal } from '@/lib/platform/evidenceGraph';
 import { isSafeHttpUrl, sanitizeExportFilename } from '@/lib/platform/uploadGuard';
@@ -42,6 +52,7 @@ interface Tracker {
   catalysts: { id: string; date: string; event: string; expectedImpact: string; notes?: string }[];
   convictionLog: { id: string; date: string; conviction: string; note: string }[];
   lastReviewedAt?: string;
+  updatedAt?: string;
 }
 interface Status { state: 'broken' | 'challenged' | 'stale' | 'holding'; headline: string; reasons: string[]; daysSinceActivity: number | null }
 interface QualityAuditSummaryUi {
@@ -215,6 +226,46 @@ async function sha1Key(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text.trim()));
   const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
   return `c_${hex.slice(0, 10)}`;
+}
+
+const CONVICTION_CHART_SERIES: BklitChartSeries[] = [
+  {
+    key: 'conviction',
+    label: 'Conviction Level',
+    color: '#1D4ED8',
+    fillOpacity: 0.16,
+    strokeWidth: 2,
+    formatValue: (v) => scoreToConvictionLabel(v),
+  },
+];
+
+function convictionToScore(conviction: string): number | null {
+  const norm = conviction.trim().toLowerCase();
+  if (norm.includes('high') || norm.includes('strong')) return 3;
+  if (norm.includes('medium') || norm.includes('moderate') || norm.includes('conditional')) return 2;
+  if (norm.includes('low') || norm.includes('weak') || norm.includes('broken')) return 1;
+  return null;
+}
+
+function scoreToConvictionLabel(val: number): string {
+  if (val >= 2.5) return 'High';
+  if (val >= 1.5) return 'Medium';
+  if (val >= 0.5) return 'Low';
+  return '—';
+}
+
+function formatTrajectoryDate(isoDate: string, includeYear: boolean): string {
+  const clean = isoDate.slice(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return clean;
+  const year = parts[0];
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (!Number.isFinite(monthIdx) || monthIdx < 0 || monthIdx > 11 || !Number.isFinite(day)) {
+    return clean;
+  }
+  return includeYear ? `${months[monthIdx]} ${day} '${year.slice(-2)}` : `${months[monthIdx]} ${day}`;
 }
 
 export function ThesisTrackerView({
@@ -601,7 +652,237 @@ export function ThesisTrackerView({
   const field =
     'w-full rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-2 text-xs text-[#111318] focus:border-[#111318] focus:outline-none';
   const btn =
-    'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border border-[#E2DFD7] bg-white text-[#111318] hover:border-[#111318] hover:bg-[#111318] hover:text-white transition disabled:opacity-50';
+    'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border border-[#E2DFD7] bg-white text-[#111318] hover:border-[#111318] hover:bg-[#111318] hover:text-white transition interactive-press disabled:opacity-50';
+
+  // Centralized Anime.js v4 motion hooks for Hero Thesis Tracker
+  const trackerContainerRef = useRef<HTMLDivElement | null>(null);
+  const heroStatusRef = useRef<HTMLElement | null>(null);
+
+  const latestTrackerUpdatedAt = useMemo(() => {
+    if (!data?.record) return '';
+    const stamps: string[] = [];
+    if (data.record.updatedAt) stamps.push(data.record.updatedAt);
+    if (data.record.lastReviewedAt) stamps.push(data.record.lastReviewedAt);
+    for (const cond of Object.values(data.record.conditions)) {
+      if (cond?.updatedAt) stamps.push(cond.updatedAt);
+    }
+    stamps.sort();
+    return stamps[stamps.length - 1] ?? '';
+  }, [data]);
+
+  const heroConfirmKey = data
+    ? `${data.status.state}:${latestTrackerUpdatedAt || data.trackerVersion || ''}`
+    : null;
+
+  useAnimeStaggerReveal(
+    trackerContainerRef,
+    '[data-motion-tracker]',
+    [data?.thesis.id ?? thesisId],
+    {
+      y: 6,
+      staggerMs: 40,
+      disabled: !data,
+    }
+  );
+
+  useAnimeStateConfirm(heroStatusRef, heroConfirmKey);
+
+  // Bklit-Inspired Conviction & Catalyst Trajectory (strictly from real persisted records; zero fabricated history)
+  const trajectoryChart = useMemo(() => {
+    if (!data?.record) return null;
+    const rawConvictionLog = data.record.convictionLog ?? [];
+    if (rawConvictionLog.length < 1) return null;
+
+    const scoredConviction = rawConvictionLog
+      .map((entry, idx) => ({
+        id: entry.id,
+        date: entry.date.slice(0, 10),
+        score: convictionToScore(entry.conviction),
+        rawConviction: entry.conviction,
+        note: entry.note,
+        originalIdx: idx,
+      }))
+      .filter(
+        (
+          e
+        ): e is {
+          id: string;
+          date: string;
+          score: number;
+          rawConviction: string;
+          note: string;
+          originalIdx: number;
+        } => e.score !== null && Boolean(e.date)
+      )
+      .sort((a, b) => a.date.localeCompare(b.date) || a.originalIdx - b.originalIdx);
+
+    if (scoredConviction.length < 1) return null;
+
+    const catalysts = (data.record.catalysts ?? []).filter((k) => Boolean(k.date));
+    const normalizedEvents =
+      evolutionEvents.length > 0
+        ? evolutionEvents
+            .filter((ev) => Boolean(ev.createdAt))
+            .map((ev) => ({
+              date: ev.createdAt.slice(0, 10),
+              materiality: ev.materiality,
+              sourceLabel: ev.sourceCategory.replace(/_/g, ' '),
+              summary: ev.whatChanged || ev.whatWeLearned,
+            }))
+        : (data.events ?? [])
+            .filter((ev) => Boolean(ev.createdAt))
+            .map((ev) => ({
+              date: ev.createdAt.slice(0, 10),
+              materiality: ev.materiality,
+              sourceLabel: 'monitoring',
+              summary: ev.whatChanged || 'Monitoring event logged',
+            }));
+
+    const hasCatalystsOrEvents = catalysts.length > 0 || normalizedEvents.length > 0;
+    if (scoredConviction.length < 2 && !hasCatalystsOrEvents) return null;
+
+    const convictionDateSet = new Set(scoredConviction.map((c) => c.date));
+    const eventOnlyDates = Array.from(
+      new Set([
+        ...catalysts.map((k) => k.date.slice(0, 10)),
+        ...normalizedEvents.map((ev) => ev.date),
+      ])
+    )
+      .filter((d) => d && !convictionDateSet.has(d))
+      .sort((a, b) => a.localeCompare(b));
+
+    type TimelineSlot =
+      | {
+          kind: 'conviction';
+          date: string;
+          score: number;
+          rawConviction: string;
+          note: string;
+          order: number;
+        }
+      | {
+          kind: 'event_only';
+          date: string;
+          order: number;
+        };
+
+    const slots: TimelineSlot[] = [
+      ...scoredConviction.map((c, idx) => ({
+        kind: 'conviction' as const,
+        date: c.date,
+        score: c.score,
+        rawConviction: c.rawConviction,
+        note: c.note,
+        order: idx,
+      })),
+      ...eventOnlyDates.map((d, idx) => ({
+        kind: 'event_only' as const,
+        date: d,
+        order: scoredConviction.length + idx,
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+
+    const spansMultipleYears = new Set(slots.map((s) => s.date.slice(0, 4))).size > 1;
+    const sameDayTotals = new Map<string, number>();
+    for (const s of slots) {
+      if (s.kind === 'conviction') {
+        sameDayTotals.set(s.date, (sameDayTotals.get(s.date) ?? 0) + 1);
+      }
+    }
+    const sameDaySeen = new Map<string, number>();
+
+    const points: BklitChartPoint[] = [];
+    const dateToIndex = new Map<string, number>();
+
+    slots.forEach((slot, idx) => {
+      dateToIndex.set(slot.date, idx);
+      const baseLabel = formatTrajectoryDate(slot.date, spansMultipleYears);
+      if (slot.kind === 'conviction') {
+        const countOnDate = sameDayTotals.get(slot.date) ?? 1;
+        const seq = (sameDaySeen.get(slot.date) ?? 0) + 1;
+        sameDaySeen.set(slot.date, seq);
+        const label = countOnDate > 1 ? `${baseLabel} (#${seq})` : baseLabel;
+        const trimmedNote = slot.note.trim();
+        points.push({
+          label,
+          sublabel: trimmedNote
+            ? `${slot.date} · ${trimmedNote.slice(0, 28)}${trimmedNote.length > 28 ? '…' : ''}`
+            : slot.date,
+          values: { conviction: slot.score },
+        });
+      } else {
+        points.push({
+          label: baseLabel,
+          sublabel: slot.date,
+          values: { conviction: null },
+        });
+      }
+    });
+
+    const markers: BklitChartMarker[] = [];
+    const badgedIndices = new Set<number>();
+    const totalEventAnnotations = catalysts.length + normalizedEvents.length;
+    const showBadges = totalEventAnnotations <= 6;
+
+    if (scoredConviction.length === 1) {
+      const only = scoredConviction[0];
+      const idx = dateToIndex.get(only.date);
+      if (idx !== undefined) {
+        markers.push({
+          index: idx,
+          title: `Conviction Logged: ${only.rawConviction}`,
+          description: only.note || undefined,
+          color: '#1D4ED8',
+          badge: showBadges ? only.rawConviction : undefined,
+        });
+        badgedIndices.add(idx);
+      }
+    }
+
+    for (const k of catalysts) {
+      const idx = dateToIndex.get(k.date.slice(0, 10));
+      if (idx === undefined) continue;
+      const color =
+        k.expectedImpact === 'supports'
+          ? '#0F766E'
+          : k.expectedImpact === 'challenges'
+            ? '#B91C1C'
+            : '#B45309';
+      const badge = showBadges && !badgedIndices.has(idx) ? 'Catalyst' : undefined;
+      if (badge) badgedIndices.add(idx);
+      markers.push({
+        index: idx,
+        title: `Catalyst · ${k.event}`,
+        description: `Expected impact: ${k.expectedImpact}${k.notes ? ` — ${k.notes}` : ''}`,
+        color,
+        badge,
+      });
+    }
+
+    for (const ev of normalizedEvents) {
+      const idx = dateToIndex.get(ev.date);
+      if (idx === undefined) continue;
+      const isHigh = ev.materiality === 'critical' || ev.materiality === 'high';
+      const color = isHigh ? '#B91C1C' : ev.materiality === 'medium' ? '#1D4ED8' : '#52525B';
+      const badge =
+        showBadges && !badgedIndices.has(idx) ? (isHigh ? 'Alert' : 'Signal') : undefined;
+      if (badge) badgedIndices.add(idx);
+      markers.push({
+        index: idx,
+        title: `${ev.materiality.toUpperCase()} Signal · ${ev.sourceLabel}`,
+        description: ev.summary,
+        color,
+        badge,
+      });
+    }
+
+    return {
+      points,
+      markers,
+      convictionCount: scoredConviction.length,
+      eventCount: totalEventAnnotations,
+    };
+  }, [data, evolutionEvents]);
 
   const activeVerdict: InvestabilityVerdictV4 =
     data?.investabilityVerdict ??
@@ -640,7 +921,7 @@ export function ThesisTrackerView({
   };
 
   return (
-    <div className="space-y-6">
+    <div ref={trackerContainerRef} className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#14171A]">Thesis Tracker</h1>
@@ -768,10 +1049,12 @@ export function ThesisTrackerView({
 
       {data && (
         <>
-          <section
-            className={`rounded-2xl bg-white border border-[#E6E4DE] border-t-4 ${effectiveHeaderAccent} p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)] space-y-4`}
-            aria-live="polite"
-          >
+          <div data-motion-tracker>
+            <section
+              ref={heroStatusRef}
+              className={`rounded-2xl bg-white border border-[#E6E4DE] border-t-4 ${effectiveHeaderAccent} p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)] space-y-4`}
+              aria-live="polite"
+            >
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -880,7 +1163,7 @@ export function ThesisTrackerView({
                   type="button"
                   disabled={scanning || busy}
                   onClick={() => void handleScanLiveCatalysts()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition interactive-press"
                 >
                   {scanning ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -923,7 +1206,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('commercial-signals')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] hover:text-[#0F766E] text-xs font-medium text-[#111318] transition"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] hover:text-[#0F766E] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
                   Commercial Signals
@@ -931,7 +1214,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('deal-intelligence')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-medium text-[#111318] transition"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Briefcase className="h-3.5 w-3.5 text-[#1D4ED8]" />
                   Deal Room
@@ -939,7 +1222,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('financial-modelling')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-xs font-medium text-[#111318] transition"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Calculator className="h-3.5 w-3.5 text-[#B45309]" />
                   Model Returns
@@ -947,7 +1230,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('ic-pack')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition interactive-press"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   IC Pack
@@ -963,7 +1246,8 @@ export function ThesisTrackerView({
                 <>Last reviewed {data.record.lastReviewedAt.slice(0, 10)}.</>
               )}
             </div>
-          </section>
+            </section>
+          </div>
 
           {/* Feature #8: Live Catalyst Scan Results — Crimson Falsification Alerts & Emerald Safe-Bucket Bring-Back Triggers */}
           {(scanning || scanResult) && (
@@ -1160,7 +1444,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] text-[10px] font-medium text-[#0F766E] transition"
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] text-[10px] font-medium text-[#0F766E] transition interactive-press"
                                   >
                                     Commercial Signals →
                                   </button>
@@ -1171,7 +1455,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] text-[10px] font-medium text-[#1D4ED8] transition"
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] text-[10px] font-medium text-[#1D4ED8] transition interactive-press"
                                   >
                                     Deal Room →
                                   </button>
@@ -1182,7 +1466,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-[10px] font-medium text-[#111318] transition"
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-[10px] font-medium text-[#111318] transition interactive-press"
                                   >
                                     Model Returns →
                                   </button>
@@ -1193,7 +1477,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-[10px] font-medium text-white transition"
+                                    className="px-2 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-[10px] font-medium text-white transition interactive-press"
                                   >
                                     IC Pack →
                                   </button>
@@ -1255,7 +1539,7 @@ export function ThesisTrackerView({
                             type="button"
                             disabled={Boolean(reviewingProposalId)}
                             onClick={() => void handleReviewProposal(prop.id, 'accepted')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition interactive-press"
                           >
                             {isReviewing ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1268,7 +1552,7 @@ export function ThesisTrackerView({
                             type="button"
                             disabled={Boolean(reviewingProposalId)}
                             onClick={() => void handleReviewProposal(prop.id, 'rejected')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#B91C1C]/35 font-semibold text-xs disabled:opacity-50 transition"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white hover:bg-[#FEE2E2] text-[#B91C1C] border border-[#B91C1C]/35 font-semibold text-xs disabled:opacity-50 transition interactive-press"
                           >
                             <X className="h-3 w-3" />
                             Dismiss
@@ -1282,7 +1566,7 @@ export function ThesisTrackerView({
             </section>
           )}
 
-          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
+          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
             <h2 className="font-display text-base font-bold text-[#14171A]">Falsification scorecard</h2>
             <p className="text-xs text-[#3F4542] mt-1">These are the conditions the thesis itself says would prove it wrong.</p>
             {data.conditions.length === 0 ? (
@@ -1326,7 +1610,7 @@ export function ThesisTrackerView({
                                   });
                                 }
                               }}
-                              className={`px-2.5 py-1.5 rounded-lg text-xs border capitalize transition ${
+                              className={`px-2.5 py-1.5 rounded-lg text-xs border capitalize transition interactive-press ${
                                 status === s
                                   ? 'bg-[#111318] text-white border-[#111318]'
                                   : isEditingThis && editingCondition.status === s
@@ -1341,7 +1625,8 @@ export function ThesisTrackerView({
                       </div>
                       {isEditingThis && !readOnly && (
                         <form
-                          className="rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-3 flex flex-wrap items-center gap-2"
+                          key={`${editingCondition.conditionText}:${editingCondition.status}`}
+                          className="rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-3 flex flex-wrap items-center gap-2 tab-content-enter"
                           onSubmit={async (e) => {
                             e.preventDefault();
                             const ok = await act({
@@ -1369,7 +1654,7 @@ export function ThesisTrackerView({
                           <button
                             type="submit"
                             disabled={busy}
-                            className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-semibold disabled:opacity-50 transition"
+                            className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-semibold disabled:opacity-50 transition interactive-press"
                           >
                             Save
                           </button>
@@ -1377,7 +1662,7 @@ export function ThesisTrackerView({
                             type="button"
                             disabled={busy}
                             onClick={() => setEditingCondition(null)}
-                            className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#111318] text-[#3F4542] text-xs font-medium transition"
+                            className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#111318] text-[#3F4542] text-xs font-medium transition interactive-press"
                           >
                             Cancel
                           </button>
@@ -1390,8 +1675,39 @@ export function ThesisTrackerView({
             )}
           </section>
 
+          {/* Bklit-Inspired Conviction & Catalyst Trajectory Chart (strictly real persisted records; omitted when convictionLog is empty) */}
+          {trajectoryChart && (
+            <div data-motion-tracker>
+              <BklitAreaChart
+                eyebrow="Conviction & Catalyst Trajectory"
+                title="Logged Conviction Over Time"
+                subtitle="Real dated conviction snapshots paired with persisted catalysts and monitoring signals."
+                sourceNote={`Strictly plotted from ${trajectoryChart.convictionCount} conviction snapshot${trajectoryChart.convictionCount === 1 ? '' : 's'}${trajectoryChart.eventCount > 0 ? ` and ${trajectoryChart.eventCount} dated catalyst/signal event${trajectoryChart.eventCount === 1 ? '' : 's'}` : ''} — zero interpolated history.`}
+                data={trajectoryChart.points}
+                series={CONVICTION_CHART_SERIES}
+                markers={trajectoryChart.markers}
+                referenceLine={{
+                  value: 3,
+                  label: 'High Conviction',
+                  color: '#0F766E',
+                }}
+                height={224}
+                allowSeriesToggle={false}
+                yAxisFormatter={(v) => {
+                  if (v >= 3.0) return 'High';
+                  if (v >= 2.2) return '';
+                  if (v >= 1.3) return 'Medium';
+                  if (v >= 0.5) return 'Low';
+                  return '';
+                }}
+                valueFormatter={(v) => scoreToConvictionLabel(v)}
+                ariaLabel={`Conviction and catalyst trajectory for ${data.thesis.title}`}
+              />
+            </div>
+          )}
+
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
+            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
               <h2 className="font-display text-base font-bold text-[#14171A]">Catalyst calendar</h2>
               {data.record.catalysts.length === 0 ? (
                 <p className="mt-2 text-xs text-[#3F4542]">No catalysts logged. Add the dated events that would confirm or challenge the thesis.</p>
@@ -1428,7 +1744,7 @@ export function ThesisTrackerView({
               )}
             </section>
 
-            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
+            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
               <h2 className="font-display text-base font-bold text-[#14171A]">Conviction log</h2>
               {data.record.convictionLog.length === 0 ? (
                 <p className="mt-2 text-xs text-[#3F4542]">
@@ -1462,7 +1778,7 @@ export function ThesisTrackerView({
             </section>
           </div>
 
-          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
+          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[#14171A]">
                 Thesis Evolution &amp; Evidence Log ({evolutionEvents.length || data.events.length})

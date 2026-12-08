@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,6 +9,14 @@ import {
   Target,
   XCircle,
 } from 'lucide-react';
+import {
+  BklitAreaChart,
+  type BklitChartPoint,
+  type BklitChartSeries,
+  type BklitRangeOption,
+  type BklitReferenceLine,
+} from '@/components/charts/BklitAreaChart';
+import { useAnimeStaggerReveal } from '@/lib/motion/animeMotion';
 import { computeVentureReturnModel } from '@/lib/radar/financialLab';
 import type {
   EvidenceRegisterItem,
@@ -532,10 +540,10 @@ export function OpportunityConfidenceQuadrantChart({
           <button
             type="button"
             onClick={() => setShowErrorBars((v) => !v)}
-            className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition ${
+            className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
               showErrorBars
-                ? 'bg-[#1D4ED8]/10 border-[#1D4ED8]/30 text-[#1D4ED8] font-semibold'
-                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569]'
+                ? 'bg-[#1D4ED8]/10 border-[#1D4ED8]/30 text-[#1D4ED8] font-semibold hover:bg-[#1D4ED8]/15'
+                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
             }`}
           >
             {showErrorBars ? 'Whiskers: ON' : 'Whiskers: OFF'}
@@ -548,10 +556,10 @@ export function OpportunityConfidenceQuadrantChart({
         <button
           type="button"
           onClick={() => setDispositionFilter('ALL')}
-          className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition ${
+          className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
             dispositionFilter === 'ALL'
-              ? 'bg-[#0F172A] text-white border-[#0F172A] font-semibold'
-              : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
+              ? 'bg-[#0F172A] text-white border-[#0F172A] font-semibold shadow-sm'
+              : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1] hover:text-[#0F172A]'
           }`}
         >
           All ({plottedPoints.length})
@@ -564,10 +572,10 @@ export function OpportunityConfidenceQuadrantChart({
               key={disp}
               type="button"
               onClick={() => setDispositionFilter(disp)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] transition ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[11px] interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
                 active
                   ? 'bg-white border-[#0F172A] text-[#0F172A] font-semibold shadow-sm'
-                  : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1]'
+                  : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
               }`}
             >
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: meta.color }} />
@@ -946,7 +954,7 @@ export function OpportunityConfidenceQuadrantChart({
             <button
               type="button"
               onClick={() => onSelectCompany(activePoint.company.id)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:text-[#1E40AF]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D4ED8] hover:text-[#1E40AF] interactive-press"
             >
               Inspect full company diligence rationale <ArrowRight className="h-3.5 w-3.5" />
             </button>
@@ -977,8 +985,27 @@ export function ScreeningFunnelVisualizer({
   onSelectCompany,
 }: ScreeningFunnelVisualizerProps) {
   const [selectedStageIdx, setSelectedStageIdx] = useState<number | 'safe_bucket'>(0);
+  const stagePillsRef = useRef<HTMLDivElement | null>(null);
+  const safeBucketGridRef = useRef<HTMLDivElement | null>(null);
 
   const stages = screeningFunnel?.stages ?? [];
+
+  useAnimeStaggerReveal(stagePillsRef, '[data-motion-stage]', [stages.length, companies.length], {
+    y: 6,
+    staggerMs: 40,
+    disabled: stages.length === 0,
+  });
+
+  useAnimeStaggerReveal(
+    safeBucketGridRef,
+    '[data-motion-card]',
+    [selectedStageIdx, safeBucket.length, companies.length],
+    {
+      y: 6,
+      staggerMs: 40,
+      disabled: selectedStageIdx !== 'safe_bucket',
+    }
+  );
   const safeCompaniesFromUniverse = useMemo(
     () =>
       companies.filter((c) => {
@@ -1080,10 +1107,10 @@ export function ScreeningFunnelVisualizer({
         <button
           type="button"
           onClick={() => setSelectedStageIdx('safe_bucket')}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono transition ${
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/40 ${
             selectedStageIdx === 'safe_bucket'
-              ? 'bg-[#B45309] text-white border-[#B45309] font-semibold'
-              : 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30 hover:bg-[#B45309]/15'
+              ? 'bg-[#B45309] text-white border-[#B45309] font-semibold shadow-sm'
+              : 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30 hover:bg-[#B45309]/15 hover:border-[#B45309]/45'
           }`}
         >
           <span>Safe Bucket Watchlist</span>
@@ -1092,6 +1119,61 @@ export function ScreeningFunnelVisualizer({
           </span>
         </button>
       </div>
+
+      {/* Stage Summary Pills (Staggered Entrance) */}
+      {stages.length > 0 && (
+        <div
+          ref={stagePillsRef}
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2"
+        >
+          {stages.map((st, idx) => {
+            const isSelected = selectedStageIdx === idx;
+            const prevCount = idx > 0 ? stages[idx - 1].count : st.count;
+            const dropOff = idx > 0 ? Math.max(0, prevCount - st.count) : 0;
+            const retainPct = prevCount > 0 ? Math.round((st.count / prevCount) * 100) : 0;
+            return (
+              <button
+                key={`pill-${st.stage}-${idx}`}
+                type="button"
+                data-motion-stage
+                aria-pressed={isSelected}
+                onClick={() => setSelectedStageIdx(idx)}
+                className={`rounded-xl border px-3 py-2 text-left interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+                  isSelected
+                    ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8]/45 shadow-sm'
+                    : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1] hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5 font-mono text-[10px]">
+                  <span className={isSelected ? 'text-[#1D4ED8] font-semibold' : 'text-[#64748B]'}>
+                    GATE {idx + 1}
+                  </span>
+                  <span
+                    className={`tabular-nums font-semibold ${
+                      idx === 0
+                        ? 'text-[#334155]'
+                        : dropOff > 0
+                          ? 'text-[#B91C1C]'
+                          : 'text-[#0F766E]'
+                    }`}
+                  >
+                    {idx === 0 ? '100%' : `${retainPct}%`}
+                  </span>
+                </div>
+                <div className="text-[11.5px] font-semibold text-[#0F172A] truncate mt-0.5">
+                  {st.stage}
+                </div>
+                <div className="font-mono text-[11px] tabular-nums mt-0.5 flex items-center justify-between text-[#475569]">
+                  <span className="font-bold text-[#0F172A]">{st.count}</span>
+                  <span className="text-[9.5px] text-[#64748B]">
+                    {idx === 0 ? 'universe' : dropOff > 0 ? `−${dropOff} cut` : '0 cut'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Interactive SVG Stepped Funnel */}
       <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 overflow-hidden">
@@ -1229,7 +1311,7 @@ export function ScreeningFunnelVisualizer({
             <button
               type="button"
               onClick={() => setSelectedStageIdx(0)}
-              className="text-[11px] font-mono text-[#1D4ED8] hover:underline"
+              className="text-[11px] font-mono text-[#1D4ED8] hover:underline interactive-press"
             >
               ← Back to Gate 1
             </button>
@@ -1240,11 +1322,12 @@ export function ScreeningFunnelVisualizer({
               No startups are currently placed in the Safe Bucket watchlist.
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div ref={safeBucketGridRef} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {combinedSafeBucket.map((item, idx) => (
                 <div
                   key={`${item.companyName}-${idx}`}
-                  className="rounded-lg bg-white border border-[#E2E8F0] p-3 text-xs space-y-1"
+                  data-motion-card
+                  className="rounded-lg bg-white border border-[#E2E8F0] hover:border-[#CBD5E1] transition p-3 text-xs space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-[#0F172A]">{item.companyName}</span>
@@ -1257,7 +1340,7 @@ export function ScreeningFunnelVisualizer({
                     <button
                       type="button"
                       onClick={() => onSelectCompany(item.companyId!)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] hover:underline pt-0.5"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] hover:underline pt-0.5 interactive-press"
                     >
                       Inspect in Quadrant &amp; Table <ArrowRight className="h-3 w-3" />
                     </button>
@@ -1337,6 +1420,7 @@ export function MarketSizingBridgeChart({
 }: MarketSizingBridgeChartProps) {
   const [scenarioIdx, setScenarioIdx] = useState<0 | 1 | 2>(1); // Default Base
   const [hoveredStepKey, setHoveredStepKey] = useState<string | null>(null);
+  const [trajectoryMode, setTrajectoryMode] = useState<'brand_som' | 'retail_tam'>('brand_som');
 
   const baseRetail = marketSizing.input.baseMarketRetailValue;
   const activeScen = marketSizing.scenarios[scenarioIdx] ?? marketSizing.scenarios[1];
@@ -1345,6 +1429,171 @@ export function MarketSizingBridgeChart({
     (compiledModel &&
       !compiledModel.sectionReadiness.marketSizing.computable &&
       activeScen.somBrandNetRevenue <= 0);
+
+  const numberLocale = currencySymbol.trim() === '₹' ? 'en-IN' : 'en-US';
+  const isInrCr =
+    currencySymbol.trim() === '₹' && /\bcr\b|crore/i.test(unitLabel.trim());
+
+  // Annual compounded Market Growth Trajectory strictly derived from real marketSizing.scenarios
+  // (NEVER computed when baseRetail <= 0 or unverified)
+  const trajectoryBundle = useMemo(() => {
+    if (isUnknown || baseRetail <= 0 || marketSizing.scenarios.length < 3) {
+      return null;
+    }
+
+    const [bearScen, baseScen, bullScen] = marketSizing.scenarios;
+    const baseYear = Number.isFinite(marketSizing.input.baseYear)
+      ? Math.round(marketSizing.input.baseYear)
+      : 2025;
+    const rawHorizon = Number.isFinite(marketSizing.input.horizonYear)
+      ? Math.round(marketSizing.input.horizonYear)
+      : baseYear + 5;
+    const totalYears = Math.max(1, Math.min(20, rawHorizon > baseYear ? rawHorizon - baseYear : 5));
+    const horizonYear = baseYear + totalYears;
+
+    const computeScenarioValue = (
+      scen: MarketSizingModel['scenarios'][number],
+      yearOffset: number
+    ): number => {
+      if (trajectoryMode === 'retail_tam') {
+        if (yearOffset === 0) return Math.round(baseRetail);
+        if (yearOffset === totalYears) return scen.tamHorizonRetail;
+        return Math.round(baseRetail * Math.pow(1 + scen.cagrPct / 100, yearOffset));
+      }
+
+      // Brand Net SOM mode: exact annual compounding matching financialLab.ts
+      if (yearOffset === totalYears) return scen.somBrandNetRevenue;
+      const samMultiplier =
+        (scen.addressableHouseholdsPct / 100) * (scen.accessibleChannelsPct / 100);
+      if (yearOffset === 0) {
+        const samBase =
+          scen.samBaseYearRetail > 0
+            ? scen.samBaseYearRetail
+            : baseRetail * (scen.segmentShareStartPct / 100) * samMultiplier;
+        return Math.round(
+          samBase * (scen.leaderSomSharePct / 100) * (scen.brandNetRealisationPct / 100)
+        );
+      }
+      const progress = yearOffset / totalYears;
+      const tamYear = baseRetail * Math.pow(1 + scen.cagrPct / 100, yearOffset);
+      const segSharePct =
+        scen.segmentShareStartPct +
+        (scen.segmentShareEndPct - scen.segmentShareStartPct) * progress;
+      const samYear = tamYear * (segSharePct / 100) * samMultiplier;
+      return Math.round(
+        samYear * (scen.leaderSomSharePct / 100) * (scen.brandNetRealisationPct / 100)
+      );
+    };
+
+    const points: BklitChartPoint[] = [];
+    for (let t = 0; t <= totalYears; t += 1) {
+      const yr = baseYear + t;
+      points.push({
+        label: String(yr),
+        sublabel: t === 0 ? 'Base Year' : t === totalYears ? 'Horizon' : `Yr +${t}`,
+        values: {
+          bull: computeScenarioValue(bullScen, t),
+          base: computeScenarioValue(baseScen, t),
+          bear: computeScenarioValue(bearScen, t),
+        },
+      });
+    }
+
+    // Use dashedFromIndex = 1 when >= 3 points so Bklit renders solid base launch -> dashed projected CAGR horizon tail
+    const dashedFrom = points.length >= 3 ? 1 : undefined;
+    const allDashed = points.length < 3;
+
+    const series: BklitChartSeries[] = [
+      {
+        key: 'bull',
+        label: `Bull (${bullScen.cagrPct}% CAGR)`,
+        color: '#0F766E',
+        fillOpacity: 0.1,
+        strokeWidth: 1.75,
+        dashedFromIndex: dashedFrom,
+        dashed: allDashed,
+      },
+      {
+        key: 'base',
+        label: `Base (${baseScen.cagrPct}% CAGR)`,
+        color: '#1D4ED8',
+        fillOpacity: 0.18,
+        strokeWidth: 2.25,
+        dashedFromIndex: dashedFrom,
+        dashed: allDashed,
+      },
+      {
+        key: 'bear',
+        label: `Bear (${bearScen.cagrPct}% CAGR)`,
+        color: '#B45309',
+        fillOpacity: 0.08,
+        strokeWidth: 1.75,
+        dashedFromIndex: dashedFrom,
+        dashed: allDashed,
+      },
+    ];
+
+    const ranges: BklitRangeOption[] | undefined =
+      totalYears >= 6
+        ? [
+            { key: '3y', label: '3Y', startIndex: 0, endIndex: 4 },
+            { key: '5y', label: '5Y', startIndex: 0, endIndex: 6 },
+            { key: 'full', label: `${totalYears}Y Full`, startIndex: 0, endIndex: points.length },
+          ]
+        : totalYears >= 4
+          ? [
+              { key: '3y', label: '3Y', startIndex: 0, endIndex: 4 },
+              { key: 'full', label: `${totalYears}Y Full`, startIndex: 0, endIndex: points.length },
+            ]
+          : totalYears === 3
+            ? [
+                { key: '2y', label: '2Y', startIndex: 0, endIndex: 3 },
+                { key: 'full', label: '3Y Full', startIndex: 0, endIndex: points.length },
+              ]
+            : undefined;
+
+    const referenceLine: BklitReferenceLine | null =
+      trajectoryMode === 'brand_som' && isInrCr
+        ? {
+            value: 500,
+            label: 'Sauce ₹500cr Scale Bar',
+            color: '#2B0D2C',
+          }
+        : trajectoryMode === 'brand_som' && marketSizing.input.targetBrandNetRevenue > 0
+          ? {
+              value: marketSizing.input.targetBrandNetRevenue,
+              label: `Target Scale: ${currencySymbol}${marketSizing.input.targetBrandNetRevenue.toLocaleString(numberLocale)}${unitLabel}`,
+              color: '#0F766E',
+            }
+          : null;
+
+    const sourceNote = marketSizing.input.baseMarketSourceNote
+      ? `Baseline (${baseYear}): ${marketSizing.input.baseMarketSourceNote} · Compounded ${baseYear}–${horizonYear}`
+      : `Compounded strictly from ${baseYear} retail baseline (${currencySymbol}${baseRetail.toLocaleString(numberLocale)}${unitLabel}) across Bear / Base / Bull CAGRs.`;
+
+    return {
+      baseYear,
+      horizonYear,
+      points,
+      series,
+      ranges,
+      referenceLine,
+      sourceNote,
+    };
+  }, [
+    isUnknown,
+    baseRetail,
+    marketSizing.input.baseYear,
+    marketSizing.input.horizonYear,
+    marketSizing.input.baseMarketSourceNote,
+    marketSizing.input.targetBrandNetRevenue,
+    marketSizing.scenarios,
+    trajectoryMode,
+    isInrCr,
+    currencySymbol,
+    unitLabel,
+    numberLocale,
+  ]);
 
   if (isUnknown) {
     const missing = compiledModel?.sectionReadiness.marketSizing.missingVariables ?? [
@@ -1490,10 +1739,10 @@ export function MarketSizingBridgeChart({
               role="tab"
               aria-selected={scenarioIdx === idx}
               onClick={() => setScenarioIdx(idx as 0 | 1 | 2)}
-              className={`px-3 py-1 rounded-lg font-mono text-[11px] transition tabular-nums ${
+              className={`px-3 py-1 rounded-lg font-mono text-[11px] tabular-nums interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
                 scenarioIdx === idx
-                  ? 'bg-[#1D4ED8] text-white font-semibold'
-                  : 'text-[#475569] hover:text-[#0F172A]'
+                  ? 'bg-[#1D4ED8] text-white font-semibold shadow-sm'
+                  : 'text-[#475569] hover:text-[#0F172A] hover:bg-white/80'
               }`}
             >
               {sc.label === 'Conservative'
@@ -1508,6 +1757,85 @@ export function MarketSizingBridgeChart({
           ))}
         </div>
       </div>
+
+      {/* Bklit Compounded Market Growth Trajectory (Strictly Real Scenarios when baseRetail > 0) */}
+      {trajectoryBundle && (
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">
+              Annual Compounded Trajectory ({trajectoryBundle.baseYear}–{trajectoryBundle.horizonYear}) ·{' '}
+              {trajectoryMode === 'brand_som'
+                ? 'Retail-Adjusted Brand Net SOM'
+                : 'Whole-Market Retail TAM'}
+            </div>
+            <div
+              role="group"
+              aria-label="Trajectory metric mode"
+              className="inline-flex items-center p-0.5 rounded-lg bg-[#F4F2EC] border border-[#E6E4DE]"
+            >
+              <button
+                type="button"
+                aria-pressed={trajectoryMode === 'brand_som'}
+                onClick={() => setTrajectoryMode('brand_som')}
+                className={`px-2.5 py-1 rounded-md font-mono text-[10px] interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+                  trajectoryMode === 'brand_som'
+                    ? 'bg-white text-[#111318] font-semibold shadow-sm'
+                    : 'text-[#52525B] hover:text-[#111318]'
+                }`}
+              >
+                Brand Net SOM
+              </button>
+              <button
+                type="button"
+                aria-pressed={trajectoryMode === 'retail_tam'}
+                onClick={() => setTrajectoryMode('retail_tam')}
+                className={`px-2.5 py-1 rounded-md font-mono text-[10px] interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+                  trajectoryMode === 'retail_tam'
+                    ? 'bg-white text-[#111318] font-semibold shadow-sm'
+                    : 'text-[#52525B] hover:text-[#111318]'
+                }`}
+              >
+                Retail TAM
+              </button>
+            </div>
+          </div>
+
+          <BklitAreaChart
+            key={trajectoryMode}
+            eyebrow={`Market Growth Trajectory · ${trajectoryBundle.baseYear} → ${trajectoryBundle.horizonYear}`}
+            title={
+              trajectoryMode === 'brand_som'
+                ? `Compounded Brand Net SOM Fan (Bear / Base / Bull)`
+                : `Compounded Whole-Market Retail TAM Fan (Bear / Base / Bull)`
+            }
+            subtitle={
+              trajectoryMode === 'brand_som'
+                ? `Category leader net revenue after retail-to-brand realization wedge (${marketSizing.input.segmentName})`
+                : `End-buyer retail GMV compounded annually from ${currencySymbol}${baseRetail.toLocaleString(numberLocale)}${unitLabel} (${trajectoryBundle.baseYear})`
+            }
+            data={trajectoryBundle.points}
+            series={trajectoryBundle.series}
+            ranges={trajectoryBundle.ranges}
+            defaultRangeKey="full"
+            referenceLine={trajectoryBundle.referenceLine}
+            sourceNote={trajectoryBundle.sourceNote}
+            height={232}
+            allowSeriesToggle
+            valueFormatter={(val) =>
+              `${currencySymbol}${Math.round(val).toLocaleString(numberLocale)}${unitLabel}`
+            }
+            yAxisFormatter={(val) => {
+              if (!Number.isFinite(val)) return '—';
+              if (Math.abs(val) >= 10000) {
+                return `${currencySymbol}${(val / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+              }
+              return `${currencySymbol}${Math.round(val).toLocaleString(numberLocale)}`;
+            }}
+            ariaLabel={`Compounded ${trajectoryMode === 'brand_som' ? 'Brand Net SOM' : 'Retail TAM'} trajectory from ${trajectoryBundle.baseYear} to ${trajectoryBundle.horizonYear} across Bear, Base, and Bull scenarios`}
+            className="bg-[#FAF9F6]/60"
+          />
+        </div>
+      )}
 
       {/* Explicit Retail-to-Brand Denominator Adjustment Callout */}
       <div className="rounded-xl border border-[#B45309]/30 bg-[#B45309]/[0.05] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -3131,6 +3459,19 @@ export function CrossThesisComparisonChart({
   onOpenThesis,
 }: CrossThesisComparisonChartProps) {
   const [activeMetric, setActiveMetric] = useState<'all' | 'mandate' | 'moic' | 'evidence' | 'skepticism'>('all');
+  const comparisonBarsRef = useRef<HTMLDivElement | null>(null);
+  const itemIdsKey = items.map((i) => i.thesisId).join(',');
+
+  useAnimeStaggerReveal(
+    comparisonBarsRef,
+    '[data-motion-bar]',
+    [activeMetric, items.length, itemIdsKey],
+    {
+      y: 6,
+      staggerMs: 40,
+      disabled: items.length < 2,
+    }
+  );
 
   if (items.length < 2) {
     return null;
@@ -3226,11 +3567,12 @@ export function CrossThesisComparisonChart({
             <button
               key={m.id}
               type="button"
+              aria-pressed={activeMetric === m.id}
               onClick={() => setActiveMetric(m.id)}
-              className={`px-2.5 py-1 rounded-lg font-mono text-[10.5px] border transition ${
+              className={`px-2.5 py-1 rounded-lg font-mono text-[10.5px] border interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
                 activeMetric === m.id
-                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-semibold'
-                  : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-semibold shadow-sm'
+                  : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1] hover:text-[#0F172A]'
               }`}
             >
               {m.label}
@@ -3246,7 +3588,7 @@ export function CrossThesisComparisonChart({
             key={it.thesisId}
             type="button"
             onClick={() => onOpenThesis?.(it.thesisId)}
-            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#1D4ED8]/40 text-xs transition"
+            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] hover:border-[#1D4ED8]/40 hover:bg-white text-xs interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40"
           >
             <span
               className="h-2.5 w-2.5 rounded-sm shrink-0"
@@ -3259,7 +3601,10 @@ export function CrossThesisComparisonChart({
       </div>
 
       {/* Grouped Horizontal SVG Bar Chart */}
-      <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 overflow-hidden">
+      <div
+        ref={comparisonBarsRef}
+        className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 overflow-hidden"
+      >
         <svg
           viewBox={`0 0 ${svgW} ${svgH}`}
           className="w-full h-auto block select-none"
@@ -3304,7 +3649,7 @@ export function CrossThesisComparisonChart({
                   const color = THESIS_SERIES_COLORS[iIdx % THESIS_SERIES_COLORS.length];
 
                   return (
-                    <g key={`${metric.key}-${it.thesisId}`}>
+                    <g key={`${metric.key}-${it.thesisId}`} data-motion-bar>
                       <text
                         x={16}
                         y={y + 12}

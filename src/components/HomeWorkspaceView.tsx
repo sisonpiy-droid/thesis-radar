@@ -1,17 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import gsap from 'gsap';
 import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  CheckCircle2,
   ChevronDown,
   Copy,
-  Database,
-  Dna,
   FileSearch,
   Globe2,
   Layers,
@@ -19,11 +15,15 @@ import {
   RotateCcw,
   Scale,
   Search,
-  ShieldAlert,
   Sliders,
   Terminal,
   X,
 } from 'lucide-react';
+import {
+  isReducedMotionPreferred,
+  useAnimeStaggerReveal,
+} from '@/lib/motion/animeMotion';
+import { ResearchProgressStage } from '@/components/ResearchProgressStage';
 import type { ThesisProgressEvent } from '@/lib/radar/thesisGenerator';
 import type { CurrencyCode, ThesisDocument } from '@/lib/radar/v3Types';
 import type {
@@ -261,11 +261,6 @@ interface LiveAgentStepState {
   metrics?: Record<string, string | number | boolean | null>;
 }
 
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 function formatCurrencySymbol(currency?: string): string {
   if (currency === 'INR') return '₹';
   if (currency === 'EUR') return '€';
@@ -277,11 +272,6 @@ function formatCheckRange(params: FundDnaParameters23): string {
   const sym = formatCurrencySymbol(params.currency);
   const unit = params.unitLabel === 'cr' ? ' cr' : params.unitLabel;
   return `${sym}${params.targetCheckMin}–${params.targetCheckMax}${unit}`;
-}
-
-function formatElapsedMs(ms: number): string {
-  if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 function getVerdictStyle(
@@ -410,6 +400,7 @@ export function HomeWorkspaceView({
   const omnibarInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const stepRailRef = useRef<HTMLDivElement | null>(null);
+  const triageStripRef = useRef<HTMLElement | null>(null);
   const lastRunParamsRef = useRef<{
     query: string;
     geography: string;
@@ -434,7 +425,7 @@ export function HomeWorkspaceView({
   const [archSpecOpen, setArchSpecOpen] = useState(false);
   const [selectedAgentIdx, setSelectedAgentIdx] = useState<number>(5);
 
-  // Live per-step elapsed ms ticker while streaming
+  // Live elapsed ms ticker while streaming
   useEffect(() => {
     if (!isStreaming) return;
     const id = window.setInterval(() => {
@@ -443,30 +434,11 @@ export function HomeWorkspaceView({
     return () => window.clearInterval(id);
   }, [isStreaming]);
 
-  // Subtle GSAP pulse on newly activated step (strictly respecting prefers-reduced-motion)
-  const activeStepCount = useMemo(
-    () => agentSteps.filter((s) => s.status === 'running' || s.status === 'completed').length,
-    [agentSteps]
-  );
-
-  useEffect(() => {
-    if (!stepRailRef.current || activeStepCount === 0 || prefersReducedMotion()) return;
-    const cards = stepRailRef.current.querySelectorAll('[data-agent-step]');
-    const target = cards[Math.min(activeStepCount - 1, cards.length - 1)];
-    if (target) {
-      gsap.fromTo(
-        target,
-        { opacity: 0.9, y: 3 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.2,
-          ease: 'power2.out',
-          clearProps: 'transform,opacity',
-        }
-      );
-    }
-  }, [activeStepCount]);
+  // Restrained Anime.js stagger reveal on the 3-column Partner Decision Triage strip
+  useAnimeStaggerReveal(triageStripRef, '[data-motion-triage]', [], {
+    y: 6,
+    staggerMs: 45,
+  });
 
   const runResearchStream = useCallback(
     async (params: { query: string; geography: string; depth: ResearchModeV4 }) => {
@@ -763,10 +735,7 @@ export function HomeWorkspaceView({
     [agentSteps]
   );
 
-  const runningStep = useMemo(
-    () => agentSteps.find((s) => s.status === 'running') ?? null,
-    [agentSteps]
-  );
+  const isProgressStageVisible = agentSteps.length > 0 && showPartialSteps;
 
   const totalElapsedMs = useMemo(() => {
     if (isStreaming && runStartedAtMs !== null) {
@@ -890,7 +859,7 @@ export function HomeWorkspaceView({
                   <button
                     type="button"
                     onClick={handleCancelInvestigation}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition interactive-press"
                   >
                     <X className="h-3.5 w-3.5" />
                     <span>Cancel</span>
@@ -898,7 +867,7 @@ export function HomeWorkspaceView({
                 ) : (
                   <button
                     type="submit"
-                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl text-[13px] font-medium text-white transition ${
+                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl text-[13px] font-medium text-white transition interactive-press ${
                       isSauceActive
                         ? 'bg-[#240B26] hover:bg-[#311034]'
                         : 'bg-[#111318] hover:bg-[#27272A]'
@@ -946,7 +915,7 @@ export function HomeWorkspaceView({
                         disabled={isStreaming}
                         onClick={() => setDepth(opt.value)}
                         aria-pressed={selected}
-                        className={`min-h-[30px] sm:min-h-[26px] px-2.5 py-1 rounded-md text-xs transition ${
+                        className={`min-h-[30px] sm:min-h-[26px] px-2.5 py-1 rounded-md text-xs transition interactive-press ${
                           selected
                             ? 'bg-white text-[#111318] font-medium shadow-sm'
                             : 'text-[#52525B] hover:text-[#111318]'
@@ -996,7 +965,7 @@ export function HomeWorkspaceView({
                 type="button"
                 disabled={isStreaming}
                 onClick={() => applyExampleVertical(chip)}
-                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs text-[#3F3F46] hover:text-[#111318] transition"
+                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs text-[#3F3F46] hover:text-[#111318] transition interactive-press"
               >
                 <span>{chip.query}</span>
               </button>
@@ -1010,8 +979,8 @@ export function HomeWorkspaceView({
           )}
         </div>
 
-        {/* Error Recovery Banner (Stream Failure / Interruption Recovery) */}
-        {streamError && (
+        {/* Error Recovery Banner (Shown when ResearchProgressStage is dismissed/hidden so error copy is never duplicated or hidden) */}
+        {streamError && !isProgressStageVisible && (
           <div
             role="alert"
             className="rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -1033,7 +1002,7 @@ export function HomeWorkspaceView({
               <button
                 type="button"
                 onClick={handleRetryInvestigation}
-                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition interactive-press"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>Retry Research</span>
@@ -1046,11 +1015,11 @@ export function HomeWorkspaceView({
                     onNavigateView('research-workspace');
                   } else {
                     stepRailRef.current?.scrollIntoView({
-                      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                      behavior: isReducedMotionPreferred() ? 'auto' : 'smooth',
                     });
                   }
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#B91C1C]/30 text-xs font-medium text-[#991B1B] transition"
+                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-lg bg-white hover:bg-[#F8FAFC] border border-[#B91C1C]/30 text-xs font-medium text-[#991B1B] transition interactive-press"
               >
                 <Terminal className="h-3.5 w-3.5" />
                 <span>Inspect Partial Run</span>
@@ -1066,163 +1035,38 @@ export function HomeWorkspaceView({
           </div>
         )}
 
-        {/* Live 7-Stage Research Pipeline Progress Panel */}
-        {agentSteps.length > 0 && showPartialSteps && (
-          <div
-            ref={stepRailRef}
-            aria-live="polite"
-            className="terminal-surface rounded-xl overflow-hidden archival-rise"
-          >
-            <div className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {isStreaming ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8] shrink-0" />
-                ) : completedThesis ? (
-                  <CheckCircle2 className="h-4 w-4 text-[#0F766E] shrink-0" />
-                ) : (
-                  <AlertTriangle className="h-4 w-4 text-[#B45309] shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#0F172A] truncate">
-                    {isStreaming
-                      ? `Live 7-Stage Pipeline · ${lastRunParamsRef.current?.query || query}`
-                      : completedThesis
-                        ? `Research Complete · ${completedThesis.title}`
-                        : `Partial Run Telemetry · ${lastRunParamsRef.current?.query || query}`}
-                  </div>
-                  <div className="font-mono text-[10px] text-[#64748B] tabular-nums">
-                    {runningStep
-                      ? `Active: ${runningStep.label}`
-                      : `${completedStepsCount}/7 stages completed`}
-                    {' · '}
-                    Elapsed {formatElapsedMs(totalElapsedMs)}
-                    {streamRunId ? ` · run:${streamRunId.slice(0, 12)}` : ''}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {completedThesis && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenThesis(completedThesis.id)}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] px-3 py-1 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold transition"
-                  >
-                    <span>Open Thesis Reader</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {!isStreaming && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPartialSteps(false)}
-                    className="p-1.5 rounded-md text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 transition"
-                    aria-label="Hide pipeline log"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Clean Solid Progress Bar (Zero Gradient) */}
-            <div className="h-1 w-full bg-[#F1F5F9]">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  streamError && !isStreaming ? 'bg-[#B45309]' : 'bg-[#1D4ED8]'
-                }`}
-                style={{
-                  width: `${Math.min(
-                    100,
-                    Math.round(
-                      ((completedStepsCount + (runningStep ? 0.45 : 0)) /
-                        Math.max(1, agentSteps.length)) *
-                        100
-                    )
-                  )}%`,
-                }}
-              />
-            </div>
-
-            <div className="divide-y divide-[#E2E8F0]">
-              {agentSteps.map((st) => {
-                const metricPairs = st.metrics
-                  ? Object.entries(st.metrics)
-                      .filter(([, v]) => v !== null && v !== undefined && v !== '')
-                      .slice(0, 4)
-                  : [];
-                const liveStepMs =
-                  typeof st.durationMs === 'number'
-                    ? st.durationMs
-                    : st.status === 'running' && typeof st.startedAtMs === 'number'
-                      ? Math.max(0, nowTickMs - st.startedAtMs)
-                      : null;
-
-                return (
-                  <div
-                    key={st.stepId}
-                    data-agent-step
-                    className={`px-4 py-2.5 flex items-start gap-3 ${
-                      st.status === 'running' ? 'bg-[#1D4ED8]/[0.035]' : 'bg-white'
-                    }`}
-                  >
-                    <div className="mt-0.5 shrink-0">
-                      {st.status === 'completed' ? (
-                        <CheckCircle2 className="h-4 w-4 text-[#0F766E]" />
-                      ) : st.status === 'running' ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
-                      ) : st.status === 'failed' ? (
-                        <AlertTriangle className="h-4 w-4 text-[#B91C1C]" />
-                      ) : (
-                        <span className="flex h-4 w-4 items-center justify-center rounded-full border border-[#CBD5E1] bg-[#F8FAFC] font-mono text-[9px] text-[#64748B] tabular-nums">
-                          {st.stepIndex + 1}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`text-xs font-semibold ${
-                            st.status === 'pending' ? 'text-[#64748B]' : 'text-[#0F172A]'
-                          }`}
-                        >
-                          {st.label}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-[#64748B]">
-                          {liveStepMs !== null
-                            ? `${Math.round(liveStepMs).toLocaleString()} ms`
-                            : '—'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#334155] leading-relaxed">
-                        {st.summary ?? st.detail}
-                      </p>
-                      {metricPairs.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                          {metricPairs.map(([k, v]) => (
-                            <span
-                              key={k}
-                              className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] text-[#475569] tabular-nums"
-                            >
-                              {k.replace(/([A-Z])/g, ' $1').toLowerCase()}:{' '}
-                              <strong className="text-[#0F172A]">{String(v)}</strong>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        {/* Live 7-Stage Research Pipeline Progress Panel (Shared Authoritative ResearchProgressStage) */}
+        {isProgressStageVisible && (
+          <div ref={stepRailRef}>
+            <ResearchProgressStage
+              queryLabel={lastRunParamsRef.current?.query || query || 'Sector Research'}
+              steps={agentSteps}
+              isStreaming={isStreaming}
+              elapsedMs={totalElapsedMs}
+              runId={streamRunId}
+              errorMessage={streamError}
+              completedTitle={completedThesis?.title ?? null}
+              onOpenCompleted={
+                completedThesis ? () => onOpenThesis(completedThesis.id) : undefined
+              }
+              onCancel={handleCancelInvestigation}
+              onRetry={handleRetryInvestigation}
+              onDismiss={() => setShowPartialSteps(false)}
+            />
           </div>
         )}
       </section>
 
       {/* 2. PARTNER DECISION TRIAGE: WHAT IS HAPPENING / WHAT NEEDS ATTENTION / WHAT TO DO NEXT */}
-      <section aria-label="Partner triage" className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2">
+      <section
+        ref={triageStripRef}
+        aria-label="Partner triage"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <div
+          data-motion-triage
+          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2"
+        >
           <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">
             1. What Is Happening
           </div>
@@ -1237,7 +1081,10 @@ export function HomeWorkspaceView({
           </p>
         </div>
 
-        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2 flex flex-col justify-between">
+        <div
+          data-motion-triage
+          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2 flex flex-col justify-between"
+        >
           <div className="space-y-2">
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309] font-semibold">
               2. What Needs Attention
@@ -1270,14 +1117,14 @@ export function HomeWorkspaceView({
               <button
                 type="button"
                 onClick={() => omnibarInputRef.current?.focus()}
-                className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition"
+                className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition interactive-press"
               >
                 Start Research
               </button>
               <button
                 type="button"
                 onClick={() => onOpenThesis(referenceCase.id)}
-                className="px-2.5 py-1 rounded-lg text-[#1E3A8A] hover:bg-[#1E3A8A]/[0.06] text-[11px] font-medium transition"
+                className="px-2.5 py-1 rounded-lg text-[#1E3A8A] hover:bg-[#1E3A8A]/[0.06] text-[11px] font-medium transition interactive-press"
               >
                 Inspect Benchmark →
               </button>
@@ -1285,7 +1132,10 @@ export function HomeWorkspaceView({
           )}
         </div>
 
-        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex flex-col justify-between">
+        <div
+          data-motion-triage
+          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex flex-col justify-between"
+        >
           <div>
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E] font-semibold">
               3. What To Do Next
@@ -1299,7 +1149,7 @@ export function HomeWorkspaceView({
               <button
                 type="button"
                 onClick={() => onOpenThesis(orgTheses[0].id)}
-                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition"
+                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition interactive-press"
               >
                 Resume Latest Thesis
               </button>
@@ -1307,7 +1157,7 @@ export function HomeWorkspaceView({
               <button
                 type="button"
                 onClick={onStartNewThesis}
-                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition"
+                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition interactive-press"
               >
                 New Sector Thesis
               </button>
@@ -1315,7 +1165,7 @@ export function HomeWorkspaceView({
             <button
               type="button"
               onClick={() => onNavigateView('tracker')}
-              className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition"
+              className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition interactive-press"
             >
               Thesis Tracker
             </button>
@@ -1349,7 +1199,7 @@ export function HomeWorkspaceView({
                 if (onOpenCompare) onOpenCompare();
                 else onNavigateView('library');
               }}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] text-xs font-medium text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] text-xs font-medium text-[#111318] transition interactive-press"
             >
               <Scale className="h-3.5 w-3.5 text-[#1E3A8A]" />
               <span>Compare</span>
@@ -1412,7 +1262,7 @@ export function HomeWorkspaceView({
             <button
               type="button"
               onClick={() => onOpenThesis(referenceCase.id)}
-              className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-[#1E3A8A] text-white text-xs font-medium transition"
+              className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-[#1E3A8A] text-white text-xs font-medium transition interactive-press"
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span>Open Thesis</span>
@@ -1422,7 +1272,7 @@ export function HomeWorkspaceView({
               disabled={isCloningRef}
               onClick={onCloneReference}
               title="Clone editable copy into your private workspace"
-              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#F1EFE9] border border-[#E7E5E0] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#F1EFE9] border border-[#E7E5E0] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition interactive-press disabled:opacity-60"
             >
               {isCloningRef ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1E3A8A]" />

@@ -97,6 +97,7 @@ import { SauceBrandMark, SauceWorkspaceTransitionOverlay } from './sauce/SauceBr
 import { IndustriesHubView } from './IndustriesHubView';
 import { AppSidebar } from './shell/AppSidebar';
 import { BreadcrumbTrail, Button, EmptyState, ThesisReaderSkeleton } from './ui/DesignPrimitives';
+import { isReducedMotionPreferred } from '@/lib/motion/animeMotion';
 import { buildAppHref, buildBreadcrumbs, parseAppRoute, VIEW_ROUTE_META } from '@/lib/navigation/routes';
 import {
   cacheSessionThesis,
@@ -142,11 +143,6 @@ const ARCHIVAL_COBALT_THEME: PlatformTheme = {
 
 const SIDEBAR_STORAGE_KEY = 'thesisradar:sidebarCollapsed';
 const ACTIVE_FIRM_STORAGE_KEY = 'thesisradar:activeFirm';
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 function triggerFileDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -916,7 +912,7 @@ export function ThesisRadarApp({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const reduced = prefersReducedMotion();
+    const reduced = isReducedMotionPreferred();
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   }, [activeView, activeThesis?.id]);
 
@@ -1789,7 +1785,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden inline-flex items-center justify-center h-9 w-9 rounded-lg bg-white border border-[#E6E4DE] text-[#111318] shrink-0"
+                className="lg:hidden inline-flex items-center justify-center h-9 w-9 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E6E4DE] text-[#111318] interactive-press shrink-0"
                 aria-label="Open navigation menu"
               >
                 <Menu className="h-4 w-4" />
@@ -1798,7 +1794,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}
-                className="hidden lg:inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#ECEAE3] transition shrink-0"
+                className="hidden lg:inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#ECEAE3] interactive-press shrink-0"
                 aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
@@ -1818,7 +1814,7 @@ export function ThesisRadarApp({
                 />
                 {isScanning && (
                   <span className="hidden xl:inline-flex items-center gap-1.5 font-mono text-[10px] text-[#0F766E] px-2 py-0.5 rounded-full bg-[#0F766E]/[0.08] border border-[#0F766E]/20 shrink-0">
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
                     Scanning
                   </span>
                 )}
@@ -1835,7 +1831,7 @@ export function ThesisRadarApp({
                   aria-expanded={headerFundMenuOpen}
                   aria-haspopup="listbox"
                   aria-label="Switch active fund workspace"
-                  className={`inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-xs font-medium interactive-press ${
                     isSauceActive
                       ? 'bg-[#240B26] hover:bg-[#311034] border-[#3B153E] text-white'
                       : 'bg-white hover:bg-[#F4F2EC] border-[#E2DFD7] text-[#111318]'
@@ -1857,7 +1853,7 @@ export function ThesisRadarApp({
                     </>
                   )}
                   <ChevronDown
-                    className={`h-3 w-3 shrink-0 transition-transform ${
+                    className={`h-3 w-3 shrink-0 transition-transform duration-200 ${
                       headerFundMenuOpen ? 'rotate-180' : ''
                     } ${isSauceActive ? 'text-white/70' : 'text-[#71717A]'}`}
                   />
@@ -1969,7 +1965,7 @@ export function ThesisRadarApp({
                           setHeaderFundMenuOpen(false);
                           openNewWorkspaceCreator();
                         }}
-                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E2DFD7] text-xs font-medium transition"
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E2DFD7] text-xs font-medium interactive-press"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>New Fund Workspace</span>
@@ -1983,7 +1979,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="inline-flex items-center justify-center gap-2 h-8 px-2.5 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#52525B] hover:text-[#111318] transition"
+                className="inline-flex items-center justify-center gap-2 h-8 px-2.5 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#52525B] hover:text-[#111318] interactive-press"
                 aria-label="Open command palette (Cmd+K)"
               >
                 <Search className="h-3.5 w-3.5 text-[#71717A]" />
@@ -1997,7 +1993,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => navigateTo('new-thesis')}
-                className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-white text-xs font-medium transition active:scale-[0.99] whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-white text-xs font-medium interactive-press whitespace-nowrap ${
                   isSauceActive
                     ? 'bg-[#2B0D2C] hover:bg-[#3F1441]'
                     : 'bg-[#111318] hover:bg-[#1E3A8A]'
@@ -2029,14 +2025,14 @@ export function ThesisRadarApp({
                   <button
                     type="button"
                     onClick={() => navigateTo('settings')}
-                    className="px-2.5 py-1 rounded-md bg-white border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FEF3C7] text-[11px] font-medium transition"
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FEF3C7] text-[11px] font-medium interactive-press"
                   >
                     Database Health
                   </button>
                   <button
                     type="button"
                     onClick={() => setDbHealthBanner((p) => (p ? { ...p, dismissed: true } : p))}
-                    className="text-[#92400E]/70 hover:text-[#92400E] px-1 text-xs"
+                    className="text-[#92400E]/70 hover:text-[#92400E] px-1 text-xs interactive-press"
                     aria-label="Dismiss storage notice"
                   >
                     ×
@@ -2050,7 +2046,7 @@ export function ThesisRadarApp({
           <div className="bg-[#EFF6FF] border-b border-[#BFDBFE] px-4 sm:px-6 py-1.5">
             <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#1E3A8A]">
               <div className="flex items-center gap-2 min-w-0">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1D4ED8] shrink-0" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-[#1D4ED8] shrink-0" />
                 <span className="font-medium">
                   Active Research Job{activeControlRuns.length > 1 ? `s (${activeControlRuns.length})` : ''}:
                 </span>
@@ -2059,7 +2055,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => navigateTo('research-workspace')}
-                className="px-2.5 py-0.5 rounded-md bg-white border border-[#BFDBFE] text-[#1D4ED8] hover:bg-[#DBEAFE] text-[11px] font-medium transition shrink-0"
+                className="px-2.5 py-0.5 rounded-md bg-white border border-[#BFDBFE] text-[#1D4ED8] hover:bg-[#DBEAFE] text-[11px] font-medium interactive-press shrink-0"
               >
                 Inspect Live Progress
               </button>
@@ -2069,7 +2065,7 @@ export function ThesisRadarApp({
 
         {/* Main Content Canvas */}
         <main className="flex-1 min-w-0 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-32">
-          <div key={`${activeView}-${urlThesisId ?? ''}`} className="view-enter">
+          <div key={activeView} className="view-enter">
             {activeView === 'guide' && (
               <HowToUseView
                 workspace={activeWorkspace}
@@ -2156,16 +2152,16 @@ export function ThesisRadarApp({
                   description={thesisLoadError}
                   action={
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button variant="primary" onClick={() => navigateTo('tracker')}>
+                      <Button variant="primary" className="interactive-press" onClick={() => navigateTo('tracker')}>
                         Open Thesis Tracker
                       </Button>
-                      <Button variant="secondary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
+                      <Button variant="secondary" className="interactive-press" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
                         Open Research Library
                       </Button>
-                      <Button variant="secondary" onClick={() => void handleOpenThesis(referenceCaseSummary.id)}>
+                      <Button variant="secondary" className="interactive-press" onClick={() => void handleOpenThesis(referenceCaseSummary.id)}>
                         Open Reference Benchmark
                       </Button>
-                      <Button variant="ghost" onClick={() => setThesisRetryNonce((n) => n + 1)}>
+                      <Button variant="ghost" className="interactive-press" onClick={() => setThesisRetryNonce((n) => n + 1)}>
                         Retry
                       </Button>
                     </div>
@@ -2175,6 +2171,7 @@ export function ThesisRadarApp({
                 <ThesisReaderSkeleton />
               ) : activeThesis ? (
                 <ThesisReaderV3View
+                  key={activeThesis.id}
                   thesis={activeThesis}
                   initialTab={urlReaderTab}
                   onTabChange={handleReaderTabChange}
@@ -2196,13 +2193,13 @@ export function ThesisRadarApp({
                   description={`Thesis "${urlThesisId}" was not found or is unavailable in this workspace.`}
                   action={
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button variant="primary" onClick={() => navigateTo('tracker')}>
+                      <Button variant="primary" className="interactive-press" onClick={() => navigateTo('tracker')}>
                         Open Thesis Tracker
                       </Button>
-                      <Button variant="secondary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
+                      <Button variant="secondary" className="interactive-press" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
                         Open Research Library
                       </Button>
-                      <Button variant="ghost" onClick={() => setThesisRetryNonce((n) => n + 1)}>
+                      <Button variant="ghost" className="interactive-press" onClick={() => setThesisRetryNonce((n) => n + 1)}>
                         Retry
                       </Button>
                     </div>
@@ -2425,14 +2422,14 @@ export function ThesisRadarApp({
       {/* "+ New Thesis Workspace" Modal */}
       {newWsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F172A]/40 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F172A]/40 backdrop-blur-sm sauce-overlay-enter"
           onClick={() => setNewWsModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Create New Thesis Workspace"
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden view-enter"
+            className="w-full max-w-lg rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden sauce-card-enter"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
@@ -2452,7 +2449,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setNewWsModalOpen(false)}
-                className="p-1.5 rounded-lg bg-[#F3F4F6] text-[#475569] hover:text-[#0F172A]"
+                className="p-1.5 rounded-lg bg-[#F3F4F6] text-[#475569] hover:text-[#0F172A] interactive-press"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -2479,7 +2476,7 @@ export function ThesisRadarApp({
                           setNewWsCheck(tpl.mandate.targetCheckRange);
                           setNewWsThesis(tpl.mandate.thesisStatement);
                         }}
-                        className={`p-2.5 rounded-xl border text-left transition ${
+                        className={`p-2.5 rounded-xl border text-left interactive-press ${
                           selected
                             ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8] text-[#0F172A]'
                             : 'bg-[#F9FAFB] border-[#E5E7EB] text-[#475569] hover:border-[#CBD5E1]'
@@ -2577,13 +2574,13 @@ export function ThesisRadarApp({
                 <button
                   type="button"
                   onClick={() => setNewWsModalOpen(false)}
-                  className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-xs font-medium text-[#475569]"
+                  className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-xs font-medium text-[#475569] interactive-press"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs transition"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs interactive-press"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Launch Fund Workspace
@@ -2654,7 +2651,7 @@ export function ThesisRadarApp({
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-16 right-4 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg text-xs font-medium bg-white/95 backdrop-blur-md ${
+          className={`fixed bottom-16 right-4 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg text-xs font-medium bg-white/95 backdrop-blur-md tab-content-enter ${
             toast.tone === 'ok'
               ? 'border-[#0F766E]/35 text-[#0F172A]'
               : 'border-[#B91C1C]/40 text-[#0F172A]'

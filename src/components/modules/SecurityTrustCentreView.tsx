@@ -5,7 +5,7 @@
 // Implemented, Partially Implemented, and Unconfigured controls.
 // Never makes unsupported claims (e.g. zero-training or client-side E2EE).
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { DatabaseAndTeamAdminPanel } from '@/components/DatabaseAndTeamAdminPanel';
 import { SkeletonBlock } from '@/components/ui/DesignPrimitives';
+import { useAnimeStaggerReveal } from '@/lib/motion/animeMotion';
 import type { SecurityControlItem, SecurityControlStatus } from '@/app/api/security-posture/route';
 import type { DatabaseStatus } from '@/lib/platform/types';
 
@@ -80,6 +81,18 @@ export function SecurityTrustCentreView() {
   const [data, setData] = useState<SecurityPosturePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useAnimeStaggerReveal(
+    containerRef,
+    '[data-motion-sec]',
+    [loading, data?.controls?.length],
+    {
+      y: 6,
+      staggerMs: 36,
+      disabled: loading || !data,
+    }
+  );
 
   const loadPosture = useCallback(async () => {
     setLoading(true);
@@ -110,7 +123,7 @@ export function SecurityTrustCentreView() {
   }, [loadPosture]);
 
   return (
-    <div className="space-y-6">
+    <div ref={containerRef} className="space-y-6">
       {/* Header */}
       <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -129,9 +142,9 @@ export function SecurityTrustCentreView() {
           <button
             type="button"
             onClick={() => void loadPosture()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] interactive-press"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             Re-Verify Posture
           </button>
         </div>
@@ -145,19 +158,19 @@ export function SecurityTrustCentreView() {
           </div>
         ) : data ? (
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F0EEE8] font-mono">
-            <div className="rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] p-3">
+            <div data-motion-sec="summary" className="rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] p-3">
               <div className="text-[10px] uppercase text-[#0F766E]">Implemented Controls</div>
               <div className="text-xl font-bold text-[#0F766E] mt-0.5">{data.summaryCounts.implemented}</div>
             </div>
-            <div className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] p-3">
+            <div data-motion-sec="summary" className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] p-3">
               <div className="text-[10px] uppercase text-[#B45309]">Partially Implemented</div>
               <div className="text-xl font-bold text-[#B45309] mt-0.5">{data.summaryCounts.partial}</div>
             </div>
-            <div className="rounded-xl bg-[#F4F4F5] border border-[#E4E4E7] p-3">
+            <div data-motion-sec="summary" className="rounded-xl bg-[#F4F4F5] border border-[#E4E4E7] p-3">
               <div className="text-[10px] uppercase text-[#52525B]">Unconfigured Controls</div>
               <div className="text-xl font-bold text-[#52525B] mt-0.5">{data.summaryCounts.unconfigured}</div>
             </div>
-            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
+            <div data-motion-sec="summary" className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
               <div className="text-[10px] uppercase text-[#71717A]">Active Session Role</div>
               <div className="text-sm font-bold text-[#111318] mt-1 uppercase">
                 {data.organisation.currentUserRole} · {data.organisation.authenticated ? 'Signed In' : 'Guest'}
@@ -187,9 +200,9 @@ export function SecurityTrustCentreView() {
             type="button"
             onClick={() => void loadPosture()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium interactive-press disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             Retry Verification
           </button>
         </div>
@@ -240,6 +253,7 @@ export function SecurityTrustCentreView() {
               return (
                 <article
                   key={ctrl.id}
+                  data-motion-sec="control"
                   className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-4 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">

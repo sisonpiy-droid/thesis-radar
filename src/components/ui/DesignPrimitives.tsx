@@ -14,15 +14,15 @@ export type ButtonSize = 'xs' | 'sm' | 'md';
 
 const BTN_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#111318] hover:bg-[#1E3A8A] active:scale-[0.99] text-white border border-transparent shadow-xs',
+    'bg-[#111318] hover:bg-[#1E3A8A] text-white border border-transparent shadow-xs',
   secondary:
-    'bg-white hover:bg-[#F4F2EC] active:scale-[0.99] text-[#111318] border border-[#E2DFD7] hover:border-[#CFCBC0]',
+    'bg-white hover:bg-[#F4F2EC] text-[#111318] border border-[#E2DFD7] hover:border-[#CFCBC0]',
   ghost:
-    'bg-transparent hover:bg-[#F4F2EC] active:scale-[0.99] text-[#3F3F46] hover:text-[#111318] border border-transparent',
+    'bg-transparent hover:bg-[#F4F2EC] text-[#3F3F46] hover:text-[#111318] border border-transparent',
   danger:
-    'bg-white hover:bg-[#FEF2F2] active:scale-[0.99] text-[#B91C1C] border border-[#B91C1C]/30',
+    'bg-white hover:bg-[#FEF2F2] text-[#B91C1C] border border-[#B91C1C]/30',
   sauce:
-    'bg-[#2B0D2C] hover:bg-[#3F1441] active:scale-[0.99] text-white border border-transparent shadow-xs',
+    'bg-[#2B0D2C] hover:bg-[#3F1441] text-white border border-transparent shadow-xs',
 };
 
 const BTN_SIZES: Record<ButtonSize, string> = {
@@ -43,10 +43,11 @@ export function Button({
   type = 'button',
   ...props
 }: ButtonProps) {
+  const pressClass = className.includes('interactive-press') ? '' : 'interactive-press';
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center font-medium transition duration-150 disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`}
+      className={`inline-flex items-center justify-center font-medium ${pressClass} disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap ${BTN_VARIANTS[variant]} ${BTN_SIZES[size]} ${className}`}
       {...props}
     />
   );
@@ -210,14 +211,18 @@ export function SkeletonBlock({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-lg bg-[#ECEAE3] ${className}`}
+      className={`animate-pulse motion-reduce:animate-none rounded-lg bg-[#EFECE6] ${className}`}
     />
   );
 }
 
 export function ThesisReaderSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading investment thesis">
+    <div
+      className="space-y-6 tab-content-enter motion-reduce:animate-none"
+      aria-busy="true"
+      aria-label="Loading investment thesis"
+    >
       <SurfaceCard className="p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <SkeletonBlock className="h-4 w-44" />
@@ -329,9 +334,14 @@ export function HoverTooltip({
         <span
           role="tooltip"
           style={{ top: coords.top, left: coords.left }}
-          className="pointer-events-none fixed -translate-y-1/2 z-[70] px-2.5 py-1 rounded-md bg-[#111318] text-white text-[11px] font-medium whitespace-nowrap shadow-md"
+          className="pointer-events-none fixed -translate-y-1/2 z-[70]"
         >
-          {label}
+          <span
+            style={{ animationDuration: '140ms' }}
+            className="block px-2.5 py-1 rounded-md bg-[#111318] text-white text-[11px] font-medium whitespace-nowrap shadow-md tab-content-enter transition-opacity duration-150 motion-reduce:animate-none"
+          >
+            {label}
+          </span>
         </span>
       )}
     </div>

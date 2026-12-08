@@ -113,6 +113,8 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const navViaKeyboardRef = useRef(false);
 
   const items = useMemo<PaletteItem[]>(() => {
     const actions: PaletteItem[] = [
@@ -542,9 +544,11 @@ export function CommandPalette({
         onClose();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
+        navViaKeyboardRef.current = true;
         setActiveIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        navViaKeyboardRef.current = true;
         setActiveIndex((prev) =>
           filtered.length ? (prev - 1 + filtered.length) % filtered.length : 0
         );
@@ -558,6 +562,13 @@ export function CommandPalette({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, filtered, activeIndex, onClose]);
 
+  useEffect(() => {
+    if (!open || !navViaKeyboardRef.current) return;
+    navViaKeyboardRef.current = false;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('[data-palette-active="true"]');
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex]);
+
   if (!open) return null;
 
   const groupedOrder: PaletteItem['group'][] = [
@@ -570,14 +581,14 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-[#0F172A]/40 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-[#0F172A]/40 backdrop-blur-sm sauce-overlay-enter"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="ThesisRadar Command Palette"
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden view-enter"
+        className="w-full max-w-xl rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden sauce-card-enter"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#E5E7EB]">
@@ -593,14 +604,14 @@ export function CommandPalette({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F3F4F6] transition"
+            className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F3F4F6] interactive-press"
             aria-label="Close command palette"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-[58vh] overflow-y-auto p-2 space-y-3">
+        <div ref={listRef} className="max-h-[58vh] overflow-y-auto p-2 space-y-3">
           {filtered.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#64748B]">
               No commands or startups match &ldquo;{query}&rdquo;.
@@ -623,12 +634,16 @@ export function CommandPalette({
                         <button
                           key={item.id}
                           type="button"
-                          onMouseEnter={() => setActiveIndex(flatIdx)}
+                          data-palette-active={isActive ? 'true' : undefined}
+                          onMouseEnter={() => {
+                            navViaKeyboardRef.current = false;
+                            setActiveIndex(flatIdx);
+                          }}
                           onClick={() => {
                             item.onSelect();
                             onClose();
                           }}
-                          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition ${
+                          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors duration-150 interactive-press ${
                             isActive
                               ? 'bg-[#1D4ED8]/[0.06] border border-[#1D4ED8]/30'
                               : 'border border-transparent hover:bg-[#F3F4F6]'
@@ -636,7 +651,11 @@ export function CommandPalette({
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <span
-                              className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-[#F9FAFB] border border-[#E5E7EB]"
+                              className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors duration-150 ${
+                                isActive
+                                  ? 'bg-white border-[#1D4ED8]/25'
+                                  : 'bg-[#F9FAFB] border-[#E5E7EB]'
+                              }`}
                               style={{ color: item.accent ?? '#475569' }}
                             >
                               <Icon className="h-4 w-4" />

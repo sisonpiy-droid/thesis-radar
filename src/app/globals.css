@@ -280,6 +280,91 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
   background: #94A3B8;
 }
 
+@keyframes bklitLoadingWave {
+  0%,
+  100% {
+    opacity: 0.4;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    opacity: 0.78;
+    stroke-dashoffset: 18;
+  }
+}
+
+.bklit-loading-wave {
+  animation: bklitLoadingWave 2.2s ease-in-out infinite;
+}
+
+@keyframes bklitShimmerText {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.bklit-shimmer-text {
+  animation: bklitShimmerText 1.8s ease-in-out infinite;
+}
+
+@keyframes bklitStageSweep {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.bklit-stage-sweep {
+  animation: bklitStageSweep 1.5s ease-in-out infinite;
+}
+
+/* Tactile institutional press micro-interaction (160ms, GPU transform only) */
+.interactive-press {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.interactive-press:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Smooth tab panel switch (zero layout shift, non-zero initial opacity) */
+@keyframes tabContentEnter {
+  from {
+    opacity: 0.85;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-content-enter {
+  animation: tabContentEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth modal / drawer reveal */
+@keyframes drawerEnter {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.drawer-enter {
+  animation: drawerEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Keyboard Accessibility Focus Rings */
 :focus-visible,
 .focus-ring:focus-visible {

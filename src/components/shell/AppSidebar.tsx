@@ -254,13 +254,13 @@ export function AppSidebar({
             onNavigate('home');
             if (isMobile) onCloseMobile();
           }}
-          className="flex items-center gap-2.5 min-w-0 group text-left"
+          className="flex items-center gap-2.5 min-w-0 group text-left interactive-press"
           title="ThesisRadar Overview"
         >
           <RadarApertureEmblem size={26} />
           {!isCollapsed && (
             <div className="min-w-0 leading-tight">
-              <div className="font-display text-[14px] font-semibold tracking-tight text-[#111318] group-hover:text-[#1D4ED8] transition truncate">
+              <div className="font-display text-[14px] font-semibold tracking-tight text-[#111318] group-hover:text-[#1D4ED8] transition-colors duration-150 truncate">
                 ThesisRadar
               </div>
               <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717A] truncate">
@@ -274,7 +274,7 @@ export function AppSidebar({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#52525B] hover:text-[#111318] hover:bg-[#ECEAE3] transition"
+            className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#52525B] hover:text-[#111318] hover:bg-[#ECEAE3] interactive-press"
             aria-label="Close navigation menu"
           >
             <X className="h-4 w-4" />
@@ -299,7 +299,7 @@ export function AppSidebar({
             onClick={onToggleWsDropdown}
             aria-expanded={wsDropdownOpen}
             aria-haspopup="listbox"
-            className={`flex items-center transition rounded-lg border ${
+            className={`flex items-center interactive-press rounded-lg border ${
               isCollapsed ? 'justify-center h-9 w-9 p-0 shrink-0' : 'w-full justify-between gap-2 px-2.5 py-2'
             } ${
               isSauceActive
@@ -344,7 +344,7 @@ export function AppSidebar({
                   </div>
                 </div>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
                     wsDropdownOpen ? 'rotate-180' : ''
                   } ${isSauceActive ? 'text-white/70' : 'text-[#71717A]'}`}
                 />
@@ -472,7 +472,7 @@ export function AppSidebar({
                   onOpenNewWorkspace();
                   if (isMobile) onCloseMobile();
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E2DFD7] text-xs font-medium transition"
+                className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E2DFD7] text-xs font-medium interactive-press"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>New Fund Workspace</span>
@@ -512,7 +512,7 @@ export function AppSidebar({
                     }
                     if (isMobile) onCloseMobile();
                   }}
-                  className={`relative flex items-center rounded-lg text-[12.5px] transition duration-150 ${
+                  className={`relative flex items-center rounded-lg text-[12.5px] interactive-press ${
                     isCollapsed
                       ? 'justify-center h-9 w-9 mx-auto px-0 shrink-0'
                       : 'w-full justify-between gap-2 px-2.5 py-1.5'
@@ -520,26 +520,36 @@ export function AppSidebar({
                     active
                       ? useSauceTone
                         ? 'bg-[#240B26] text-white font-medium shadow-xs'
-                        : 'bg-white text-[#111318] font-medium border border-[#E6E4DE] shadow-[0_1px_2px_rgba(17,19,24,0.04)]'
+                        : item.heroProduct
+                          ? 'bg-white text-[#111318] font-medium border border-[#0F766E]/25 shadow-[0_1px_2px_rgba(15,118,110,0.06)]'
+                          : 'bg-white text-[#111318] font-medium border border-[#E6E4DE] shadow-[0_1px_2px_rgba(17,19,24,0.04)]'
                       : 'text-[#52525B] hover:text-[#111318] hover:bg-[#EAE8E1]/75 border border-transparent'
                   }`}
                 >
-                  {/* Sharp Left Active Indicator Bar */}
-                  {active && !isCollapsed && (
+                  {/* Crisp 2px Left Active Hairline Bar */}
+                  {active && (
                     <span
                       aria-hidden="true"
-                      className={`absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full ${
-                        useSauceTone ? 'bg-[#F97316]' : 'bg-[#111318]'
+                      className={`absolute left-0 ${
+                        isCollapsed ? 'top-2 bottom-2' : 'top-1.5 bottom-1.5'
+                      } w-[2px] rounded-r-full transition-opacity duration-150 ${
+                        useSauceTone
+                          ? 'bg-[#F97316]'
+                          : item.heroProduct
+                            ? 'bg-[#0F766E]'
+                            : 'bg-[#111318]'
                       }`}
                     />
                   )}
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
+                      className={`h-3.5 w-3.5 shrink-0 transition-colors duration-150 ${
                         active
                           ? useSauceTone
                             ? 'text-[#F97316]'
-                            : 'text-[#111318]'
+                            : item.heroProduct
+                              ? 'text-[#0F766E]'
+                              : 'text-[#111318]'
                           : 'text-[#71717A]'
                       }`}
                     />
@@ -547,7 +557,7 @@ export function AppSidebar({
                   </span>
                   {!isCollapsed && item.badge && (
                     <span
-                      className={`font-mono text-[10px] px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+                      className={`font-mono text-[10px] px-1.5 py-0.5 rounded tabular-nums shrink-0 transition-colors duration-150 ${
                         item.heroProduct
                           ? active
                             ? 'bg-[#0F766E] text-white font-semibold'
@@ -581,18 +591,18 @@ export function AppSidebar({
               type="button"
               onClick={() => setToolsExpanded((v) => !v)}
               aria-expanded={toolsExpanded}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-[0.12em] text-[#71717A] hover:text-[#111318] hover:bg-[#EAE8E1]/60 transition"
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10px] font-mono uppercase tracking-[0.12em] text-[#71717A] hover:text-[#111318] hover:bg-[#EAE8E1]/60 interactive-press"
             >
               <span>Platform &amp; Tools ({platformToolsItems.length})</span>
               <ChevronRight
-                className={`h-3 w-3 transition-transform duration-150 ${
+                className={`h-3 w-3 transition-transform duration-200 ${
                   toolsExpanded ? 'rotate-90' : ''
                 }`}
               />
             </button>
 
             {toolsExpanded && (
-              <div className="space-y-0.5 pt-0.5">
+              <div className="space-y-0.5 pt-0.5 tab-content-enter">
                 {platformToolsItems.map((item) => {
                   const Icon = item.icon;
                   const active = isItemActive(item);
@@ -605,7 +615,7 @@ export function AppSidebar({
                         onNavigate(item.view, { libraryMode: item.libraryMode });
                         if (isMobile) onCloseMobile();
                       }}
-                      className={`relative w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] transition duration-150 ${
+                      className={`relative w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12px] interactive-press ${
                         active
                           ? 'bg-white text-[#111318] font-medium border border-[#E6E4DE] shadow-[0_1px_2px_rgba(17,19,24,0.04)]'
                           : 'text-[#64748B] hover:text-[#111318] hover:bg-[#EAE8E1]/75 border border-transparent'
@@ -614,10 +624,14 @@ export function AppSidebar({
                       {active && (
                         <span
                           aria-hidden="true"
-                          className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[#111318]"
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r-full bg-[#111318]"
                         />
                       )}
-                      <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#111318]' : 'text-[#8E8C84]'}`} />
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 transition-colors duration-150 ${
+                          active ? 'text-[#111318]' : 'text-[#8E8C84]'
+                        }`}
+                      />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -636,7 +650,7 @@ export function AppSidebar({
               type="button"
               onClick={onToggleCollapse}
               aria-label="Expand sidebar"
-              className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#52525B] hover:text-[#111318] hover:bg-[#ECEAE3] transition"
+              className="inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#52525B] hover:text-[#111318] hover:bg-[#ECEAE3] interactive-press"
             >
               <PanelLeftOpen className="h-4 w-4" />
             </button>
@@ -661,14 +675,14 @@ export function AppSidebar({
       {/* Responsive Mobile Slide-Over Sidebar */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex bg-[#111318]/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 lg:hidden flex bg-[#111318]/45 backdrop-blur-[2px] sauce-overlay-enter"
           onClick={onCloseMobile}
         >
           <aside
             role="dialog"
             aria-modal="true"
             aria-label="Mobile navigation"
-            className="w-[272px] max-w-[85vw] h-full bg-[#F5F4EF] border-r border-[#E6E4DE] shadow-2xl"
+            className="w-[272px] max-w-[85vw] h-full bg-[#F5F4EF] border-r border-[#E6E4DE] shadow-2xl drawer-enter"
             onClick={(e) => e.stopPropagation()}
           >
             {renderNavBody(false, true)}

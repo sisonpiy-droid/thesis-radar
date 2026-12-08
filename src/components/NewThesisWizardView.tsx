@@ -44,6 +44,7 @@ interface FundDnaLaunchContext {
 }
 
 import { buildSauceFundDnaMandate, SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
+import { ResearchProgressStage } from '@/components/ResearchProgressStage';
 import { SauceBrandMark } from './sauce/SauceBrandMark';
 
 interface NewThesisWizardViewProps {
@@ -249,9 +250,9 @@ export function NewThesisWizardView({
   const [liveSteps, setLiveSteps] = useState<LivePipelineStepState[]>(() => createPendingPipelineSteps());
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [runElapsedMs, setRunElapsedMs] = useState(0);
-  const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now());
   const [lastHeartbeatAt, setLastHeartbeatAt] = useState<string | null>(null);
   const [finalTelemetry, setFinalTelemetry] = useState<PipelineTelemetryV5 | null>(null);
+  const [completedThesis, setCompletedThesis] = useState<ThesisDocument | null>(null);
   const [interruptedRun, setInterruptedRun] = useState<InterruptedRunState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -381,12 +382,11 @@ export function NewThesisWizardView({
     };
   }, [loadActiveMandates]);
 
-  // Live per-step elapsed duration ticker during active runs
+  // Live elapsed duration ticker during active runs
   useEffect(() => {
     if (!isRunning) return;
     const id = window.setInterval(() => {
       const now = Date.now();
-      setTickNowMs(now);
       if (runStartedAtRef.current > 0) {
         setRunElapsedMs(Math.max(0, now - runStartedAtRef.current));
       }
@@ -610,13 +610,13 @@ export function NewThesisWizardView({
 
     const startMs = Date.now();
     runStartedAtRef.current = startMs;
-    setTickNowMs(startMs);
     setRunElapsedMs(0);
     setIsRunning(true);
     setExecutionMode('stream');
     setErrorMsg(null);
     setInterruptedRun(null);
     setFinalTelemetry(null);
+    setCompletedThesis(null);
     setLastHeartbeatAt(null);
     setActiveRunId(null);
     setLiveSteps(createPendingPipelineSteps());
@@ -791,6 +791,7 @@ export function NewThesisWizardView({
           const doc = ev.thesis as ThesisDocument;
           const tel = (ev.v5Telemetry as PipelineTelemetryV5 | undefined) ?? doc.v5Telemetry ?? null;
           if (tel) setFinalTelemetry(tel);
+          setCompletedThesis(doc);
           setRunElapsedMs(tel?.totalElapsedMs ?? Math.max(0, Date.now() - startMs));
           onThesisGenerated(doc);
           return;
@@ -859,10 +860,13 @@ export function NewThesisWizardView({
     }
     const startMs = Date.now();
     runStartedAtRef.current = startMs;
+    setRunElapsedMs(0);
     setIsRunning(true);
     setExecutionMode('sync');
     setErrorMsg(null);
     setInterruptedRun(null);
+    setCompletedThesis(null);
+    setLiveSteps(createPendingPipelineSteps());
     try {
       const payload = buildGenerationPayload();
       const res = await fetch('/api/theses', {
@@ -879,6 +883,8 @@ export function NewThesisWizardView({
       }
       const doc = data.thesis as ThesisDocument;
       if (doc.v5Telemetry) setFinalTelemetry(doc.v5Telemetry);
+      setCompletedThesis(doc);
+      setRunElapsedMs(doc.v5Telemetry?.totalElapsedMs ?? Math.max(0, Date.now() - startMs));
       setLiveSteps((prev) =>
         prev.map((st) => ({
           ...st,
@@ -908,6 +914,11 @@ export function NewThesisWizardView({
 
   const sym = currency === 'INR_CR' ? '₹' : '$';
   const unit = currency === 'INR_CR' ? 'cr' : 'M';
+  const hasRunActivity =
+    isRunning ||
+    Boolean(interruptedRun) ||
+    Boolean(completedThesis) ||
+    liveSteps.some((s) => s.status !== 'pending');
 
   return (
     <div className="max-w-4xl mx-auto space-y-5">
@@ -923,7 +934,7 @@ export function NewThesisWizardView({
         <button
           type="button"
           onClick={onCancel}
-          className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition"
+          className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition interactive-press"
         >
           Back to Overview
         </button>
@@ -1041,7 +1052,7 @@ export function NewThesisWizardView({
             type="button"
             disabled={isRunning}
             onClick={() => setStep(item.n)}
-            className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition ${
+            className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition interactive-press ${
               step === item.n
                 ? isSauceActive
                   ? 'bg-[#240B26] text-white border-[#240B26] font-semibold'
@@ -1058,7 +1069,7 @@ export function NewThesisWizardView({
 
       <div className="espresso-card rounded-2xl p-6 space-y-5">
         {step === 1 && (
-          <div className="space-y-4">
+          <div key="wizard-step-1" className="space-y-4 tab-content-enter">
             <h2 className="font-display text-lg font-semibold text-[#0F172A]">
               Step 1: Define Target Industry &amp; Business Model Archetype
             </h2>
@@ -1072,7 +1083,7 @@ export function NewThesisWizardView({
                   key={p.label}
                   type="button"
                   onClick={() => applyQuickPick(p)}
-                  className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#111318] font-medium transition"
+                  className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#111318] font-medium transition interactive-press"
                 >
                   {p.label}
                 </button>
@@ -1154,7 +1165,7 @@ export function NewThesisWizardView({
                         setResearchMode(m.mode);
                         setPlanPreview(null);
                       }}
-                      className={`p-3.5 rounded-xl border text-left transition space-y-1.5 ${
+                      className={`p-3.5 rounded-xl border text-left transition interactive-press space-y-1.5 ${
                         active
                           ? 'bg-[#1D4ED8]/[0.05] border-[#1D4ED8]'
                           : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1]'
@@ -1175,7 +1186,7 @@ export function NewThesisWizardView({
         )}
 
         {step === 2 && (
-          <div className="space-y-4">
+          <div key="wizard-step-2" className="space-y-4 tab-content-enter">
             <h2 className="font-display text-lg font-semibold text-[#0F172A]">
               Step 2: Fund Economics &amp; Optional Explicit Model Assumptions
             </h2>
@@ -1294,7 +1305,7 @@ export function NewThesisWizardView({
         )}
 
         {step === 3 && (
-          <div className="space-y-4">
+          <div key="wizard-step-3" className="space-y-4 tab-content-enter">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
                 <Scale className="h-4 w-4 text-[#1D4ED8]" />
@@ -1346,7 +1357,7 @@ export function NewThesisWizardView({
         )}
 
         {step === 4 && (
-          <div className="space-y-4">
+          <div key="wizard-step-4" className="space-y-4 tab-content-enter">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
                 <Globe className="h-4 w-4 text-[#0F766E]" />
@@ -1356,7 +1367,7 @@ export function NewThesisWizardView({
                 type="button"
                 disabled={loadingPlan || !industry.trim()}
                 onClick={() => void handlePreviewResearchPlan()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white font-semibold text-xs disabled:opacity-50 transition interactive-press"
               >
                 {loadingPlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Compass className="h-3.5 w-3.5" />}
                 Preview Dynamic Plan (/api/research/plan)
@@ -1463,7 +1474,7 @@ export function NewThesisWizardView({
         )}
 
         {step === 5 && (
-          <div className="space-y-4">
+          <div key="wizard-step-5" className="space-y-4 tab-content-enter">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
                 <Cpu className="h-4 w-4 text-[#1D4ED8]" />
@@ -1511,65 +1522,54 @@ export function NewThesisWizardView({
               </div>
             </div>
 
-            {/* Live Per-Step Progress & Duration Telemetry */}
-            <div className="space-y-1.5">
-              {liveSteps.map((st) => {
-                const liveMs =
-                  st.status === 'running' && st.startedAtMs
-                    ? Math.max(0, tickNowMs - st.startedAtMs)
-                    : st.durationMs;
-                return (
+            {/* Live Authoritative 7-Stage Research Progress (Shared ResearchProgressStage once active; calm static queue before launch) */}
+            {hasRunActivity ? (
+              <ResearchProgressStage
+                queryLabel={industry.trim() || 'Sector Thesis'}
+                steps={liveSteps}
+                isStreaming={isRunning}
+                elapsedMs={runElapsedMs}
+                runId={activeRunId}
+                errorMessage={interruptedRun?.errorMessage ?? errorMsg}
+                completedTitle={completedThesis?.title ?? null}
+                onOpenCompleted={
+                  completedThesis ? () => onThesisGenerated(completedThesis) : undefined
+                }
+                onCancel={
+                  isRunning && executionMode === 'stream'
+                    ? () => abortRef.current?.abort()
+                    : undefined
+                }
+                onRetry={() => void handleStreamGenerate()}
+                onDismiss={
+                  !isRunning && !completedThesis && Boolean(interruptedRun)
+                    ? () => {
+                        setInterruptedRun(null);
+                        setErrorMsg(null);
+                        setLiveSteps(createPendingPipelineSteps());
+                        setRunElapsedMs(0);
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <div className="rounded-2xl bg-white border border-[#E6E4DE] divide-y divide-[#F4F2EC] overflow-hidden">
+                {liveSteps.map((st) => (
                   <div
                     key={st.stepId}
-                    className={`px-3.5 py-2.5 rounded-xl border text-xs transition ${
-                      st.status === 'running'
-                        ? 'bg-[#1D4ED8]/[0.05] border-[#1D4ED8]/40'
-                        : st.status === 'completed'
-                          ? 'bg-[#0F766E]/[0.04] border-[#0F766E]/30'
-                          : st.status === 'failed'
-                            ? 'bg-[#B91C1C]/[0.05] border-[#B91C1C]/35'
-                            : 'bg-[#F8FAFC] border-[#E2E8F0]'
-                    }`}
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[#0F172A] font-medium flex items-center gap-2">
-                        {st.status === 'running' ? (
-                          <Loader2 className="h-3.5 w-3.5 text-[#1D4ED8] animate-spin shrink-0" />
-                        ) : st.status === 'completed' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0" />
-                        ) : st.status === 'failed' ? (
-                          <AlertTriangle className="h-3.5 w-3.5 text-[#B91C1C] shrink-0" />
-                        ) : (
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#CBD5E1] inline-block shrink-0" />
-                        )}
-                        <span>{st.label}</span>
-                      </span>
-                      <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
-                        {typeof liveMs === 'number' && (
-                          <span
-                            className={`px-2 py-0.5 rounded border font-semibold ${
-                              st.status === 'running'
-                                ? 'bg-white border-[#1D4ED8]/30 text-[#1D4ED8]'
-                                : st.status === 'completed'
-                                  ? 'bg-white border-[#0F766E]/30 text-[#0F766E]'
-                                  : 'bg-white border-[#E2E8F0] text-[#64748B]'
-                            }`}
-                          >
-                            {formatDurationMs(liveMs)}
-                          </span>
-                        )}
-                        <span className="text-[#64748B] hidden sm:inline">{st.handlerKey}</span>
-                      </div>
-                    </div>
-                    {(st.summary || (st.status === 'running' && st.detail)) && (
-                      <div className="text-[11px] text-[#475569] mt-1 pl-5 leading-snug">
-                        {st.summary || st.detail}
-                      </div>
-                    )}
+                    <span className="text-[#0F172A] font-medium flex items-center gap-2.5">
+                      <span className="h-3.5 w-3.5 rounded-full border border-[#D6D3CC] bg-[#FAF9F6] inline-block shrink-0" />
+                      <span>{st.label}</span>
+                    </span>
+                    <span className="font-mono text-[10px] text-[#71717A] hidden sm:inline">
+                      {st.handlerKey}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )}
 
             {/* Final V5 Pipeline Telemetry Summary */}
             {finalTelemetry && (
@@ -1584,12 +1584,9 @@ export function NewThesisWizardView({
               </div>
             )}
 
-            {/* Interrupted-Run Recovery Banner */}
-            {interruptedRun && (
-              <div
-                role="alert"
-                className="rounded-xl border border-[#B91C1C]/40 bg-[#B91C1C]/[0.05] p-4 space-y-3 text-xs"
-              >
+            {/* Interrupted-Run Recovery Actions (preserves synchronous fallback & inputs without duplicating stage error alert) */}
+            {interruptedRun && !isRunning && (
+              <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.04] p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
@@ -1606,16 +1603,12 @@ export function NewThesisWizardView({
                   </div>
                 </div>
 
-                <p className="text-[11px] text-[#334155] leading-relaxed">
-                  {interruptedRun.errorMessage}
-                </p>
-
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={isRunning}
                     onClick={() => void handleStreamGenerate()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition interactive-press"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Retry Stream
@@ -1624,7 +1617,7 @@ export function NewThesisWizardView({
                     type="button"
                     disabled={isRunning}
                     onClick={() => void handleFallbackSyncGenerate()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-semibold text-xs disabled:opacity-50 transition"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-semibold text-xs disabled:opacity-50 transition interactive-press"
                   >
                     <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
                     Fallback Sync Generate
@@ -1633,7 +1626,7 @@ export function NewThesisWizardView({
               </div>
             )}
 
-            {errorMsg && !interruptedRun && (
+            {errorMsg && !interruptedRun && !hasRunActivity && (
               <div className="p-3 rounded-xl bg-[#B91C1C]/10 border border-[#B91C1C]/35 text-xs text-[#0F172A]">
                 {errorMsg}
               </div>
@@ -1644,7 +1637,7 @@ export function NewThesisWizardView({
                 type="button"
                 disabled={isRunning}
                 onClick={() => void handleStreamGenerate()}
-                className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl disabled:opacity-60 text-white font-semibold text-sm transition shadow-sm ${
+                className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl disabled:opacity-60 text-white font-semibold text-sm transition interactive-press shadow-sm ${
                   isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
                 }`}
               >
@@ -1669,7 +1662,7 @@ export function NewThesisWizardView({
                 <button
                   type="button"
                   onClick={() => abortRef.current?.abort()}
-                  className="px-4 py-3.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#B91C1C] transition"
+                  className="px-4 py-3.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#B91C1C] transition interactive-press"
                 >
                   Cancel Run
                 </button>
@@ -1684,7 +1677,7 @@ export function NewThesisWizardView({
             type="button"
             disabled={step === 1 || isRunning}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] disabled:opacity-40 text-xs text-[#0F172A] transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] disabled:opacity-40 text-xs text-[#0F172A] transition interactive-press"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Previous
@@ -1693,7 +1686,7 @@ export function NewThesisWizardView({
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white font-semibold text-xs transition ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white font-semibold text-xs transition interactive-press ${
                 isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
               }`}
             >

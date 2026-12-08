@@ -16,6 +16,7 @@
     "eval:flagship": "node --import tsx eval/run-flagship-eval.mjs"
   },
   "dependencies": {
+    "animejs": "^5.0.0",
     "docx": "^9.16.2",
     "exceljs": "^4.4.0",
     "gsap": "^3.13.0",

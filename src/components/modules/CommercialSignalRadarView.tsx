@@ -5,7 +5,7 @@
 // Brand Activity, Distribution & Regulatory/Corporate registries.
 // Every observation shows source, observation date, confidence & explicit limitations.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Briefcase,
@@ -38,6 +38,25 @@ import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence'
 import { isSafeHttpUrl } from '@/lib/platform/uploadGuard';
 import type { CompanyIntelligenceProfileV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from '@/components/HomeWorkspaceView';
+import {
+  BklitAreaChart,
+  type BklitChartMarker,
+  type BklitChartPoint,
+  type BklitChartSeries,
+} from '@/components/charts/BklitAreaChart';
+import { useAnimeStaggerReveal } from '@/lib/motion/animeMotion';
+
+function formatShortObsDate(isoDate: string): string {
+  const parsed = Date.parse(isoDate);
+  if (Number.isNaN(parsed)) return isoDate.slice(0, 10);
+  return new Date(parsed).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+
+function shortChannelTag(label: string): string {
+  if (label.length <= 12) return label;
+  const first = label.split(/[\s/]/)[0];
+  return first.length >= 3 ? first : label.slice(0, 11);
+}
 
 interface CommercialSignalRadarViewProps {
   launchContext?: CrossModuleLaunchContext;
@@ -254,6 +273,8 @@ export function CommercialSignalRadarView({
   const [linkingThesis, setLinkingThesis] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
+  const channelGridRef = useRef<HTMLElement | null>(null);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -373,6 +394,191 @@ export function CommercialSignalRadarView({
     () => (categoryFilter === 'all' ? channels : channels.filter((c) => c.category === categoryFilter)),
     [channels, categoryFilter]
   );
+
+  useAnimeStaggerReveal(
+    channelGridRef,
+    '[data-motion-channel]',
+    [selectedProfile?.companyId ?? '', categoryFilter],
+    { y: 6, staggerMs: 32 }
+  );
+
+  const evidenceTimeline = useMemo<{
+    data: BklitChartPoint[];
+    series: BklitChartSeries[];
+    markers: BklitChartMarker[];
+    subtitle: string;
+    sourceNote: string;
+  } | null>(() => {
+    const obsList = selectedProfile?.observations ?? [];
+    if (obsList.length < 2) return null;
+
+    const sorted = [...obsList].sort((a, b) => (Date.parse(a.observedAt) || 0) - (Date.parse(b.observedAt) || 0));
+
+    const dateBuckets = new Map<
+      string,
+      {
+        dateKey: string;
+        verifiedObserved: number;
+        proxyObserved: number;
+        verifiedLogged: number;
+        totalLogged: number;
+        channels: string[];
+      }
+    >();
+
+    for (const obs of sorted) {
+      const dateKey = (obs.observedAt || '').slice(0, 10) || 'Unknown';
+      const existing = dateBuckets.get(dateKey) ?? {
+        dateKey,
+        verifiedObserved: 0,
+        proxyObserved: 0,
+        verifiedLogged: 0,
+        totalLogged: 0,
+        channels: [],
+      };
+      existing.totalLogged += 1;
+      if (!existing.channels.includes(obs.channelLabel)) {
+        existing.channels.push(obs.channelLabel);
+      }
+      if (obs.origin === 'analyst_verified_manual') {
+        existing.verifiedLogged += 1;
+        if (obs.status === 'observed') existing.verifiedObserved += 1;
+      } else if (obs.status === 'observed') {
+        existing.proxyObserved += 1;
+      }
+      dateBuckets.set(dateKey, existing);
+    }
+
+    const series: BklitChartSeries[] = [
+      {
+        key: 'analystVerified',
+        label: 'Analyst Verified',
+        color: '#0F766E',
+        fillOpacity: 0.2,
+        strokeWidth: 2.1,
+      },
+      {
+        key: 'publicProxy',
+        label: 'Public Index Proxy',
+        color: '#64748B',
+        fillOpacity: 0.13,
+        strokeWidth: 1.85,
+      },
+    ];
+
+    const buckets = Array.from(dateBuckets.values());
+
+    if (buckets.length >= 2) {
+      let cumVerified = 0;
+      let cumProxy = 0;
+      const data: BklitChartPoint[] = [];
+      const candidateMarkers: Array<{ idx: number; priority: number; marker: BklitChartMarker }> = [];
+
+      buckets.forEach((b, idx) => {
+        cumVerified += b.verifiedObserved;
+        cumProxy += b.proxyObserved;
+        const shortDate = formatShortObsDate(b.dateKey);
+        data.push({
+          label: shortDate,
+          sublabel: `${b.dateKey} · ${b.totalLogged} log${b.totalLogged === 1 ? '' : 's'}`,
+          values: {
+            analystVerified: cumVerified,
+            publicProxy: cumProxy,
+          },
+        });
+
+        const chPreview = b.channels.slice(0, 3).join(', ') + (b.channels.length > 3 ? ` +${b.channels.length - 3}` : '');
+        const hasVerified = b.verifiedLogged > 0;
+        const badge =
+          b.channels.length === 1
+            ? shortChannelTag(b.channels[0])
+            : hasVerified
+              ? `+${b.verifiedLogged} Ver.`
+              : `${b.channels.length} ch`;
+        candidateMarkers.push({
+          idx,
+          priority: (hasVerified ? 10 : 0) + (idx === buckets.length - 1 ? 5 : 0) + b.verifiedObserved + b.proxyObserved,
+          marker: {
+            index: idx,
+            badge,
+            title: `${shortDate} · ${chPreview}`,
+            description: `${b.verifiedObserved} analyst verified, ${b.proxyObserved} public proxy observed (${b.totalLogged} check${b.totalLogged === 1 ? '' : 's'})`,
+            color: hasVerified ? '#0F766E' : '#64748B',
+          },
+        });
+      });
+
+      const markers =
+        candidateMarkers.length <= 4
+          ? candidateMarkers.map((c) => c.marker)
+          : candidateMarkers
+              .sort((a, b) => b.priority - a.priority)
+              .slice(0, 4)
+              .sort((a, b) => a.idx - b.idx)
+              .map((c) => c.marker);
+
+      return {
+        data,
+        series,
+        markers,
+        subtitle: `Cumulative observed signals across ${buckets.length} observation dates (${sorted.length} persisted logs)`,
+        sourceNote: 'Derived strictly from persisted observation dates — Analyst Verified checks remain separated from Public Index Proxies.',
+      };
+    }
+
+    // All persisted observations fall on a single calendar day: render exact chronological check sequence without fabricating dates
+    const singleDate = buckets[0]?.dateKey ?? '';
+    let cumVerified = 0;
+    let cumProxy = 0;
+    const data: BklitChartPoint[] = [];
+    const observedMarkers: Array<{ idx: number; priority: number; marker: BklitChartMarker }> = [];
+
+    sorted.forEach((obs, idx) => {
+      const isManual = obs.origin === 'analyst_verified_manual';
+      if (obs.status === 'observed') {
+        if (isManual) cumVerified += 1;
+        else cumProxy += 1;
+      }
+      const timeTag = obs.observedAt.length >= 16 ? `${obs.observedAt.slice(11, 16)} UTC` : singleDate;
+      data.push({
+        label: sorted.length <= 6 ? shortChannelTag(obs.channelLabel) : `#${idx + 1}`,
+        sublabel: `${obs.channelLabel} · ${timeTag}`,
+        values: {
+          analystVerified: cumVerified,
+          publicProxy: cumProxy,
+        },
+      });
+      if (obs.status === 'observed' || isManual) {
+        observedMarkers.push({
+          idx,
+          priority: isManual ? 10 : 2,
+          marker: {
+            index: idx,
+            badge: shortChannelTag(obs.channelLabel),
+            title: `${obs.channelLabel} · ${isManual ? 'Analyst Verified' : 'Public Index Proxy'}`,
+            description: obs.evidenceMetric || obs.summary.slice(0, 76),
+            color: isManual ? '#0F766E' : '#64748B',
+          },
+        });
+      }
+    });
+
+    const markers =
+      observedMarkers.length <= 4
+        ? observedMarkers.map((m) => m.marker)
+        : observedMarkers
+            .filter((_, i, arr) => i === 0 || i === arr.length - 1 || i === Math.floor(arr.length / 2) || arr[i].priority >= 10)
+            .slice(0, 4)
+            .map((m) => m.marker);
+
+    return {
+      data,
+      series,
+      markers,
+      subtitle: `Single-day check sequence (${formatShortObsDate(singleDate)}) — cumulative observed signals across ${sorted.length} persisted logs`,
+      sourceNote: 'All logs occurred on the same date; plotted in exact chronological log order with zero synthetic dates.',
+    };
+  }, [selectedProfile]);
 
   async function handleRunScan(target?: {
     companyId?: string;
@@ -660,7 +866,7 @@ export function CommercialSignalRadarView({
             type="button"
             disabled={scanning}
             onClick={() => void handleRunScan()}
-            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition disabled:opacity-60"
+            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition interactive-press disabled:opacity-60"
           >
             {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radio className="h-3.5 w-3.5" />}
             <span>{scanning ? 'Scanning...' : 'Scan Signals'}</span>
@@ -691,7 +897,7 @@ export function CommercialSignalRadarView({
                     });
                   }
                 }}
-                className="px-2 py-0.5 rounded-md bg-[#FAF9F6] hover:bg-[#111318] text-[#3F3F46] hover:text-white border border-[#E6E4DE] transition"
+                className="px-2 py-0.5 rounded-md bg-[#FAF9F6] hover:bg-[#111318] text-[#3F3F46] hover:text-white border border-[#E6E4DE] transition interactive-press"
               >
                 {c.companyName}
               </button>
@@ -914,7 +1120,7 @@ export function CommercialSignalRadarView({
                         type="button"
                         onClick={() => toggleCompare(prof.companyId)}
                         aria-pressed={comparing}
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono border shrink-0 ${
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono border shrink-0 interactive-press ${
                           comparing
                             ? 'bg-[#0F766E] text-white border-[#0F766E]'
                             : isSelected
@@ -1005,7 +1211,7 @@ export function CommercialSignalRadarView({
                             expectedVersion: selectedProfile.version,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
                         Scan {CATEGORY_LABELS[categoryFilter]} ({filteredChannels.length})
@@ -1023,7 +1229,7 @@ export function CommercialSignalRadarView({
                           expectedVersion: selectedProfile.version,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
                       Re-Scan All
@@ -1031,7 +1237,7 @@ export function CommercialSignalRadarView({
                     <button
                       type="button"
                       onClick={() => setShowManualForm((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium interactive-press"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Log Verified Check
@@ -1051,7 +1257,7 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? linkThesisId ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Briefcase className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Open Deal Room
@@ -1065,7 +1271,7 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Calculator className="h-3.5 w-3.5 text-[#0F766E]" />
                       Model Investment
@@ -1079,9 +1285,9 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
-                      <FileOutput className="h-3.5 w-3.5 text-[#7C3AED]" />
+                      <FileOutput className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Create IC Pack
                     </button>
                     {selectedProfile.linkedThesisIds.map((tid) => {
@@ -1137,7 +1343,7 @@ export function CommercialSignalRadarView({
                       type="button"
                       disabled={!linkThesisId || linkingThesis}
                       onClick={() => void handleLinkThesis()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white text-[11px] font-medium disabled:opacity-40 transition"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white text-[11px] font-medium disabled:opacity-40 transition interactive-press"
                     >
                       <Link2 className="h-3 w-3" />
                       Link
@@ -1280,14 +1486,14 @@ export function CommercialSignalRadarView({
                       <button
                         type="button"
                         onClick={() => setShowManualForm(false)}
-                        className="px-3 py-1.5 rounded-lg text-xs text-[#52525B]"
+                        className="px-3 py-1.5 rounded-lg text-xs text-[#52525B] interactive-press"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={savingObs}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-medium disabled:opacity-50"
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-medium disabled:opacity-50 interactive-press"
                       >
                         {savingObs ? 'Saving...' : 'Save Observation'}
                       </button>
@@ -1295,6 +1501,26 @@ export function CommercialSignalRadarView({
                   </form>
                 )}
               </section>
+
+              {/* Chronological Signal-Evidence Accumulation Chart (rendered strictly when >= 2 persisted observations exist) */}
+              {evidenceTimeline && (
+                <BklitAreaChart
+                  eyebrow="Observation Freshness & Evidence Accumulation"
+                  title={`${selectedProfile.companyName} — Verified vs. Public Proxy Evidence`}
+                  subtitle={evidenceTimeline.subtitle}
+                  data={evidenceTimeline.data}
+                  series={evidenceTimeline.series}
+                  markers={evidenceTimeline.markers}
+                  height={190}
+                  yAxisFormatter={(v) => String(Math.round(v))}
+                  valueFormatter={(v) => {
+                    const n = Math.round(v);
+                    return `${n} signal${n === 1 ? '' : 's'}`;
+                  }}
+                  sourceNote={evidenceTimeline.sourceNote}
+                  ariaLabel={`Chronological commercial signal evidence accumulation for ${selectedProfile.companyName} separating Analyst Verified from Public Index Proxy observations`}
+                />
+              )}
 
               {/* Channel Filter Strip */}
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1304,7 +1530,7 @@ export function CommercialSignalRadarView({
                       key={cat}
                       type="button"
                       onClick={() => setCategoryFilter(cat)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition interactive-press ${
                         categoryFilter === cat
                           ? 'bg-[#111318] text-white border-[#111318]'
                           : 'bg-white text-[#52525B] border-[#E6E4DE] hover:border-[#111318]'
@@ -1317,7 +1543,7 @@ export function CommercialSignalRadarView({
               </div>
 
               {/* Channel-by-Channel Commercial Signal Cards */}
-              <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <section ref={channelGridRef} className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {filteredChannels.map((ch) => {
                   const obs = authoritativeByChannel.get(ch.key);
                   const st = obs ? STATUS_STYLES[obs.status] : STATUS_STYLES.unavailable_needs_access;
@@ -1329,6 +1555,7 @@ export function CommercialSignalRadarView({
                   return (
                     <article
                       key={ch.key}
+                      data-motion-channel
                       className="rounded-xl bg-white border border-[#E6E4DE] p-4 flex flex-col justify-between gap-2.5"
                     >
                       <div className="space-y-1.5">

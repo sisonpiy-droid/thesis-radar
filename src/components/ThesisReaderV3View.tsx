@@ -1,6 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  isReducedMotionPreferred,
+  useAnimeStaggerReveal,
+  useAnimeTabIndicator,
+} from '@/lib/motion/animeMotion';
 import {
   ActionableResearchQualityPanel,
   InvestmentDecisionWorkflowBar,
@@ -351,6 +356,80 @@ const VALID_READER_TABS = new Set<ReaderTab>([
   'handoff',
 ]);
 
+interface ReaderTabItem {
+  id: ReaderTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+function ThesisReaderTabBar({
+  tabs,
+  activeTab,
+  onSelectTab,
+}: {
+  tabs: ReaderTabItem[];
+  activeTab: ReaderTab;
+  onSelectTab: (id: ReaderTab) => void;
+}) {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const indicatorRef = useRef<HTMLSpanElement | null>(null);
+
+  useAnimeTabIndicator(stripRef, indicatorRef, activeTab);
+
+  // Keep active tab comfortably visible when switched programmatically without scrolling the page
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const activeEl = strip.querySelector<HTMLElement>(`[data-tab-key="${activeTab}"]`);
+    if (!activeEl) return;
+    const elLeft = activeEl.offsetLeft;
+    const elRight = elLeft + activeEl.offsetWidth;
+    const behavior: ScrollBehavior = isReducedMotionPreferred() ? 'auto' : 'smooth';
+    if (elLeft < strip.scrollLeft) {
+      strip.scrollTo({ left: Math.max(0, elLeft - 12), behavior });
+    } else if (elRight > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollTo({ left: elRight - strip.clientWidth + 12, behavior });
+    }
+  }, [activeTab]);
+
+  return (
+    <div
+      ref={stripRef}
+      role="tablist"
+      aria-label="Thesis Reader Sections"
+      className="relative flex items-center gap-1 overflow-x-auto no-scrollbar pt-3 pb-2 border-t border-[#E5E7EB]"
+    >
+      {tabs.map((t) => {
+        const Icon = t.icon;
+        const isActive = activeTab === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            data-tab-key={t.id}
+            onClick={() => onSelectTab(t.id)}
+            className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+              isActive
+                ? 'bg-[#F4F2EC] text-[#111318] font-semibold'
+                : 'text-[#52525B] hover:text-[#111318] hover:bg-[#F4F2EC]/60'
+            }`}
+          >
+            <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-[#1D4ED8]' : 'text-[#71717A]'}`} />
+            {t.label}
+          </button>
+        );
+      })}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-[#111318] rounded-full opacity-0"
+      />
+    </div>
+  );
+}
+
 export function ThesisReaderV3View({
   thesis,
   onBack,
@@ -368,6 +447,30 @@ export function ThesisReaderV3View({
     initialTab && VALID_READER_TABS.has(initialTab as ReaderTab)
       ? (initialTab as ReaderTab)
       : 'executive'
+  );
+  const execKpiStripRef = useRef<HTMLDivElement | null>(null);
+  const partnerKpiStripRef = useRef<HTMLDivElement | null>(null);
+
+  useAnimeStaggerReveal(
+    execKpiStripRef,
+    '[data-motion-kpi]',
+    [thesis.id, activeTab, readingMode],
+    {
+      y: 6,
+      staggerMs: 40,
+      disabled: readingMode === 'partner_brief' || activeTab !== 'executive',
+    }
+  );
+
+  useAnimeStaggerReveal(
+    partnerKpiStripRef,
+    '[data-motion-kpi]',
+    [thesis.id, readingMode],
+    {
+      y: 6,
+      staggerMs: 40,
+      disabled: readingMode !== 'partner_brief',
+    }
   );
   const qualityAudit = useMemo(
     () => thesis.v5QualityAudit ?? evaluateResearchQualityGateV5(thesis),
@@ -1452,7 +1555,7 @@ export function ThesisReaderV3View({
               <button
                 type="button"
                 onClick={() => onOpenTracker(thesis.id)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-semibold shadow-sm transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-semibold shadow-sm interactive-press"
               >
                 <Radar className="h-3.5 w-3.5" />
                 Open in Thesis Tracker
@@ -1461,7 +1564,7 @@ export function ThesisReaderV3View({
             <button
               type="button"
               onClick={() => setRefineDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111318] hover:bg-[#1E293B] text-white text-xs font-semibold shadow-sm transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111318] hover:bg-[#1E293B] text-white text-xs font-semibold shadow-sm interactive-press"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Ask &amp; Refine Section
@@ -1471,7 +1574,7 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={isCloningRef}
                 onClick={onCloneReference}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] text-xs font-semibold transition disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] text-xs font-semibold interactive-press disabled:opacity-60"
               >
                 {isCloningRef ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}
                 Clone to Editable Workspace
@@ -1491,7 +1594,7 @@ export function ThesisReaderV3View({
                 type="button"
                 disabled={exportingFormat !== null}
                 onClick={() => void handleDownloadExport(fmt)}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] transition disabled:opacity-55"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-xs font-mono text-[#0F172A] interactive-press disabled:opacity-55"
               >
                 {exportingFormat === fmt ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F172A]" />
@@ -1604,7 +1707,7 @@ export function ThesisReaderV3View({
                 key={m.id}
                 type="button"
                 onClick={() => setReadingMode(m.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium interactive-press ${
                   readingMode === m.id
                     ? 'bg-white text-[#1D4ED8] font-semibold shadow-sm border border-[#E5E7EB]'
                     : 'text-[#475569] hover:text-[#0F172A]'
@@ -1618,7 +1721,7 @@ export function ThesisReaderV3View({
           <button
             type="button"
             onClick={() => setShowGraphDrawer((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium interactive-press ${
               isGraphSideOpen
                 ? 'bg-[#1D4ED8]/[0.07] border-[#1D4ED8]/35 text-[#1D4ED8]'
                 : 'bg-white border-[#E5E7EB] text-[#475569] hover:text-[#0F172A] hover:bg-[#F3F4F6]'
@@ -1629,41 +1732,25 @@ export function ThesisReaderV3View({
           </button>
         </div>
 
-        {/* Section Tabs */}
+        {/* Section Tabs with Anime.js Sliding Hairline Underline */}
         {readingMode !== 'partner_brief' && (
-          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#E5E7EB]">
-            {(
-              [
-                { id: 'executive', label: '1. Executive & Thesis', icon: BookOpen },
-                { id: 'financials', label: '2. Financial Lab', icon: FlaskConical },
-                { id: 'companies', label: `3. Universe & Funnel (${liveCompanies.length})`, icon: Scale },
-                { id: 'assassination', label: "4. Devil's Advocate", icon: Flame },
-                { id: 'voi', label: '5. Information Value', icon: HelpCircle },
-                { id: 'redteam', label: `6. Red-Team (${thesis.redTeamReview.questions.length})`, icon: ShieldAlert },
-                { id: 'evidence', label: `7. Evidence (${thesis.evidenceRegister.length})`, icon: Layers },
-                { id: 'versions', label: '8. Evolution & Revisions', icon: GitCompare },
-                { id: 'icprep', label: '9. IC Prep & Assistant', icon: MessageSquare },
-                { id: 'handoff', label: '10. Open in MeridianVC', icon: Send },
-              ] as Array<{ id: ReaderTab; label: string; icon: React.ComponentType<{ className?: string }> }>
-            ).map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                    activeTab === t.id
-                      ? 'bg-[#1D4ED8] text-white font-semibold shadow-sm'
-                      : 'bg-[#F3F4F6] text-[#475569] hover:text-[#0F172A] hover:bg-[#E5E7EB]/70'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
+          <ThesisReaderTabBar
+            key={thesis.id}
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            tabs={[
+              { id: 'executive', label: '1. Executive & Thesis', icon: BookOpen },
+              { id: 'financials', label: '2. Financial Lab', icon: FlaskConical },
+              { id: 'companies', label: `3. Universe & Funnel (${liveCompanies.length})`, icon: Scale },
+              { id: 'assassination', label: "4. Devil's Advocate", icon: Flame },
+              { id: 'voi', label: '5. Information Value', icon: HelpCircle },
+              { id: 'redteam', label: `6. Red-Team (${thesis.redTeamReview.questions.length})`, icon: ShieldAlert },
+              { id: 'evidence', label: `7. Evidence (${thesis.evidenceRegister.length})`, icon: Layers },
+              { id: 'versions', label: '8. Evolution & Revisions', icon: GitCompare },
+              { id: 'icprep', label: '9. IC Prep & Assistant', icon: MessageSquare },
+              { id: 'handoff', label: '10. Open in MeridianVC', icon: Send },
+            ]}
+          />
         )}
 
         {mutationNotice && (
@@ -1699,7 +1786,7 @@ export function ThesisReaderV3View({
         <div className={isGraphSideOpen ? 'xl:col-span-8 space-y-5 min-w-0' : 'space-y-5'}>
           {/* READING MODE: PARTNER BRIEF */}
           {readingMode === 'partner_brief' && (
-            <div className="space-y-5">
+            <div key="partner_brief" className="tab-content-enter space-y-5">
               {/* Actionable Quality Gate visible in Partner Brief too so weak research is never hidden */}
               <ActionableResearchQualityPanel
                 qualityAudit={qualityAudit}
@@ -1767,101 +1854,106 @@ export function ThesisReaderV3View({
                 />
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
-                  <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase text-[#64748B]">{m.label}</span>
-                      <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
-                        [{m.tag}]
-                      </span>
-                    </div>
-                    <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
-                  </div>
-                ))}
-              </div>
-              <section className="espresso-card rounded-2xl p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-xl font-bold text-[#0F172A]">
-                    Partner Brief · 60-Second Investment Verdict
-                  </h2>
-                  <span className={`px-2.5 py-1 rounded border font-mono text-[10px] font-semibold ${verdictMeta.cls}`}>
-                    {verdictMeta.label}
-                  </span>
-                </div>
-                <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
-                <div className="rounded-xl border border-[#1D4ED8]/40 bg-[#1D4ED8]/10 p-4 space-y-1">
-                  <div className="font-mono text-[10px] uppercase text-[#1D4ED8]">Non-Consensus View</div>
-                  <div className="font-display text-base font-bold text-[#0F172A]">
-                    {thesis.centralThesis.nonConsensusView.headline}
-                  </div>
-                  <p className="text-xs text-[#262A28]">{thesis.centralThesis.nonConsensusView.explanation}</p>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#0F766E]">Top Ranked Candidates</div>
-                    {liveCompanies.length === 0 ? (
-                      <div className="text-[11px] text-[#64748B] italic">
-                        No startups indexed yet — zero fabricated companies.
+              <div ref={partnerKpiStripRef} className="space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
+                    <div key={idx} data-motion-kpi className="espresso-card rounded-xl p-4 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase text-[#64748B]">{m.label}</span>
+                        <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
+                          [{m.tag}]
+                        </span>
                       </div>
-                    ) : (
-                      liveCompanies.slice(0, 4).map((c, i) => (
-                        <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-1.5 last:border-0">
-                          <div>
-                            <span className="font-mono text-[#64748B] mr-1.5">#{i + 1}</span>
-                            <span className="font-semibold text-[#0F172A]">{c.companyName}</span>
-                          </div>
-                          <span className="font-mono text-[#0F766E] tabular-nums">
-                            {c.centreScore} [{c.minScore}–{c.maxScore}]
-                          </span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
-                    <div className="font-mono text-[10px] uppercase text-[#B91C1C]">
-                      Falsification Conditions
+                      <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
                     </div>
-                    {thesis.centralThesis.falsificationConditions.slice(0, 4).map((f, i) => (
-                      <div key={i} className="text-[11px] text-[#353A38]">• {f}</div>
-                    ))}
+                  ))}
+                </div>
+                <section data-motion-kpi className="espresso-card rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                      Partner Brief · 60-Second Investment Verdict
+                    </h2>
+                    <span className={`px-2.5 py-1 rounded border font-mono text-[10px] font-semibold ${verdictMeta.cls}`}>
+                      {verdictMeta.label}
+                    </span>
                   </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReadingMode('full_thesis');
-                      setActiveTab('assassination');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#1D4ED8] font-medium"
-                  >
-                    Open Devil&apos;s Advocate Scorecard →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReadingMode('full_thesis');
-                      setActiveTab('voi');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] border border-[#E5E7EB] text-xs text-[#0F766E] font-medium"
-                  >
-                    Inspect Information Value Priorities →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReadingMode('full_thesis')}
-                    className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] text-white text-xs font-semibold"
-                  >
-                    Expand Full 25-Section Thesis
-                  </button>
-                </div>
-              </section>
+                  <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
+                  <div className="rounded-xl border border-[#1D4ED8]/40 bg-[#1D4ED8]/10 p-4 space-y-1">
+                    <div className="font-mono text-[10px] uppercase text-[#1D4ED8]">Non-Consensus View</div>
+                    <div className="font-display text-base font-bold text-[#0F172A]">
+                      {thesis.centralThesis.nonConsensusView.headline}
+                    </div>
+                    <p className="text-xs text-[#262A28]">{thesis.centralThesis.nonConsensusView.explanation}</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
+                      <div className="font-mono text-[10px] uppercase text-[#0F766E]">Top Ranked Candidates</div>
+                      {liveCompanies.length === 0 ? (
+                        <div className="text-[11px] text-[#64748B] italic">
+                          No startups indexed yet — zero fabricated companies.
+                        </div>
+                      ) : (
+                        liveCompanies.slice(0, 4).map((c, i) => (
+                          <div key={c.id} className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-1.5 last:border-0">
+                            <div>
+                              <span className="font-mono text-[#64748B] mr-1.5">#{i + 1}</span>
+                              <span className="font-semibold text-[#0F172A]">{c.companyName}</span>
+                            </div>
+                            <span className="font-mono text-[#0F766E] tabular-nums">
+                              {c.centreScore} [{c.minScore}–{c.maxScore}]
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <div className="p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] space-y-2 text-xs">
+                      <div className="font-mono text-[10px] uppercase text-[#B91C1C]">
+                        Falsification Conditions
+                      </div>
+                      {thesis.centralThesis.falsificationConditions.slice(0, 4).map((f, i) => (
+                        <div key={i} className="text-[11px] text-[#353A38]">• {f}</div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReadingMode('full_thesis');
+                        setActiveTab('assassination');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#E5E7EB] text-xs text-[#1D4ED8] font-medium interactive-press"
+                    >
+                      Open Devil&apos;s Advocate Scorecard →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReadingMode('full_thesis');
+                        setActiveTab('voi');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] border border-[#E5E7EB] text-xs text-[#0F766E] font-medium interactive-press"
+                    >
+                      Inspect Information Value Priorities →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReadingMode('full_thesis')}
+                      className="px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold interactive-press"
+                    >
+                      Expand Full 25-Section Thesis
+                    </button>
+                  </div>
+                </section>
+              </div>
             </div>
           )}
 
+          {/* ACTIVE TAB CONTENT CONTAINER (crisp transition without zero-opacity SSR flicker) */}
+          {readingMode !== 'partner_brief' && (
+            <div key={activeTab} className="tab-content-enter space-y-5">
           {/* TAB 1: EXECUTIVE SUMMARY, CENTRAL THESIS, GEOGRAPHY, VALUE CHAIN & PLAY/SECTOR FRAMEWORK */}
-          {readingMode !== 'partner_brief' && activeTab === 'executive' && (
+          {activeTab === 'executive' && (
         <div className="space-y-5">
           {/* Actionable Chief Investment Research Reviewer Quality Audit & Verification Queue */}
           <ActionableResearchQualityPanel
@@ -2053,60 +2145,62 @@ export function ThesisReaderV3View({
             </section>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
-              <div key={idx} className="espresso-card rounded-xl p-4 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] uppercase text-[#64748B]">{m.label}</span>
-                  <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
-                    [{m.tag}]
-                  </span>
+          <div ref={execKpiStripRef} className="space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {thesis.executiveSummary.headlineMetricSummary.map((m, idx) => (
+                <div key={idx} data-motion-kpi className="espresso-card rounded-xl p-4 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase text-[#64748B]">{m.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[m.tag]}`}>
+                      [{m.tag}]
+                    </span>
+                  </div>
+                  <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
                 </div>
-                <div className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">{m.value}</div>
-              </div>
-            ))}
-          </div>
-
-          <section className="espresso-card rounded-2xl p-6 space-y-4">
-            <h2 className="font-display text-xl font-bold text-[#0F172A]">
-              Section 1 · Executive Investment Verdict
-            </h2>
-            <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
-            <div className="space-y-2">
-              <div className="font-mono text-[10px] uppercase text-[#B45309]">Immediate Recommendations</div>
-              <ul className="space-y-1.5 text-xs text-[#353A38]">
-                {thesis.executiveSummary.recommendations.map((rec, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] mt-0.5 shrink-0" />
-                    <span>{rec}</span>
-                  </li>
-                ))}
-              </ul>
+              ))}
             </div>
 
-            {thesis.executiveSummary.versionComparisonTable && thesis.executiveSummary.versionComparisonTable.length > 0 && (
-              <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F3F4F6] text-[#64748B] font-mono text-[10px] uppercase">
-                    <tr>
-                      <th className="px-3 py-2">Investment Question</th>
-                      <th className="px-3 py-2">Prior Version</th>
-                      <th className="px-3 py-2">Current Revised Conclusion</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB]">
-                    {thesis.executiveSummary.versionComparisonTable.map((row, idx) => (
-                      <tr key={idx}>
-                        <td className="px-3 py-2 font-semibold text-[#0F172A]">{row.question}</td>
-                        <td className="px-3 py-2 text-[#64748B]">{row.priorVersion}</td>
-                        <td className="px-3 py-2 text-[#0F766E]">{row.currentVersion}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <section data-motion-kpi className="espresso-card rounded-2xl p-6 space-y-4">
+              <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                Section 1 · Executive Investment Verdict
+              </h2>
+              <p className="text-sm text-[#262A28] leading-relaxed">{thesis.executiveSummary.revisedAnswer}</p>
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase text-[#B45309]">Immediate Recommendations</div>
+                <ul className="space-y-1.5 text-xs text-[#353A38]">
+                  {thesis.executiveSummary.recommendations.map((rec, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] mt-0.5 shrink-0" />
+                      <span>{rec}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            )}
-          </section>
+
+              {thesis.executiveSummary.versionComparisonTable && thesis.executiveSummary.versionComparisonTable.length > 0 && (
+                <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F3F4F6] text-[#64748B] font-mono text-[10px] uppercase">
+                      <tr>
+                        <th className="px-3 py-2">Investment Question</th>
+                        <th className="px-3 py-2">Prior Version</th>
+                        <th className="px-3 py-2">Current Revised Conclusion</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {thesis.executiveSummary.versionComparisonTable.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3 py-2 font-semibold text-[#0F172A]">{row.question}</td>
+                          <td className="px-3 py-2 text-[#64748B]">{row.priorVersion}</td>
+                          <td className="px-3 py-2 text-[#0F766E]">{row.currentVersion}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
 
           <section className="espresso-card rounded-2xl p-6 space-y-4">
             <h2 className="font-display text-xl font-bold text-[#0F172A]">
@@ -2171,7 +2265,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 2: INTERACTIVE DETERMINISTIC FINANCIAL, UNIT ECON & VENTURE RETURN LAB */}
-      {readingMode !== 'partner_brief' && activeTab === 'financials' && (
+      {activeTab === 'financials' && (
         <div className="space-y-5">
           {/* Live Interactive Charts directly synced to deterministic TypeScript models */}
           <MarketSizingBridgeChart
@@ -2649,7 +2743,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 3: COMPANY UNIVERSE, VISUAL MARKET MAP, SCREENING FUNNEL & LIVE RUBRIC RE-RANKER */}
-      {readingMode !== 'partner_brief' && activeTab === 'companies' && (
+      {activeTab === 'companies' && (
         <div className="space-y-5">
           {/* View Toggle: Market Map | Funnel & Quadrant | All */}
           <div className="espresso-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E2E8F0]">
@@ -2774,7 +2868,7 @@ export function ThesisReaderV3View({
                     type="button"
                     disabled={savingWatchlistId === selectedCompanyDetail.company.id}
                     onClick={() => void handleSaveCompanyToOrgWatchlist(selectedCompanyDetail.company)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium interactive-press disabled:opacity-60"
                   >
                     {savingWatchlistId === selectedCompanyDetail.company.id ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2786,7 +2880,7 @@ export function ThesisReaderV3View({
                   <button
                     type="button"
                     onClick={() => toggleCompareCompany(selectedCompanyDetail.company.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#111318] text-[11px] font-medium text-[#111318] transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E8F0] hover:border-[#111318] text-[11px] font-medium text-[#111318] interactive-press"
                   >
                     <GitCompare className="h-3.5 w-3.5" />
                     {compareCompanyIds.includes(selectedCompanyDetail.company.id) ? 'Comparing' : 'Compare'}
@@ -2794,7 +2888,7 @@ export function ThesisReaderV3View({
                   <button
                     type="button"
                     onClick={() => setSelectedCompanyId(null)}
-                    className="p-1.5 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]"
+                    className="p-1.5 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A] interactive-press"
                     aria-label="Close company inspector"
                   >
                     <X className="h-4 w-4" />
@@ -2816,7 +2910,7 @@ export function ThesisReaderV3View({
                         thesisId: thesis.id,
                       })
                     }
-                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] font-medium transition"
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#0F766E] text-[#0F766E] font-medium interactive-press"
                   >
                     Commercial Signals →
                   </button>
@@ -2828,7 +2922,7 @@ export function ThesisReaderV3View({
                         thesisId: thesis.id,
                       })
                     }
-                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] text-[#1D4ED8] font-medium transition"
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#1D4ED8] text-[#1D4ED8] font-medium interactive-press"
                   >
                     Evaluate in Deal Room →
                   </button>
@@ -2840,7 +2934,7 @@ export function ThesisReaderV3View({
                         thesisId: thesis.id,
                       })
                     }
-                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#111318] text-[#111318] font-medium transition"
+                    className="px-2.5 py-1 rounded-md bg-white border border-[#E2E8F0] hover:border-[#111318] text-[#111318] font-medium interactive-press"
                   >
                     Model Investment →
                   </button>
@@ -2852,7 +2946,7 @@ export function ThesisReaderV3View({
                         thesisId: thesis.id,
                       })
                     }
-                    className="px-2.5 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-white font-medium transition"
+                    className="px-2.5 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-white font-medium interactive-press"
                   >
                     Create IC Pack →
                   </button>
@@ -3190,7 +3284,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 4 (V4/V5): DEVIL'S ADVOCATE 7-POINT SCORECARD + THESIS ASSASSINATION ENGINE (/api/assassinate) */}
-      {readingMode !== 'partner_brief' && activeTab === 'assassination' && (
+      {activeTab === 'assassination' && (
         <div className="space-y-5">
           {/* Mandatory 7-Question Devil's Advocate Pre-IC Scorecard */}
           <DevilsAdvocateScorecard
@@ -3347,7 +3441,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 5 (V4): INFORMATION VALUE (VOI) ENGINE (/api/info-value) */}
-      {readingMode !== 'partner_brief' && activeTab === 'voi' && (
+      {activeTab === 'voi' && (
         <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -3453,7 +3547,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 6: 24-QUESTION ADVERSARIAL RED-TEAM & PRIMARY RESEARCH DILIGENCE */}
-      {readingMode !== 'partner_brief' && activeTab === 'redteam' && (
+      {activeTab === 'redteam' && (
         <div className="space-y-5">
           <div className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3559,7 +3653,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 7: EVIDENCE REGISTER & PRIMARY DILIGENCE DOCUMENT INGESTION (FEATURE #7) */}
-      {readingMode !== 'partner_brief' && activeTab === 'evidence' && (
+      {activeTab === 'evidence' && (
         <div className="space-y-5">
           {/* Feature #7: Primary Diligence Document Upload + Paste Fallback + Before/After Diff */}
           <section className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4 bg-white border border-[#E2E8F0]">
@@ -4015,7 +4109,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 8 (V4): THESIS EVOLUTION, LIVE CATALYST SCANNER, REVISION PROPOSALS & VERSION HISTORY */}
-      {readingMode !== 'partner_brief' && activeTab === 'versions' && (
+      {activeTab === 'versions' && (
         <div className="space-y-4">
           <section className="espresso-card rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4376,7 +4470,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 9: DYNAMIC ANALYST IC PREPARATION PACK + INTERACTIVE IC PREP ASSISTANT */}
-      {readingMode !== 'partner_brief' && activeTab === 'icprep' && (
+      {activeTab === 'icprep' && (
         <div className="space-y-4">
           <section className="espresso-card rounded-2xl p-5 space-y-3 border-[#0F766E]/35">
             <div>
@@ -4510,7 +4604,7 @@ export function ThesisReaderV3View({
       )}
 
       {/* TAB 10: OPEN IN MERIDIANVC (ASCENSION HANDOFF 1.0) */}
-      {readingMode !== 'partner_brief' && activeTab === 'handoff' && (
+      {activeTab === 'handoff' && (
         <div className="espresso-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2">
             <Target className="h-5 w-5 text-[#1D4ED8]" />
@@ -4543,7 +4637,7 @@ export function ThesisReaderV3View({
                   type="button"
                   disabled={sendingHandoff || !selectedHandoffCompanyId}
                   onClick={() => void handlePromoteToMeridian()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold interactive-press disabled:opacity-50"
                 >
                   {sendingHandoff ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                   Open in MeridianVC
@@ -4558,6 +4652,8 @@ export function ThesisReaderV3View({
           )}
         </div>
       )}
+            </div>
+          )}
         </div>
 
         {/* INSPECTABLE EVIDENCE GRAPH SIDE PANEL (9-TIER EPISTEMIC BADGES) */}
