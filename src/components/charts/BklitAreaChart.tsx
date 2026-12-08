@@ -7,7 +7,8 @@
 // choreography via Anime.js v4, keyboard navigation, and strict prefers-reduced-motion support.
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { animate } from 'animejs';
+import { animate, cleanInlineStyles } from 'animejs';
+import { Loader2 } from 'lucide-react';
 import {
   MOTION_TOKENS,
   isReducedMotionPreferred,
@@ -72,6 +73,10 @@ export interface BklitAreaChartProps {
   /** Loading-to-ready choreography inspired by Bklit AreaChart */
   status?: 'loading' | 'ready';
   loadingLabel?: string;
+  /** Calm non-blocking inline status indicator while updating existing curves */
+  isUpdating?: boolean;
+  /** Optional per-point categorical/editorial annotations shown inside the date tooltip */
+  pointAnnotations?: Array<string | null>;
   height?: number;
   yAxisFormatter?: (val: number) => string;
   valueFormatter?: (val: number) => string;
@@ -183,6 +188,8 @@ export function BklitAreaChart({
   defaultRangeKey,
   status = 'ready',
   loadingLabel = 'Synthesising verified trajectory...',
+  isUpdating = false,
+  pointAnnotations,
   height = 248,
   yAxisFormatter = defaultFmt,
   valueFormatter = defaultFmt,
@@ -193,12 +200,16 @@ export function BklitAreaChart({
   const uid = useId().replace(/:/g, '');
   const reducedMotion = usePrefersReducedMotion();
   const clipRectRef = useRef<SVGRectElement | null>(null);
+  const dataGroupRef = useRef<SVGGElement | null>(null);
+  const hasRevealedRef = useRef<boolean>(false);
+  const revealFingerprintRef = useRef<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [activeRangeKey, setActiveRangeKey] = useState<string>(
     defaultRangeKey ?? ranges?.[ranges.length - 1]?.key ?? 'all'
   );
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [lockedIdx, setLockedIdx] = useState<number | null>(null);
 
   const rangeSlice = useMemo(() => {
     if (!ranges || ranges.length === 0) return { start: 0, end: data.length };
@@ -212,6 +223,11 @@ export function BklitAreaChart({
   const visibleData = useMemo(
     () => data.slice(rangeSlice.start, rangeSlice.end),
     [data, rangeSlice]
+  );
+
+  const visiblePointAnnotations = useMemo(
+    () => (pointAnnotations ? pointAnnotations.slice(rangeSlice.start, rangeSlice.end) : null),
+    [pointAnnotations, rangeSlice]
   );
 
   const visibleSeries = useMemo(
@@ -321,36 +337,97 @@ export function BklitAreaChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleData, visibleSeries, minY, maxY, rangeSlice.start, VB_H]);
 
-  // Bklit-signature clip-reveal entrance via Anime.js v4 (instant under prefers-reduced-motion)
-  const dataFingerprint = `${status}:${activeRangeKey}:${visibleData.length}:${visibleSeries.map((s) => s.key).join(',')}`;
+  // Smooth transitions without unnecessary full re-animation:
+  // 1) Play the 720ms left-to-right clipRect reveal ONCE on initial loading->ready (or mount->ready).
+  // 2) On subsequent filter/range/series/data updates while already ready, keep clipRect at full VB_W
+  //    and apply a restrained 200ms opacity cross-fade ([0.82, 1]) on dataGroupRef.
+  //    Strictly 0ms under prefers-reduced-motion.
+  const dataFingerprint = useMemo(() => {
+    const seriesKeys = visibleSeries.map((s) => s.key).join(',');
+    const valuesSig = visibleData
+      .map((pt) => `${pt.label}:${visibleSeries.map((s) => pt.values[s.key] ?? '').join('/')}`)
+      .join('|');
+    return `${status}:${activeRangeKey}:${seriesKeys}:${valuesSig}`;
+  }, [status, activeRangeKey, visibleData, visibleSeries]);
+
   useEffect(() => {
     const rect = clipRectRef.current;
     if (!rect) return;
+
     if (status === 'loading') {
+      hasRevealedRef.current = false;
+      revealFingerprintRef.current = null;
       rect.setAttribute('width', String(VB_W));
+      if (dataGroupRef.current) {
+        dataGroupRef.current.style.opacity = '';
+      }
       return;
     }
+
+    const isInitialReveal =
+      !hasRevealedRef.current &&
+      (revealFingerprintRef.current === null || revealFingerprintRef.current === dataFingerprint);
+
+    if (isInitialReveal) {
+      revealFingerprintRef.current = dataFingerprint;
+      if (reducedMotion || isReducedMotionPreferred()) {
+        rect.setAttribute('width', String(VB_W));
+        hasRevealedRef.current = true;
+        revealFingerprintRef.current = null;
+        return;
+      }
+      rect.setAttribute('width', '0');
+      const anim = animate(rect, {
+        width: [0, VB_W],
+        duration: MOTION_TOKENS.chartRevealMs,
+        ease: MOTION_TOKENS.easeChartReveal,
+        onComplete: () => {
+          hasRevealedRef.current = true;
+          revealFingerprintRef.current = null;
+          rect.setAttribute('width', String(VB_W));
+        },
+      });
+      return () => {
+        anim.pause();
+      };
+    }
+
+    // Subsequent update while already ready: keep full clip width + subtle 200ms cross-fade
+    hasRevealedRef.current = true;
+    revealFingerprintRef.current = null;
+    rect.setAttribute('width', String(VB_W));
+
+    const group = dataGroupRef.current;
+    if (!group) return;
     if (reducedMotion || isReducedMotionPreferred()) {
-      rect.setAttribute('width', String(VB_W));
+      group.style.opacity = '';
       return;
     }
-    rect.setAttribute('width', '0');
-    const anim = animate(rect, {
-      width: [0, VB_W],
-      duration: MOTION_TOKENS.chartRevealMs,
-      ease: MOTION_TOKENS.easeChartReveal,
+    const fadeAnim = animate(group, {
+      opacity: [0.82, 1],
+      duration: 200,
+      ease: MOTION_TOKENS.easeEditorial,
+      onComplete: () => cleanInlineStyles(fadeAnim),
     });
     return () => {
-      anim.pause();
+      fadeAnim.pause();
+      cleanInlineStyles(fadeAnim);
     };
   }, [dataFingerprint, reducedMotion, status, VB_W]);
 
-  // Reset hover if range shrinks
+  // Reset hover/locked index if range shrinks or changes
   useEffect(() => {
     if (hoverIdx !== null && hoverIdx >= visibleData.length) {
       setHoverIdx(null);
     }
-  }, [hoverIdx, visibleData.length]);
+    if (lockedIdx !== null && lockedIdx >= visibleData.length) {
+      setLockedIdx(null);
+    }
+  }, [hoverIdx, lockedIdx, visibleData.length]);
+
+  useEffect(() => {
+    setLockedIdx(null);
+  }, [activeRangeKey]);
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (status === 'loading' || visibleData.length === 0) return;
@@ -369,21 +446,24 @@ export function BklitAreaChart({
     if (status === 'loading' || visibleData.length === 0) return;
     if (e.key === 'ArrowRight') {
       e.preventDefault();
+      setLockedIdx(null);
       setHoverIdx((prev) =>
         prev === null ? 0 : Math.min(visibleData.length - 1, prev + 1)
       );
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      setLockedIdx(null);
       setHoverIdx((prev) =>
         prev === null ? visibleData.length - 1 : Math.max(0, prev - 1)
       );
     } else if (e.key === 'Escape') {
       setHoverIdx(null);
+      setLockedIdx(null);
     }
   };
 
   const toggleSeries = (key: string) => {
-    if (!allowSeriesToggle) return;
+    if (!allowSeriesToggle || status === 'loading') return;
     setHiddenKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
@@ -396,10 +476,15 @@ export function BklitAreaChart({
     });
   };
 
-  const activePoint = hoverIdx !== null ? visibleData[hoverIdx] : null;
-  const activeX = hoverIdx !== null ? xFor(hoverIdx) : 0;
+  const activeIdx = hoverIdx ?? lockedIdx;
+  const activePoint = activeIdx !== null ? visibleData[activeIdx] : null;
+  const activeX = activeIdx !== null ? xFor(activeIdx) : 0;
   const activeMarkersAtHover =
-    hoverIdx !== null ? visibleMarkers.filter((m) => m.localIndex === hoverIdx) : [];
+    activeIdx !== null ? visibleMarkers.filter((m) => m.localIndex === activeIdx) : [];
+  const activeAnnotation =
+    activeIdx !== null && visiblePointAnnotations
+      ? visiblePointAnnotations[activeIdx] ?? null
+      : null;
 
   // X-axis label thinning so labels never collide on mobile or long ranges
   const xTickIndices = useMemo(() => {
@@ -427,15 +512,30 @@ export function BklitAreaChart({
 
   return (
     <div className={`rounded-2xl bg-white border border-[#E6E4DE] p-4 sm:p-5 space-y-3 ${className}`}>
-      {/* Header Row: Title + Range Selector + Series Toggles */}
-      {(title || eyebrow || (ranges && ranges.length > 0) || series.length > 1) && (
+      {/* Header Row: Title + Updating Pill + Range Selector + Series Toggles */}
+      {(title || eyebrow || (ranges && ranges.length > 0) || series.length > 1 || isUpdating) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            {eyebrow && (
-              <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
-                {eyebrow}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {eyebrow && (
+                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                  {eyebrow}
+                </div>
+              )}
+              {isUpdating && status === 'ready' && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/20 font-mono text-[9.5px] font-medium text-[#1D4ED8]"
+                >
+                  <Loader2
+                    className={`h-2.5 w-2.5 shrink-0 ${reducedMotion ? '' : 'animate-spin motion-reduce:animate-none'}`}
+                    aria-hidden="true"
+                  />
+                  <span>Updating...</span>
+                </span>
+              )}
+            </div>
             {title && (
               <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#111318] tracking-tight mt-0.5">
                 {title}
@@ -454,10 +554,10 @@ export function BklitAreaChart({
                     <button
                       key={s.key}
                       type="button"
-                      disabled={!allowSeriesToggle}
+                      disabled={!allowSeriesToggle || status === 'loading'}
                       onClick={() => toggleSeries(s.key)}
                       aria-pressed={!hidden}
-                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-medium transition interactive-press ${
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-medium transition interactive-press disabled:opacity-70 ${
                         hidden
                           ? 'bg-[#FAF9F6] border-[#E6E4DE] text-[#A1A1AA] line-through'
                           : 'bg-white border-[#E6E4DE] text-[#27272A] hover:border-[#D6D3CC]'
@@ -517,6 +617,7 @@ export function BklitAreaChart({
           tabIndex={0}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => setHoverIdx(null)}
+          onClick={() => setLockedIdx(null)}
           onKeyDown={handleKeyDown}
           className="w-full h-auto block overflow-visible focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-lg"
         >
@@ -628,7 +729,7 @@ export function BklitAreaChart({
               )}
             </g>
           ) : (
-            <g clipPath={`url(#clip-${uid})`}>
+            <g ref={dataGroupRef} clipPath={`url(#clip-${uid})`}>
               {/* Filled Areas (back to front) */}
               {seriesPaths.map(({ series: s, solidArea, dashedArea }) => (
                 <g key={`area-${s.key}`}>
@@ -671,14 +772,30 @@ export function BklitAreaChart({
             </g>
           )}
 
-          {/* Event Markers */}
+          {/* Event Markers (enhanced r=10 transparent hit area + immediate hover/click lock) */}
           {status === 'ready' &&
             visibleMarkers.map((m, i) => {
               const mx = xFor(m.localIndex);
               const color = m.color || '#1D4ED8';
-              const isHighlighted = hoverIdx === m.localIndex;
+              const isHighlighted = activeIdx === m.localIndex;
               return (
-                <g key={`marker-${i}`}>
+                <g
+                  key={`marker-${i}`}
+                  className="cursor-pointer"
+                  onPointerEnter={(e) => {
+                    e.stopPropagation();
+                    setHoverIdx(m.localIndex);
+                  }}
+                  onPointerMove={(e) => {
+                    e.stopPropagation();
+                    setHoverIdx(m.localIndex);
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLockedIdx((prev) => (prev === m.localIndex ? null : m.localIndex));
+                    setHoverIdx(m.localIndex);
+                  }}
+                >
                   <line
                     x1={mx}
                     y1={PAD.top - 4}
@@ -688,7 +805,37 @@ export function BklitAreaChart({
                     strokeWidth={isHighlighted ? 1.5 : 1}
                     strokeDasharray="2 3"
                     opacity={isHighlighted ? 0.85 : 0.45}
+                    className="pointer-events-none"
                   />
+                  {/* Generous transparent hit target (r=10) so hovering/clicking locks onto marker cleanly */}
+                  <circle
+                    cx={mx}
+                    cy={PAD.top - 8}
+                    r={10}
+                    fill="transparent"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${m.title}${m.description ? `: ${m.description}` : ''}`}
+                    onFocus={() => setHoverIdx(m.localIndex)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setLockedIdx((prev) => (prev === m.localIndex ? null : m.localIndex));
+                        setHoverIdx(m.localIndex);
+                      }
+                    }}
+                  />
+                  {isHighlighted && (
+                    <circle
+                      cx={mx}
+                      cy={PAD.top - 8}
+                      r={8.5}
+                      fill={color}
+                      opacity={0.14}
+                      className="pointer-events-none"
+                    />
+                  )}
                   <circle
                     cx={mx}
                     cy={PAD.top - 8}
@@ -696,12 +843,13 @@ export function BklitAreaChart({
                     fill="#FFFFFF"
                     stroke={color}
                     strokeWidth={1.75}
+                    className="pointer-events-none"
                   />
                   {m.badge && (
                     <text
                       x={mx + 8}
                       y={PAD.top - 5}
-                      className="font-mono text-[9px] font-semibold"
+                      className="font-mono text-[9px] font-semibold pointer-events-none"
                       fill={color}
                     >
                       {m.badge}
@@ -728,7 +876,7 @@ export function BklitAreaChart({
                 y={VB_H - 8}
                 textAnchor={anchor}
                 className={`font-mono text-[10px] ${
-                  hoverIdx === idx ? 'fill-[#111318] font-semibold' : 'fill-[#71717A]'
+                  activeIdx === idx ? 'fill-[#111318] font-semibold' : 'fill-[#71717A]'
                 }`}
               >
                 {pt.label}
@@ -737,7 +885,7 @@ export function BklitAreaChart({
           })}
 
           {/* Interactive Vertical Crosshair & Focus Ring Dots */}
-          {status === 'ready' && hoverIdx !== null && activePoint && (
+          {status === 'ready' && activeIdx !== null && activePoint && (
             <g className="pointer-events-none">
               <line
                 x1={activeX}
@@ -772,23 +920,23 @@ export function BklitAreaChart({
         </svg>
 
         {/* Floating Editorial Crosshair Tooltip */}
-        {status === 'ready' && hoverIdx !== null && activePoint && (
+        {status === 'ready' && activeIdx !== null && activePoint && (
           <div
             role="status"
-            className="pointer-events-none absolute top-2 z-20 min-w-[180px] max-w-[250px] rounded-xl bg-white/98 border border-[#D6D3CC] shadow-lg px-3 py-2.5 text-[11px]"
+            className="pointer-events-none absolute top-2 z-20 min-w-[190px] max-w-[268px] rounded-xl bg-white/98 border border-[#D6D3CC] shadow-lg px-3 py-2.5 text-[11px]"
             style={{
               left:
                 activeX / VB_W > 0.62
-                  ? `max(8px, calc(${((activeX / VB_W) * 100).toFixed(1)}% - 210px))`
-                  : `min(calc(100% - 210px), calc(${((activeX / VB_W) * 100).toFixed(1)}% + 14px))`,
+                  ? `max(8px, calc(${((activeX / VB_W) * 100).toFixed(1)}% - 230px))`
+                  : `min(calc(100% - 230px), calc(${((activeX / VB_W) * 100).toFixed(1)}% + 14px))`,
             }}
           >
-            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-[#EFECE6]">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-[#EFECE6]">
               <span className="font-mono text-[10.5px] font-semibold text-[#111318]">
                 {activePoint.label}
               </span>
               {activePoint.sublabel && (
-                <span className="font-mono text-[9.5px] text-[#71717A]">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F4F2EC] border border-[#E6E4DE] font-mono text-[9.5px] font-medium text-[#3F3F46] max-w-[150px] truncate">
                   {activePoint.sublabel}
                 </span>
               )}
@@ -799,7 +947,7 @@ export function BklitAreaChart({
                 const isProjected =
                   s.dashed ||
                   (s.dashedFromIndex !== undefined &&
-                    hoverIdx + rangeSlice.start > s.dashedFromIndex);
+                    activeIdx + rangeSlice.start > s.dashedFromIndex);
                 return (
                   <div key={s.key} className="flex items-center justify-between gap-3">
                     <span className="inline-flex items-center gap-1.5 text-[#52525B] truncate">
@@ -823,6 +971,11 @@ export function BklitAreaChart({
                 );
               })}
             </div>
+            {activeAnnotation && (
+              <div className="mt-2 pt-1.5 border-t border-[#EFECE6] text-[10px] text-[#3F3F46] leading-snug">
+                {activeAnnotation}
+              </div>
+            )}
             {activeMarkersAtHover.length > 0 && (
               <div className="mt-2 pt-1.5 border-t border-[#EFECE6] space-y-1">
                 {activeMarkersAtHover.map((m, idx) => (

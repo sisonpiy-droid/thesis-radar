@@ -72,6 +72,23 @@ function parseJson<T>(val: unknown, fallback: T): T {
 const ensuredOrgsByDb = new WeakMap<RelationalDb, Set<string>>();
 const ensuredGuestDbHandles = new WeakSet<RelationalDb>();
 const loadedKvBucketsByState = new WeakMap<PlatformState, Map<string, Map<string, string>>>();
+const orgCacheEpochs = new Map<string, number>();
+
+/**
+ * Returns the monotonically increasing per-org cache epoch counter.
+ * Incremented immediately whenever domain_records or platform state commits for an org,
+ * allowing read-heavy aggregators (such as the Investment Intelligence Dashboard)
+ * to invalidate cached snapshots instantaneously without cross-tenant coupling.
+ */
+export function getOrgCacheEpoch(orgId: string): number {
+  return orgCacheEpochs.get(orgId) ?? 0;
+}
+
+export function bumpOrgCacheEpoch(orgId: string): void {
+  const cleanOrgId = orgId.trim();
+  if (!cleanOrgId) return;
+  orgCacheEpochs.set(cleanOrgId, (orgCacheEpochs.get(cleanOrgId) ?? 0) + 1);
+}
 
 /**
  * Lightweight per-DB-handle org existence guard backed by WeakMap/WeakSet caching.
@@ -900,12 +917,23 @@ export async function mutatePlatformState<T>(
   mutator: (state: PlatformState) => T | Promise<T>
 ): Promise<T> {
   const db = await getDb();
-  return db.transaction(async (tx) => {
+  const touchedOrgIds = new Set<string>();
+  const result = await db.transaction(async (tx) => {
     const state = await readNormalizedPlatformState(tx);
-    const result = await mutator(state);
+    const inner = await mutator(state);
     await persistNormalizedStateInTx(tx, state);
-    return result;
+    for (const o of state.organisations) {
+      if (o.id) touchedOrgIds.add(o.id);
+    }
+    for (const orgId of Object.keys(state.domainData ?? {})) {
+      if (orgId) touchedOrgIds.add(orgId);
+    }
+    return inner;
   });
+  for (const orgId of touchedOrgIds) {
+    bumpOrgCacheEpoch(orgId);
+  }
+  return result;
 }
 
 function hydrateStepRow(row: Record<string, unknown>): WorkflowStepRecord {
@@ -1528,6 +1556,57 @@ export async function listDomainRecords<T = Record<string, unknown>>(
     .filter((row) => canPrincipalAccessRecord(principal, row));
 }
 
+export async function listDomainRecordsBatch(
+  principal: Pick<RequestPrincipal, 'orgId' | 'role' | 'restrictedRoomIds'>,
+  recordTypes: string[]
+): Promise<Record<string, DomainRecordRow[]>> {
+  const result: Record<string, DomainRecordRow[]> = {};
+  const uniqueTypes: string[] = [];
+  for (const rt of recordTypes) {
+    const clean = rt.trim();
+    if (!clean) continue;
+    if (!(clean in result)) {
+      result[clean] = [];
+      uniqueTypes.push(clean);
+    }
+  }
+  if (uniqueTypes.length === 0) {
+    return result;
+  }
+
+  const db = await getDb();
+  const placeholders = uniqueTypes.map((_, idx) => `$${idx + 2}`).join(', ');
+  const res = await db.query<Record<string, unknown>>(
+    `SELECT id, org_id, record_type, entity_key, payload_json, version, restricted_room_id, created_by, created_at, updated_at
+     FROM domain_records
+     WHERE org_id = $1 AND record_type IN (${placeholders})
+     ORDER BY updated_at DESC`,
+    [principal.orgId, ...uniqueTypes]
+  );
+
+  for (const r of res.rows) {
+    const row: DomainRecordRow = {
+      id: String(r.id),
+      orgId: String(r.org_id),
+      recordType: String(r.record_type),
+      entityKey: String(r.entity_key),
+      restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+      version: Number(r.version ?? 1),
+      payload: parseJson<Record<string, unknown>>(r.payload_json, {}),
+      createdBy: String(r.created_by ?? ''),
+      createdAt: String(r.created_at ?? ''),
+      updatedAt: String(r.updated_at),
+    };
+    if (!canPrincipalAccessRecord(principal, row)) continue;
+    const bucket = result[row.recordType];
+    if (bucket) {
+      bucket.push(row);
+    }
+  }
+
+  return result;
+}
+
 export async function getDomainRecord<T = Record<string, unknown>>(
   principal: Pick<RequestPrincipal, 'orgId' | 'role' | 'restrictedRoomIds'>,
   recordType: string,
@@ -1566,7 +1645,7 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
   const db = await getDb();
   await ensureOrgExists(db, principal.orgId);
 
-  return db.transaction(async (tx) => {
+  const savedRecord = await db.transaction(async (tx) => {
     // Pre-write ACL + optimistic concurrency verification inside atomic transaction
     const preRes = await tx.query<Record<string, unknown>>(
       `SELECT id, restricted_room_id, version FROM domain_records
@@ -1701,6 +1780,8 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
     }
     return saved;
   });
+  bumpOrgCacheEpoch(principal.orgId);
+  return savedRecord;
 }
 
 export async function deleteDomainRecord(
@@ -1710,7 +1791,7 @@ export async function deleteDomainRecord(
   entityKey: string
 ): Promise<boolean> {
   const db = await getDb();
-  return db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
     const existing = await tx.query<Record<string, unknown>>(
       'SELECT restricted_room_id FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
       [principal.orgId, recordType, entityKey]
@@ -1738,6 +1819,10 @@ export async function deleteDomainRecord(
     );
     return res.rowCount > 0;
   });
+  if (deleted) {
+    bumpOrgCacheEpoch(principal.orgId);
+  }
+  return deleted;
 }
 
 export async function recordMonitorSnapshotRow(snap: MonitorSnapshot): Promise<void> {
@@ -1792,6 +1877,9 @@ export async function listMonitorSnapshots(
 }
 
 export async function resetPlatformStoreCacheForTests(): Promise<void> {
+  for (const [orgId, epoch] of orgCacheEpochs.entries()) {
+    orgCacheEpochs.set(orgId, epoch + 1);
+  }
   await resetDbConnectionForTest();
 }
 

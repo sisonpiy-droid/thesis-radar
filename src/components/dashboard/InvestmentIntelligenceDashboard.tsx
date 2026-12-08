@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Compass,
   Copy,
@@ -19,9 +20,11 @@ import {
   Star,
   TrendingDown,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import type {
   DashboardAttentionItem,
+  DashboardConvictionTimelineEntry,
   DashboardDrilldownTarget,
   DashboardIntelligenceResponse,
   DashboardKpiMetric,
@@ -73,7 +76,7 @@ type PortfolioSort =
 const TREND_SERIES: BklitChartSeries[] = [
   {
     key: 'conviction',
-    label: 'Thesis Conviction',
+    label: 'Measured Thesis Score',
     color: '#1D4ED8',
     fillOpacity: 0.18,
     strokeWidth: 2,
@@ -81,7 +84,7 @@ const TREND_SERIES: BklitChartSeries[] = [
   },
   {
     key: 'evidence',
-    label: 'Evidence Strength',
+    label: 'Evidence Quality',
     color: '#0F766E',
     fillOpacity: 0.12,
     strokeWidth: 1.85,
@@ -89,9 +92,9 @@ const TREND_SERIES: BklitChartSeries[] = [
   },
 ];
 
-const HIGH_CONVICTION_REF_LINE = {
+const SCORE_BENCHMARK_REF_LINE = {
   value: 75,
-  label: 'High Conviction (75)',
+  label: 'Target Score Bar (75)',
   color: '#0F766E',
 };
 
@@ -267,23 +270,63 @@ function validationNetMeta(
 function severityBadgeMeta(severity: DashboardAttentionItem['severity']): {
   label: string;
   cls: string;
+  borderCls: string;
 } {
   if (severity === 'critical') {
     return {
       label: 'CRITICAL',
       cls: 'bg-[#B91C1C]/[0.09] text-[#B91C1C] border-[#B91C1C]/30',
+      borderCls: 'border-l-2 border-l-[#B91C1C]',
     };
   }
   if (severity === 'high') {
     return {
       label: 'HIGH',
       cls: 'bg-[#B45309]/[0.09] text-[#B45309] border-[#B45309]/30',
+      borderCls: 'border-l-2 border-l-[#B45309]',
     };
   }
   return {
     label: 'ACTION',
     cls: 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] border-[#1D4ED8]/25',
+    borderCls: 'border-l-2 border-l-[#1D4ED8]',
   };
+}
+
+function convictionTierBadgeMeta(tier: DashboardConvictionTimelineEntry['conviction']): {
+  pillCls: string;
+  dotCls: string;
+} {
+  if (tier === 'High') {
+    return {
+      pillCls: 'bg-[#0F766E]/[0.09] text-[#0F766E] border-[#0F766E]/25',
+      dotCls: 'bg-[#0F766E]',
+    };
+  }
+  if (tier === 'Medium') {
+    return {
+      pillCls: 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] border-[#1D4ED8]/25',
+      dotCls: 'bg-[#1D4ED8]',
+    };
+  }
+  return {
+    pillCls: 'bg-[#B45309]/[0.09] text-[#B45309] border-[#B45309]/30',
+    dotCls: 'bg-[#B45309]',
+  };
+}
+
+function signalRailDotClass(tier: DashboardSignalItem['verificationTier']): string {
+  switch (tier) {
+    case 'analyst_verified':
+      return 'bg-[#0F766E] ring-[#0F766E]/20';
+    case 'primary_document':
+      return 'bg-[#1D4ED8] ring-[#1D4ED8]/20';
+    case 'public_proxy':
+      return 'bg-[#64748B] ring-[#64748B]/20';
+    case 'unverified':
+    default:
+      return 'bg-[#CBD5E1] ring-[#CBD5E1]/30';
+  }
 }
 
 function entityTypeLabel(t: DashboardAttentionItem['entityType']): string {
@@ -431,31 +474,118 @@ function savePinnedIds(orgKey: string, ids: string[]) {
   }
 }
 
+function ConvictionTimelineStrip({
+  entries,
+  showThesisTitle,
+  compact = false,
+  onLogReview,
+  onOpenThesis,
+}: {
+  entries: DashboardConvictionTimelineEntry[];
+  showThesisTitle: boolean;
+  compact?: boolean;
+  onLogReview: () => void;
+  onOpenThesis: (thesisId: string) => void;
+}) {
+  if (entries.length === 0) return null;
+
+  return (
+    <div
+      className={`rounded-xl border border-[#E6E4DE] ${
+        compact ? 'bg-white px-4 py-3' : 'bg-[#FAF9F6] px-3.5 py-3'
+      } space-y-2.5`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#52525B]">
+            Logged Conviction Reviews (Categorical)
+          </span>
+          <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
+            {entries.length} review{entries.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onLogReview}
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D4ED8] hover:text-[#1E3A8A] transition shrink-0"
+        >
+          <span>Log Review in Thesis Tracker</span>
+          <ArrowRight className="h-3 w-3" />
+        </button>
+      </div>
+
+      <div className="flex items-stretch gap-2 overflow-x-auto pb-1 no-scrollbar">
+        {entries.map((entry, idx) => {
+          const tierStyle = convictionTierBadgeMeta(entry.conviction);
+          return (
+            <div
+              key={`${entry.date}-${entry.thesisId}-${idx}`}
+              title={entry.note ? `${entry.thesisTitle}: ${entry.note}` : entry.thesisTitle}
+              className="shrink-0 min-w-[210px] max-w-[270px] rounded-lg bg-white border border-[#E6E4DE] hover:border-[#CFCBC0] px-2.5 py-2 transition-colors flex flex-col justify-between gap-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
+                  {formatShortDate(entry.date)}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold shrink-0 ${tierStyle.pillCls}`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${tierStyle.dotCls}`}
+                    aria-hidden="true"
+                  />
+                  <span>{entry.conviction}</span>
+                </span>
+              </div>
+
+              {showThesisTitle && (
+                <button
+                  type="button"
+                  onClick={() => onOpenThesis(entry.thesisId)}
+                  className="text-left text-[11px] font-semibold text-[#111318] hover:text-[#1D4ED8] truncate transition"
+                >
+                  {entry.thesisTitle}
+                </button>
+              )}
+
+              {entry.note && (
+                <p className="text-[11px] text-[#52525B] leading-snug line-clamp-2">
+                  {entry.note}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function DashboardLoadingSkeleton() {
   return (
     <div
-      className="space-y-5"
+      className="space-y-6"
       aria-busy="true"
       aria-label="Loading investment intelligence dashboard"
     >
       {/* Command Bar Skeleton */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E6E4DE]">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-3.5 border-b border-[#E6E4DE]">
         <div className="space-y-1.5">
-          <SkeletonBlock className="h-3 w-44" />
-          <SkeletonBlock className="h-6 w-56" />
+          <SkeletonBlock className="h-3 w-48" />
+          <SkeletonBlock className="h-7 w-64" />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SkeletonBlock className="h-8 w-44" />
           <SkeletonBlock className="h-8 w-52" />
         </div>
       </div>
 
-      {/* 5-Card KPI Strip Skeleton */}
+      {/* 5-Card KPI Strip Skeleton (Reserved min-h-[108px] for zero CLS) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         {Array.from({ length: 5 }).map((_, i) => (
           <div
             key={i}
-            className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-3"
+            className="min-h-[108px] rounded-xl bg-white border border-[#E6E4DE] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5"
           >
             <div className="flex items-center justify-between gap-2">
               <SkeletonBlock className="h-3 w-24" />
@@ -467,38 +597,55 @@ function DashboardLoadingSkeleton() {
         ))}
       </div>
 
-      {/* Section 02 Trends Skeleton */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-8 rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="space-y-1.5">
-              <SkeletonBlock className="h-3 w-36" />
-              <SkeletonBlock className="h-4 w-64" />
-            </div>
-            <SkeletonBlock className="h-6 w-40" />
-          </div>
-          <SkeletonBlock className="h-[220px] w-full rounded-xl" />
-          <SkeletonBlock className="h-12 w-full rounded-xl" />
+      {/* Section 02 Trends Skeleton — Genuine Chart-Shaped Loading Skeleton + Reserved Indicator Cards */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <SkeletonBlock className="h-3.5 w-48" />
+          <SkeletonBlock className="h-3.5 w-32" />
         </div>
-        <div className="xl:col-span-4 flex flex-col gap-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div
-              key={i}
-              className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex-1"
-            >
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          <div className="xl:col-span-8 flex flex-col gap-3 min-w-0">
+            <BklitAreaChart
+              eyebrow="MEASURED SCORE & EVIDENCE TRAJECTORY"
+              title="Loading verified thesis trajectory..."
+              subtitle="Persisted mandate/quality composite scores & evidence quality (0–100 scale)"
+              status="loading"
+              loadingLabel="Loading verified thesis intelligence..."
+              data={[]}
+              series={TREND_SERIES}
+              height={240}
+              allowSeriesToggle={false}
+              sourceNote="Aggregating persisted thesis versions, conviction reviews, and dated evidence..."
+            />
+            <div className="min-h-[82px] rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-4 py-3 space-y-2">
               <div className="flex items-center justify-between">
-                <SkeletonBlock className="h-3 w-32" />
-                <SkeletonBlock className="h-5 w-20" />
+                <SkeletonBlock className="h-3 w-28" />
+                <SkeletonBlock className="h-3 w-20" />
               </div>
-              <SkeletonBlock className="h-4 w-44" />
-              <SkeletonBlock className="h-3 w-full" />
+              <SkeletonBlock className="h-3.5 w-11/12" />
+              <SkeletonBlock className="h-3.5 w-3/4" />
             </div>
-          ))}
+          </div>
+          <div className="xl:col-span-4 flex flex-col gap-3 min-w-0">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="min-h-[126px] rounded-xl bg-white border border-[#E6E4DE] p-4 flex-1 flex flex-col justify-between gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <SkeletonBlock className="h-3 w-36" />
+                  <SkeletonBlock className="h-5 w-20" />
+                </div>
+                <SkeletonBlock className="h-6 w-full" />
+                <SkeletonBlock className="h-3 w-5/6" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Section 03–05 Skeleton */}
-      <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-3">
+      {/* Section 03–05 Reserved-Height Skeleton */}
+      <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-3 min-h-[140px]">
         <SkeletonBlock className="h-4 w-44" />
         <SkeletonBlock className="h-12 w-full" />
         <SkeletonBlock className="h-12 w-full" />
@@ -528,6 +675,15 @@ export function InvestmentIntelligenceDashboard({
   const [error, setError] = useState<string | null>(null);
   const [manualRefreshNonce, setManualRefreshNonce] = useState<number>(0);
 
+  // Explicit single-shot confirmation feedback states (Refresh + Pin/Star)
+  const [refreshConfirmNonce, setRefreshConfirmNonce] = useState<number>(0);
+  const [showRefreshConfirm, setShowRefreshConfirm] = useState<boolean>(false);
+  const [pinFeedback, setPinFeedback] = useState<{
+    action: 'pinned' | 'unpinned';
+    label: string;
+    nonce: number;
+  } | null>(null);
+
   // Local UI state for Sections 03–05
   const [showAllAttention, setShowAllAttention] = useState<boolean>(false);
   const [signalTierFilter, setSignalTierFilter] = useState<SignalTierFilter>('all');
@@ -537,11 +693,30 @@ export function InvestmentIntelligenceDashboard({
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
 
   const kpiGridRef = useRef<HTMLDivElement | null>(null);
-  const trendsContainerRef = useRef<HTMLDivElement | null>(null);
+  const refreshConfirmRef = useRef<HTMLSpanElement | null>(null);
+  const pinConfirmRef = useRef<HTMLSpanElement | null>(null);
   const hasLoadedOnceRef = useRef<boolean>(false);
+  const forceNextRefreshRef = useRef<boolean>(false);
+  const manualRefreshRequestedRef = useRef<boolean>(false);
+  const refreshConfirmTimerRef = useRef<number | null>(null);
+  const pinConfirmTimerRef = useRef<number | null>(null);
   const effectiveOrgKey = orgId || data?.orgId || 'default';
   const effectiveOrgKeyRef = useRef<string>(effectiveOrgKey);
   effectiveOrgKeyRef.current = effectiveOrgKey;
+
+  const isUpdating = isRefreshing || (loading && Boolean(data));
+
+  // Clear confirmation timers cleanly on unmount
+  useEffect(() => {
+    return () => {
+      if (refreshConfirmTimerRef.current !== null) {
+        window.clearTimeout(refreshConfirmTimerRef.current);
+      }
+      if (pinConfirmTimerRef.current !== null) {
+        window.clearTimeout(pinConfirmTimerRef.current);
+      }
+    };
+  }, []);
 
   // Hydrate sessionStorage filters once per org key
   useEffect(() => {
@@ -574,21 +749,48 @@ export function InvestmentIntelligenceDashboard({
     [effectiveOrgKey, range]
   );
 
+  // Explicit Refresh button handler (bypasses server TTL cache via ?refresh=1, anti-double-click)
+  const handleManualRefresh = useCallback(() => {
+    if (isRefreshing || (loading && Boolean(data))) return;
+    forceNextRefreshRef.current = true;
+    manualRefreshRequestedRef.current = true;
+    setShowRefreshConfirm(false);
+    if (refreshConfirmTimerRef.current !== null) {
+      window.clearTimeout(refreshConfirmTimerRef.current);
+      refreshConfirmTimerRef.current = null;
+    }
+    setManualRefreshNonce((n) => n + 1);
+  }, [data, isRefreshing, loading]);
+
   const togglePinThesis = useCallback(
     (id: string) => {
-      setPinnedIds((prev) => {
-        const exists = prev.includes(id);
-        const next = exists ? prev.filter((x) => x !== id) : [id, ...prev];
-        savePinnedIds(effectiveOrgKey, next);
-        return next;
-      });
+      const exists = pinnedIds.includes(id);
+      const next = exists ? pinnedIds.filter((x) => x !== id) : [id, ...pinnedIds];
+      setPinnedIds(next);
+      savePinnedIds(effectiveOrgKey, next);
+
+      if (pinConfirmTimerRef.current !== null) {
+        window.clearTimeout(pinConfirmTimerRef.current);
+      }
+      setPinFeedback((prev) => ({
+        action: exists ? 'unpinned' : 'pinned',
+        label: exists ? 'Unpinned' : 'Pinned',
+        nonce: (prev?.nonce ?? 0) + 1,
+      }));
+      pinConfirmTimerRef.current = window.setTimeout(() => {
+        setPinFeedback(null);
+        pinConfirmTimerRef.current = null;
+      }, 2400);
     },
-    [effectiveOrgKey]
+    [effectiveOrgKey, pinnedIds]
   );
 
   // Re-fetch on auth / org switch events
   useEffect(() => {
-    const onAuthChanged = () => setManualRefreshNonce((n) => n + 1);
+    const onAuthChanged = () => {
+      forceNextRefreshRef.current = true;
+      setManualRefreshNonce((n) => n + 1);
+    };
     window.addEventListener('thesisradar-auth-changed', onAuthChanged);
     return () => window.removeEventListener('thesisradar-auth-changed', onAuthChanged);
   }, []);
@@ -599,6 +801,10 @@ export function InvestmentIntelligenceDashboard({
 
     const controller = new AbortController();
     let cancelled = false;
+    const shouldBypassCache = forceNextRefreshRef.current;
+    const wasManualRefresh = manualRefreshRequestedRef.current;
+    forceNextRefreshRef.current = false;
+    manualRefreshRequestedRef.current = false;
 
     async function fetchIntelligence() {
       if (hasLoadedOnceRef.current) {
@@ -612,6 +818,9 @@ export function InvestmentIntelligenceDashboard({
         const params = new URLSearchParams({ range });
         if (selectedThesisId) {
           params.set('thesisId', selectedThesisId);
+        }
+        if (shouldBypassCache) {
+          params.set('refresh', '1');
         }
         const res = await fetch(`/api/dashboard/intelligence?${params.toString()}`, {
           cache: 'no-store',
@@ -633,6 +842,18 @@ export function InvestmentIntelligenceDashboard({
 
         hasLoadedOnceRef.current = true;
         setData(payload);
+
+        if (wasManualRefresh) {
+          setShowRefreshConfirm(true);
+          setRefreshConfirmNonce((n) => n + 1);
+          if (refreshConfirmTimerRef.current !== null) {
+            window.clearTimeout(refreshConfirmTimerRef.current);
+          }
+          refreshConfirmTimerRef.current = window.setTimeout(() => {
+            setShowRefreshConfirm(false);
+            refreshConfirmTimerRef.current = null;
+          }, 2600);
+        }
 
         // Clear stale selectedThesisId if it no longer exists in availableTheses
         if (
@@ -670,23 +891,24 @@ export function InvestmentIntelligenceDashboard({
     selectedThesisId,
   ]);
 
-  // Restrained Anime.js stagger reveal on KPI cards once data enters
+  // Restrained Anime.js stagger reveal on KPI cards ONCE on initial load (never re-bouncing on filter changes)
   useAnimeStaggerReveal(kpiGridRef, '[data-motion-kpi]', [Boolean(data), data?.orgId], {
     y: 6,
     staggerMs: 40,
     disabled: !data,
   });
 
-  // Subtle single-shot state confirm when filters refresh data
-  const confirmKey = data ? `${data.range}:${data.selectedThesisId ?? 'fund'}:${data.generatedAt}` : null;
-  useAnimeStateConfirm(trendsContainerRef, confirmKey);
+  // Single-shot crisp confirmation pills via Anime.js (Refresh + Pin/Unpin)
+  useAnimeStateConfirm(refreshConfirmRef, refreshConfirmNonce > 0 ? refreshConfirmNonce : null);
+  useAnimeStateConfirm(pinConfirmRef, pinFeedback?.nonce ?? null);
 
   // Build BklitAreaChart data + markers strictly from real persisted trend points
+  // Pass categorical conviction tiers via sublabel so they appear honestly in tooltips, never as fake numeric curves
   const chartPoints = useMemo<BklitChartPoint[]>(() => {
     if (!data?.trends.points) return [];
     return data.trends.points.map((pt) => ({
       label: pt.label,
-      sublabel: pt.date,
+      sublabel: pt.convictionTier ? `Conviction: ${pt.convictionTier}` : undefined,
       values: {
         conviction: pt.convictionScore,
         evidence: pt.evidenceStrengthScore,
@@ -827,8 +1049,9 @@ export function InvestmentIntelligenceDashboard({
         </div>
         <button
           type="button"
-          onClick={() => setManualRefreshNonce((n) => n + 1)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium shrink-0 interactive-press"
+          onClick={handleManualRefresh}
+          disabled={isUpdating}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium shrink-0 interactive-press disabled:opacity-60"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           <span>Retry</span>
@@ -843,10 +1066,10 @@ export function InvestmentIntelligenceDashboard({
 
   const visibleAttention = showAllAttention
     ? data.attentionQueue
-    : data.attentionQueue.slice(0, 6);
+    : data.attentionQueue.slice(0, 5);
   const visibleSignals = showAllSignals
     ? filteredSignals
-    : filteredSignals.slice(0, 8);
+    : filteredSignals.slice(0, 6);
 
   const valSummary = data.trends.validationVsInvalidation;
   const valTotal =
@@ -857,27 +1080,40 @@ export function InvestmentIntelligenceDashboard({
   const discoveryMeta = discoveryDirectionMeta(data.trends.startupDiscoveryMomentum.direction);
   const netValMeta = validationNetMeta(valSummary.netSignal);
   const defaultTrackerThesisId = selectedThesisId ?? data.availableTheses[0]?.id;
+  const convictionTimeline = data.trends.convictionTimeline ?? [];
+  const hasNumericSeries = data.trends.hasNumericTrendSeries && chartPoints.length >= 2;
 
   return (
-    <div className={`space-y-6 transition-opacity duration-150 ${isRefreshing ? 'opacity-85' : 'opacity-100'}`}>
-      {/* Inline non-blocking error banner when refresh fails while stale data is visible */}
+    <div className="space-y-6">
+      {/* Inline non-blocking dismissible error banner when refresh fails while existing data remains visible */}
       {error && data && (
         <div
           role="alert"
           className="rounded-xl border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
         >
-          <span className="inline-flex items-center gap-2 text-[#991B1B] font-medium">
+          <span className="inline-flex items-center gap-2 text-[#991B1B] font-medium min-w-0">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
-            <span>{error}</span>
+            <span className="truncate">{error}</span>
           </span>
-          <button
-            type="button"
-            onClick={() => setManualRefreshNonce((n) => n + 1)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#B91C1C]/30 text-[#991B1B] font-medium hover:bg-[#FEE2E2] interactive-press"
-          >
-            <RefreshCw className="h-3 w-3" />
-            <span>Retry</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isUpdating}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-[#B91C1C]/30 text-[#991B1B] font-medium hover:bg-[#FEE2E2] interactive-press disabled:opacity-60"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Retry</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error alert"
+              className="inline-flex items-center justify-center p-1 rounded-md text-[#991B1B]/80 hover:text-[#991B1B] hover:bg-[#FEE2E2] transition"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -894,27 +1130,53 @@ export function InvestmentIntelligenceDashboard({
                 <span>Benchmark Preview · 0 private theses</span>
               </span>
             )}
+            {isUpdating && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/20 font-mono text-[10px] font-medium text-[#1D4ED8]"
+              >
+                <Loader2
+                  className="h-2.5 w-2.5 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+                <span>Updating view...</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="editorial-heading text-[22px] sm:text-[26px] leading-tight text-[#111318] font-normal">
               Portfolio &amp; Thesis Command
             </h1>
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono text-[#71717A] tabular-nums">
+            <div className="inline-flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#71717A] tabular-nums">
               <span>Updated {formatUpdatedTimestamp(data.generatedAt)}</span>
               <button
                 type="button"
-                onClick={() => setManualRefreshNonce((n) => n + 1)}
-                disabled={isRefreshing}
+                onClick={handleManualRefresh}
+                disabled={isUpdating}
                 aria-label="Refresh dashboard intelligence"
-                title="Refresh live dashboard data"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#E2DFD7] hover:bg-white text-[#52525B] hover:text-[#111318] transition interactive-press disabled:opacity-60"
+                title="Bypass cache and refresh live dashboard data"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-transparent hover:border-[#E2DFD7] hover:bg-white text-[#52525B] hover:text-[#111318] transition interactive-press disabled:opacity-55 disabled:pointer-events-none"
               >
                 <RefreshCw
-                  className={`h-3 w-3 ${isRefreshing ? 'animate-spin motion-reduce:animate-none text-[#1D4ED8]' : ''}`}
+                  className={`h-3 w-3 ${isUpdating ? 'animate-spin motion-reduce:animate-none text-[#1D4ED8]' : ''}`}
                 />
-                <span className="text-[10.5px] font-sans font-medium">Refresh</span>
+                <span className="text-[10.5px] font-sans font-medium">
+                  {isUpdating ? 'Refreshing' : 'Refresh'}
+                </span>
               </button>
+              {showRefreshConfirm && !isUpdating && (
+                <span
+                  ref={refreshConfirmRef}
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F766E]/[0.08] border border-[#0F766E]/25 font-sans text-[10.5px] font-medium text-[#0F766E]"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>Refreshed</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -998,7 +1260,7 @@ export function InvestmentIntelligenceDashboard({
                 type="button"
                 data-motion-kpi
                 onClick={() => onDrilldown(kpi.drilldown)}
-                className="group text-left rounded-xl bg-white border border-[#E6E4DE] hover:border-[#CFCBC0] hover:shadow-[0_10px_26px_-18px_rgba(17,19,24,0.18)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40"
+                className="group min-h-[108px] text-left rounded-xl bg-white border border-[#E6E4DE] hover:-translate-y-[1px] hover:border-[#C8C4BA] hover:shadow-sm p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 transition-all duration-150 active:scale-[0.985] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
               >
                 <div className="flex items-start justify-between gap-2 w-full">
                   <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -1031,8 +1293,8 @@ export function InvestmentIntelligenceDashboard({
                   >
                     {hasNumericValue ? kpi.displayValue : 'N/A'}
                   </span>
-                  <ArrowUpRight
-                    className="h-3.5 w-3.5 text-[#A1A1AA] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity shrink-0"
+                  <ArrowRight
+                    className="h-3.5 w-3.5 text-[#71717A] opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-focus-visible:opacity-100 transition shrink-0"
                     aria-hidden="true"
                   />
                 </div>
@@ -1081,34 +1343,60 @@ export function InvestmentIntelligenceDashboard({
           </button>
         </div>
 
-        <div
-          ref={trendsContainerRef}
-          className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch"
-        >
-          {/* Main Chart / Honest Insufficient History Panel (8 cols) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          {/* Main Chart / Honest No Multi-Point Numeric Series Panel (8 cols) */}
           <div className="xl:col-span-8 flex flex-col gap-3 min-w-0">
-            {data.trends.hasSufficientHistory && chartPoints.length >= 2 ? (
-              <BklitAreaChart
-                eyebrow="CONVICTION & EVIDENCE TRAJECTORY"
-                title={data.trends.scopeLabel}
-                subtitle="Persisted conviction logs, version history, monitoring events & observed commercial checks (0–100 scale)"
-                data={chartPoints}
-                series={TREND_SERIES}
-                markers={chartMarkers}
-                referenceLine={HIGH_CONVICTION_REF_LINE}
-                height={236}
-                yAxisFormatter={(val) => (val > 100.5 ? '' : `${Math.round(val)}`)}
-                valueFormatter={(val) => `${Math.round(val)}/100`}
-                allowSeriesToggle={true}
-                sourceNote="Computed strictly from persisted thesis versions, tracker conviction logs, and dated evidence — zero interpolated history."
-                ariaLabel={`Thesis conviction and evidence strength trend for ${data.trends.scopeLabel}`}
-              />
+            {hasNumericSeries ? (
+              <>
+                <BklitAreaChart
+                  eyebrow="MEASURED SCORE & EVIDENCE TRAJECTORY"
+                  title={data.trends.scopeLabel}
+                  subtitle="Persisted mandate/quality composite scores & evidence quality (0–100 scale); categorical reviews shown in tooltips only"
+                  data={chartPoints}
+                  series={TREND_SERIES}
+                  markers={chartMarkers}
+                  referenceLine={SCORE_BENCHMARK_REF_LINE}
+                  isUpdating={isUpdating}
+                  height={240}
+                  yAxisFormatter={(val) => (val > 100.5 ? '' : `${Math.round(val)}`)}
+                  valueFormatter={(val) => `${Math.round(val)}/100`}
+                  allowSeriesToggle={true}
+                  sourceNote="Computed strictly from measured thesis scores & quality audits — categorical conviction tiers are never mapped to synthetic numbers."
+                  ariaLabel={`Measured thesis score and evidence quality trend for ${data.trends.scopeLabel}`}
+                />
+                {convictionTimeline.length > 0 && (
+                  <ConvictionTimelineStrip
+                    entries={convictionTimeline}
+                    showThesisTitle={!selectedThesisId}
+                    compact={true}
+                    onLogReview={() =>
+                      onDrilldown({ view: 'tracker', thesisId: defaultTrackerThesisId })
+                    }
+                    onOpenThesis={onOpenThesis}
+                  />
+                )}
+              </>
             ) : (
               <div className="rounded-2xl bg-white border border-[#E6E4DE] p-5 flex-1 flex flex-col justify-between gap-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
-                    <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
-                      CONVICTION &amp; EVIDENCE TRAJECTORY
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                        MEASURED SCORE &amp; EVIDENCE TRAJECTORY
+                      </span>
+                      {isUpdating && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/20 font-mono text-[9.5px] font-medium text-[#1D4ED8]"
+                        >
+                          <Loader2
+                            className="h-2.5 w-2.5 animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                          <span>Updating...</span>
+                        </span>
+                      )}
                     </div>
                     <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#111318] tracking-tight truncate">
                       {data.trends.scopeLabel}
@@ -1116,11 +1404,11 @@ export function InvestmentIntelligenceDashboard({
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F4F2EC] border border-[#E6E4DE] font-mono text-[10px] font-medium text-[#52525B] shrink-0">
                     <Activity className="h-3 w-3 text-[#71717A]" />
-                    <span>Insufficient History (&lt;2 Dated Points)</span>
+                    <span>No Multi-Point Numeric Series Yet</span>
                   </span>
                 </div>
 
-                {/* Real Latest Snapshot (Never Fabricates a Trend Line) */}
+                {/* Real Latest Measured Snapshot (Never Fabricates a Numeric Curve) */}
                 {data.trends.latestSnapshot && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl bg-[#FAF9F6] border border-[#EFECE6] p-3.5">
                     <div className="space-y-0.5">
@@ -1130,14 +1418,26 @@ export function InvestmentIntelligenceDashboard({
                       <div className="font-mono text-sm font-semibold text-[#111318] tabular-nums">
                         {data.trends.latestSnapshot.label}
                       </div>
-                      <div className="font-mono text-[10px] text-[#71717A]">
-                        {data.trends.latestSnapshot.date}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] text-[#71717A]">
+                          {data.trends.latestSnapshot.date}
+                        </span>
+                        {data.trends.latestSnapshot.convictionTier && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[9px] font-semibold ${
+                              convictionTierBadgeMeta(data.trends.latestSnapshot.convictionTier)
+                                .pillCls
+                            }`}
+                          >
+                            {data.trends.latestSnapshot.convictionTier} conviction
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     <div className="space-y-0.5">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#1D4ED8]">
-                        Thesis Conviction
+                        Measured Thesis Score
                       </div>
                       <div className="font-mono text-lg font-semibold text-[#111318] tabular-nums">
                         {data.trends.latestSnapshot.convictionScore !== null
@@ -1148,7 +1448,7 @@ export function InvestmentIntelligenceDashboard({
 
                     <div className="space-y-0.5">
                       <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E]">
-                        Evidence Strength
+                        Evidence Quality
                       </div>
                       <div className="font-mono text-lg font-semibold text-[#111318] tabular-nums">
                         {data.trends.latestSnapshot.evidenceStrengthScore !== null
@@ -1159,10 +1459,22 @@ export function InvestmentIntelligenceDashboard({
                   </div>
                 )}
 
+                {/* Logged Categorical Conviction Reviews Timeline (Honestly separated from numeric curves) */}
+                {convictionTimeline.length > 0 && (
+                  <ConvictionTimelineStrip
+                    entries={convictionTimeline}
+                    showThesisTitle={!selectedThesisId}
+                    onLogReview={() =>
+                      onDrilldown({ view: 'tracker', thesisId: defaultTrackerThesisId })
+                    }
+                    onOpenThesis={onOpenThesis}
+                  />
+                )}
+
                 <div className="space-y-3">
                   <p className="text-xs text-[#52525B] leading-relaxed">
                     {data.trends.insufficientHistoryReason ||
-                      'At least 2 dated persisted snapshots are required to plot a verified trajectory without interpolation.'}
+                      'No multi-point numeric score series exists in this window yet. Categorical conviction reviews and monitoring events are kept strictly separate from 0–100 measured scores; at least 2 dated thesis versions or scorecard snapshots are required to plot a numeric curve.'}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1173,7 +1485,7 @@ export function InvestmentIntelligenceDashboard({
                       }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#1E3A8A] text-white text-xs font-medium transition interactive-press"
                     >
-                      <span>Log Conviction Review in Thesis Tracker</span>
+                      <span>Log Review in Thesis Tracker</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                     {range !== 'all' && (
@@ -1204,7 +1516,7 @@ export function InvestmentIntelligenceDashboard({
                 </div>
 
                 <div className="pt-2 border-t border-[#F4F2EC] text-[10.5px] text-[#71717A]">
-                  Computed strictly from persisted thesis versions, tracker conviction logs, and dated evidence — zero interpolated history.
+                  Computed strictly from measured thesis scores &amp; quality audits — categorical conviction tiers are never converted into synthetic numbers.
                 </div>
               </div>
             )}
@@ -1247,7 +1559,7 @@ export function InvestmentIntelligenceDashboard({
                   thesisId: selectedThesisId ?? undefined,
                 })
               }
-              className="group text-left rounded-xl bg-white border border-[#E6E4DE] hover:border-[#CFCBC0] p-4 flex-1 flex flex-col justify-between gap-2.5 transition interactive-press"
+              className="group min-h-[126px] text-left rounded-xl bg-white border border-[#E6E4DE] hover:border-[#C8C4BA] hover:shadow-sm p-4 flex-1 flex flex-col justify-between gap-2.5 transition-all duration-150 interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
             >
               <div className="flex items-center justify-between gap-2 w-full">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#71717A]">
@@ -1299,7 +1611,7 @@ export function InvestmentIntelligenceDashboard({
                   thesisId: selectedThesisId ?? undefined,
                 })
               }
-              className="group text-left rounded-xl bg-white border border-[#E6E4DE] hover:border-[#CFCBC0] p-4 flex-1 flex flex-col justify-between gap-2.5 transition interactive-press"
+              className="group min-h-[126px] text-left rounded-xl bg-white border border-[#E6E4DE] hover:border-[#C8C4BA] hover:shadow-sm p-4 flex-1 flex flex-col justify-between gap-2.5 transition-all duration-150 interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
             >
               <div className="flex items-center justify-between gap-2 w-full">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#71717A]">
@@ -1350,10 +1662,10 @@ export function InvestmentIntelligenceDashboard({
               onClick={() =>
                 onDrilldown({ view: 'tracker', thesisId: defaultTrackerThesisId })
               }
-              className={`group text-left rounded-xl bg-white border p-4 flex-1 flex flex-col justify-between gap-2.5 transition interactive-press ${
+              className={`group min-h-[126px] text-left rounded-xl bg-white border p-4 flex-1 flex flex-col justify-between gap-2.5 transition-all duration-150 hover:shadow-sm interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
                 valSummary.netSignal === 'weakening'
                   ? 'border-[#B91C1C]/35 hover:border-[#B91C1C]/60'
-                  : 'border-[#E6E4DE] hover:border-[#CFCBC0]'
+                  : 'border-[#E6E4DE] hover:border-[#C8C4BA]'
               }`}
             >
               <div className="flex items-center justify-between gap-2 w-full">
@@ -1480,7 +1792,7 @@ export function InvestmentIntelligenceDashboard({
                 return (
                   <div
                     key={item.id}
-                    className="px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-[#FAF9F6]/80 transition"
+                    className={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-[#FAF9F6]/80 transition-colors ${sev.borderCls}`}
                   >
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1526,7 +1838,7 @@ export function InvestmentIntelligenceDashboard({
               })}
             </div>
 
-            {data.attentionQueue.length > 6 && (
+            {data.attentionQueue.length > 5 && (
               <div className="px-4 py-2.5 bg-[#FAF9F6] border-t border-[#EFECE6] flex justify-center">
                 <button
                   type="button"
@@ -1534,8 +1846,8 @@ export function InvestmentIntelligenceDashboard({
                   className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E3A8A] transition"
                 >
                   {showAllAttention
-                    ? 'Show top 6 alerts'
-                    : `Show all ${data.attentionQueue.length} alerts`}
+                    ? 'Show top 5 items'
+                    : `Show all ${data.attentionQueue.length} items`}
                 </button>
               </div>
             )}
@@ -1638,16 +1950,28 @@ export function InvestmentIntelligenceDashboard({
           </div>
         ) : (
           <div className="rounded-xl bg-white border border-[#E6E4DE] overflow-hidden">
-            <div className="divide-y divide-[#EFECE6]">
+            <div className="relative divide-y divide-[#EFECE6]">
+              {/* Subtle vertical timeline hairline rail */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-[23px] top-4 bottom-4 w-px bg-[#E6E4DE]"
+              />
               {visibleSignals.map((sig) => {
                 const tier = verificationTierMeta(sig.verificationTier);
+                const railDotCls = signalRailDotClass(sig.verificationTier);
                 const safeExternalUrl =
                   sig.sourceUrl && isSafeHttpUrl(sig.sourceUrl) ? sig.sourceUrl : null;
                 return (
                   <div
                     key={sig.id}
-                    className="px-4 py-3 flex flex-col md:flex-row md:items-start justify-between gap-3 hover:bg-[#FAF9F6]/70 transition"
+                    className="relative pl-11 pr-4 py-3 flex flex-col md:flex-row md:items-start justify-between gap-3 hover:bg-[#FAF9F6]/80 transition-colors duration-150"
                   >
+                    {/* Chronological Verification-Tier Timeline Dot */}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-[19px] top-[18px] h-[9px] w-[9px] rounded-full ring-[3px] ring-offset-1 ring-offset-white ${railDotCls}`}
+                    />
+
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
@@ -1741,7 +2065,7 @@ export function InvestmentIntelligenceDashboard({
               })}
             </div>
 
-            {filteredSignals.length > 8 && (
+            {filteredSignals.length > 6 && (
               <div className="px-4 py-2.5 bg-[#FAF9F6] border-t border-[#EFECE6] flex justify-center">
                 <button
                   type="button"
@@ -1749,7 +2073,7 @@ export function InvestmentIntelligenceDashboard({
                   className="text-xs font-medium text-[#1D4ED8] hover:text-[#1E3A8A] transition"
                 >
                   {showAllSignals
-                    ? 'Show latest 8 signals'
+                    ? 'Show latest 6 signals'
                     : `Show all ${filteredSignals.length} signals`}
                 </button>
               </div>
@@ -1761,7 +2085,7 @@ export function InvestmentIntelligenceDashboard({
       {/* SECTION 05 — ACTIVE THESIS PORTFOLIO (Compact Institutional Table) */}
       <section aria-labelledby="dash-sec-portfolio" className="space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-baseline gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2
               id="dash-sec-portfolio"
               className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#111318]"
@@ -1772,6 +2096,28 @@ export function InvestmentIntelligenceDashboard({
               {visiblePortfolio.length} of {data.portfolio.length}{' '}
               {data.portfolio.length === 1 ? 'thesis' : 'theses'}
             </span>
+            {pinFeedback && (
+              <span
+                ref={pinConfirmRef}
+                role="status"
+                aria-live="polite"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-medium ${
+                  pinFeedback.action === 'pinned'
+                    ? 'bg-[#B45309]/[0.08] border-[#B45309]/25 text-[#B45309]'
+                    : 'bg-[#F4F2EC] border-[#E6E4DE] text-[#52525B]'
+                }`}
+              >
+                <Star
+                  className={`h-2.5 w-2.5 ${
+                    pinFeedback.action === 'pinned'
+                      ? 'fill-[#B45309] text-[#B45309]'
+                      : 'text-[#71717A]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{pinFeedback.label}</span>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1911,7 +2257,7 @@ export function InvestmentIntelligenceDashboard({
                     return (
                       <tr
                         key={row.id}
-                        className="hover:bg-[#FAF9F6]/80 transition-colors align-top"
+                        className="group hover:bg-[#FAF9F6]/90 transition-colors duration-150 align-top"
                       >
                         <td className="py-3 pl-3 pr-1">
                           <button
@@ -1921,10 +2267,10 @@ export function InvestmentIntelligenceDashboard({
                               isPinned ? `Unpin ${row.title}` : `Pin ${row.title}`
                             }
                             aria-pressed={isPinned}
-                            className="p-1 rounded-md hover:bg-[#F1EFE9] transition interactive-press"
+                            className="p-1 rounded-md hover:bg-[#F1EFE9] transition interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
                           >
                             <Star
-                              className={`h-3.5 w-3.5 ${
+                              className={`h-3.5 w-3.5 transition-colors ${
                                 isPinned
                                   ? 'fill-[#B45309] text-[#B45309]'
                                   : 'text-[#CBD5E1] hover:text-[#71717A]'
@@ -1939,7 +2285,7 @@ export function InvestmentIntelligenceDashboard({
                               <button
                                 type="button"
                                 onClick={() => onOpenThesis(row.id)}
-                                className="font-medium text-[#111318] hover:text-[#1D4ED8] text-left leading-snug transition"
+                                className="font-medium text-[#111318] hover:text-[#1D4ED8] text-left leading-snug transition focus-visible:outline-none focus-visible:underline"
                               >
                                 {row.title}
                               </button>
@@ -1968,10 +2314,24 @@ export function InvestmentIntelligenceDashboard({
                         </td>
 
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-mono text-xs font-semibold text-[#111318] tabular-nums">
-                            {row.convictionScore !== null
-                              ? `${row.convictionScore}/100`
-                              : row.convictionLabel}
+                          <div className="text-xs leading-snug flex items-center gap-1">
+                            {row.convictionScore !== null ? (
+                              <>
+                                <span className="font-mono font-semibold text-[#111318] tabular-nums">
+                                  {row.convictionScore}
+                                </span>
+                                <span className="text-[#A1A1AA]" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="font-medium text-[#3F3F46]">
+                                  {row.convictionLabel}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="font-medium text-[#3F3F46]">
+                                {row.convictionLabel}
+                              </span>
+                            )}
                           </div>
                           <div className={`text-[11px] font-medium ${verdict.cls}`}>
                             {verdict.label}
@@ -2012,11 +2372,23 @@ export function InvestmentIntelligenceDashboard({
 
                         <td className="py-3 px-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium ${directionBadgeStyle(
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium ${directionBadgeStyle(
                               row.direction
                             )}`}
                           >
-                            {row.direction}
+                            {row.direction === 'Strengthening' && (
+                              <TrendingUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            {row.direction === 'Weakening' && (
+                              <TrendingDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            {row.direction === 'Stable' && (
+                              <Minus className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            )}
+                            {row.direction === 'Under Review' && (
+                              <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{row.direction}</span>
                           </span>
                         </td>
 
@@ -2030,7 +2402,7 @@ export function InvestmentIntelligenceDashboard({
                             onClick={() =>
                               onDrilldown({ view: 'tracker', thesisId: row.id })
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#111318] border border-[#E2DFD7] hover:border-[#111318] text-[11px] font-medium text-[#111318] hover:text-white transition interactive-press"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#111318] border border-[#E2DFD7] hover:border-[#111318] text-[11px] font-medium text-[#111318] hover:text-white transition interactive-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
                           >
                             <Compass className="h-3 w-3" />
                             <span>Tracker</span>

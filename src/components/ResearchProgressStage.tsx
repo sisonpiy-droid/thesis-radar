@@ -14,6 +14,7 @@ import {
   Check,
   Loader2,
   RotateCcw,
+  ShieldCheck,
   Square,
   X,
 } from 'lucide-react';
@@ -75,6 +76,20 @@ export function ResearchProgressStage({
   const completedCount = useMemo(
     () => steps.filter((s) => s.status === 'completed').length,
     [steps]
+  );
+  const failedCount = useMemo(
+    () => steps.filter((s) => s.status === 'failed').length,
+    [steps]
+  );
+  const activeCount = useMemo(
+    () => (isStreaming ? steps.filter((s) => s.status === 'running').length : 0),
+    [isStreaming, steps]
+  );
+  const queuedCount = useMemo(
+    () =>
+      steps.filter((s) => s.status === 'pending' || (!isStreaming && s.status === 'running'))
+        .length,
+    [isStreaming, steps]
   );
   const failedStep = useMemo(() => steps.find((s) => s.status === 'failed'), [steps]);
   const runningStep = useMemo(() => steps.find((s) => s.status === 'running'), [steps]);
@@ -200,6 +215,12 @@ export function ResearchProgressStage({
               >
                 {isCompleted ? 'Ready' : isPartialOrFailed ? 'Stopped' : 'Live'}
               </span>
+              {isStreaming && runId && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F766E]/[0.07] border border-[#0F766E]/20 text-[10.5px] font-medium text-[#0F766E]">
+                  <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>Safe to navigate away · persisted in background</span>
+                </span>
+              )}
             </div>
             <div className="font-mono text-[10.5px] text-[#71717A] tabular-nums mt-0.5">
               {runningStep && isStreaming
@@ -208,6 +229,55 @@ export function ResearchProgressStage({
               {' · '}
               Elapsed {formatDuration(elapsedMs)}
               {runId ? ` · run:${runId.slice(0, 12)}` : ''}
+            </div>
+            {/* Explicit Authoritative Stage-Count Summary Pills (Zero Fabricated Percentages) */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium tabular-nums ${
+                  completedCount > 0
+                    ? 'bg-[#0F766E]/[0.07] border-[#0F766E]/20 text-[#0F766E]'
+                    : 'bg-white border-[#E6E4DE] text-[#71717A]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    completedCount > 0 ? 'bg-[#0F766E]' : 'bg-[#CBD5E1]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{completedCount} completed</span>
+              </span>
+
+              {isStreaming && activeCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border bg-[#1D4ED8]/[0.07] border-[#1D4ED8]/20 font-mono text-[10px] font-medium text-[#1D4ED8] tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#1D4ED8]" aria-hidden="true" />
+                  <span>{activeCount} active</span>
+                </span>
+              )}
+
+              {queuedCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border bg-white border-[#E6E4DE] font-mono text-[10px] font-medium text-[#52525B] tabular-nums">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#94A3B8]" aria-hidden="true" />
+                  <span>{queuedCount} queued</span>
+                </span>
+              )}
+
+              {isPartialOrFailed && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium tabular-nums ${
+                    failedCount > 0
+                      ? 'bg-[#B91C1C]/[0.08] border-[#B91C1C]/25 text-[#B91C1C]'
+                      : 'bg-[#B45309]/[0.08] border-[#B45309]/25 text-[#B45309]'
+                  }`}
+                >
+                  <AlertTriangle className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {failedCount > 0
+                      ? `${failedCount} failed · warnings/partial`
+                      : 'Stopped · warnings/partial'}
+                  </span>
+                </span>
+              )}
             </div>
           </div>
         </div>

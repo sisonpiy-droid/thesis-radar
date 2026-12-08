@@ -23,11 +23,26 @@ export async function GET(req: NextRequest) {
     const range = parseDashboardTimeRange(searchParams?.get('range'));
     const rawThesisId = searchParams?.get('thesisId');
     const thesisId = rawThesisId && rawThesisId.trim().length > 0 ? rawThesisId.trim() : null;
+    const rawRefresh = searchParams?.get('refresh')?.trim().toLowerCase();
+    const forceRefresh = rawRefresh === '1' || rawRefresh === 'true';
 
-    const data = await getDashboardIntelligence(principal, { range, thesisId });
+    const t0 = performance.now();
+    const data = await getDashboardIntelligence(principal, {
+      range,
+      thesisId,
+      forceRefresh,
+    });
+    const computeMs =
+      typeof data.telemetry?.computeMs === 'number' && Number.isFinite(data.telemetry.computeMs)
+        ? data.telemetry.computeMs
+        : Math.max(0, Math.round((performance.now() - t0) * 10) / 10);
+
     return NextResponse.json(data, {
       status: 200,
-      headers: PRIVATE_NO_STORE_HEADERS,
+      headers: {
+        ...PRIVATE_NO_STORE_HEADERS,
+        'Server-Timing': `dash;dur=${computeMs}`,
+      },
     });
   } catch (err) {
     const message =

@@ -7,22 +7,23 @@
 //   - Strict 3-gate High-Conviction qualification (never equates raw AI score with conviction)
 
 import {
+  COMMERCIAL_SIGNAL_RECORD_TYPE,
   INDIA_COMMERCIAL_CHANNELS,
   computeObservationFreshness,
   inferSignalNature,
-  listCommercialSignalProfiles,
   selectAuthoritativeChannelObservation,
   type CommercialSignalObservation,
   type CommercialSignalProfile,
 } from '@/lib/modules/commercialSignals';
 import {
-  listDealRooms,
+  DEAL_ROOM_RECORD_TYPE,
+  computeAuthoritativeMetrics,
   type DealDocumentKind,
   type DealRoomRecord,
 } from '@/lib/modules/dealIntelligence';
 import { normalizeCompanySlug, normalizeWebsiteHostname } from '@/lib/modules/sharedIntelligence';
-import { listDomainRecords } from '@/lib/platform/store';
-import type { RequestPrincipal } from '@/lib/platform/types';
+import { getOrgCacheEpoch, listDomainRecordsBatch } from '@/lib/platform/store';
+import type { DomainRecordRow, RequestPrincipal } from '@/lib/platform/types';
 import { isSafeHttpUrl } from '@/lib/platform/uploadGuard';
 import {
   classifySourceFreshness,
@@ -33,12 +34,13 @@ import {
   listThesisEvolutionEvents,
   type ThesisEvolutionEventV4,
 } from '@/lib/radar/thesisEvolutionV4';
-import { listOrgTheses } from '@/lib/radar/thesisGenerator';
+import { THESIS_RECORD_TYPE } from '@/lib/radar/thesisGenerator';
 import {
   TRACKER_RECORD_TYPE,
   conditionKey,
   deriveThesisStatus,
   emptyTracker,
+  type Conviction,
   type ThesisStatus,
   type TrackerRecord,
 } from '@/lib/radar/thesisTracker';
@@ -91,8 +93,17 @@ export interface DashboardTrendPoint {
   date: string;
   label: string;
   convictionScore: number | null;
+  convictionTier?: Conviction | null;
   evidenceStrengthScore: number | null;
   sourceNote: string;
+}
+
+export interface DashboardConvictionTimelineEntry {
+  date: string;
+  thesisId: string;
+  thesisTitle: string;
+  conviction: Conviction;
+  note: string;
 }
 
 export interface DashboardTrendMarker {
@@ -169,14 +180,17 @@ export interface DashboardIntelligenceResponse {
   trends: {
     scopeLabel: string;
     hasSufficientHistory: boolean;
+    hasNumericTrendSeries: boolean;
     insufficientHistoryReason: string | null;
     latestSnapshot: {
       date: string;
       convictionScore: number | null;
+      convictionTier?: Conviction | null;
       evidenceStrengthScore: number | null;
       label: string;
     } | null;
     points: DashboardTrendPoint[];
+    convictionTimeline: DashboardConvictionTimelineEntry[];
     markers: DashboardTrendMarker[];
     whatChangedBullets: string[];
     marketMomentum: {
@@ -206,6 +220,10 @@ export interface DashboardIntelligenceResponse {
   attentionQueue: DashboardAttentionItem[];
   recentSignals: DashboardSignalItem[];
   portfolio: DashboardPortfolioRow[];
+  telemetry?: {
+    computeMs: number;
+    cached: boolean;
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -299,29 +317,37 @@ function formatDeltaLabel(delta: number | null, range: DashboardTimeRange): stri
   return `${delta > 0 ? '+' : ''}${delta} vs prior ${range}`;
 }
 
-function mapConvictionLabelToScore(raw?: string | null): number | null {
+const CONVICTION_ORDINAL: Record<Conviction, number> = {
+  Low: 1,
+  Medium: 2,
+  High: 3,
+};
+
+function extractCategoricalConvictionLabel(raw?: string | null): Conviction | null {
   if (!raw || typeof raw !== 'string') return null;
   const lower = raw.trim().toLowerCase();
   if (!lower) return null;
-  if (lower === 'high' || /^high\b/.test(lower) || lower === 'investable_high_conviction') return 85;
+  if (lower === 'high' || /^high\b/.test(lower) || lower === 'investable_high_conviction') {
+    return 'High';
+  }
   if (
     lower === 'medium' ||
     /^(medium|moderate|conditional|selective)\b/.test(lower) ||
-    lower === 'investable_conditional'
+    lower === 'investable_conditional' ||
+    lower === 'monitor_only'
   ) {
-    return 62;
+    return 'Medium';
   }
   if (
     lower === 'low' ||
     /^(low|very\s+low|pass|not_investable|broken)\b/.test(lower) ||
     lower === 'not_investable'
   ) {
-    return 35;
+    return 'Low';
   }
-  if (lower === 'monitor_only') return 48;
-  if (/\bhigh\s+conviction\b/.test(lower)) return 85;
-  if (/\b(moderate|medium|conditional)\b/.test(lower)) return 62;
-  if (/\b(low|very\s+low|not\s+investable|do\s+not\s+invest)\b/.test(lower)) return 35;
+  if (/\bhigh\s+conviction\b/.test(lower)) return 'High';
+  if (/\b(moderate|medium|conditional)\b/.test(lower)) return 'Medium';
+  if (/\b(low|very\s+low|not\s+investable|do\s+not\s+invest)\b/.test(lower)) return 'Low';
   return null;
 }
 
@@ -351,32 +377,6 @@ function classifyEvolutionImpact(event: ThesisEvolutionEventV4): 'supports' | 'c
     return 'supports';
   }
   return 'neutral';
-}
-
-function sourceCategoryEvidenceScore(category: string): number {
-  switch (category) {
-    case 'regulatory_filings':
-    case 'public_company_disclosures':
-    case 'primary_fieldwork_uploads':
-      return 85;
-    case 'government_statistics':
-    case 'academic_research':
-    case 'patents_ip':
-    case 'pricing_channel_checks':
-    case 'litigation_enforcement_records':
-      return 76;
-    case 'industry_trade_associations':
-    case 'supply_chain_import_export':
-    case 'ecommerce_marketplaces':
-    case 'quick_commerce_retail':
-    case 'customer_reviews_sentiment':
-      return 64;
-    case 'press_releases_syndication':
-    case 'social_community_signals':
-      return 42;
-    default:
-      return 56;
-  }
 }
 
 function sourceCategoryVerificationTier(
@@ -409,15 +409,6 @@ function commercialObsVerificationTier(
     return 'unverified';
   }
   return 'public_proxy';
-}
-
-function commercialObsEvidenceScore(obs: CommercialSignalObservation): number {
-  if (obs.origin === 'analyst_verified_manual') {
-    return obs.confidence === 'high' ? 88 : obs.confidence === 'medium' ? 76 : 62;
-  }
-  const nature = inferSignalNature(obs);
-  if (nature === 'pr_self_reported' || obs.confidence === 'low') return 40;
-  return 55;
 }
 
 function dealDocKindLabel(kind: DealDocumentKind): string {
@@ -536,18 +527,104 @@ interface UnifiedCompanyEntity {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Short Strictly Tenant+Role+Rooms+Epoch Scoped TTL Cache                    */
+/* -------------------------------------------------------------------------- */
+
+const DASHBOARD_CACHE_TTL_MS = 15_000;
+const DASHBOARD_CACHE_MAX_ENTRIES = 120;
+
+interface DashboardCacheEntry {
+  expiresAt: number;
+  payload: DashboardIntelligenceResponse;
+}
+
+const dashboardIntelligenceCache = new Map<string, DashboardCacheEntry>();
+
+function buildDashboardCacheKey(
+  principal: Pick<RequestPrincipal, 'orgId' | 'role' | 'restrictedRoomIds'>,
+  orgEpoch: number,
+  range: DashboardTimeRange,
+  thesisId: string
+): string {
+  const sortedRooms = [...(principal.restrictedRoomIds ?? [])].sort().join(',');
+  return `${principal.orgId}|${principal.role}|${sortedRooms}|${orgEpoch}|${range}|${thesisId}`;
+}
+
+function readDashboardCache(key: string, nowEpochMs: number): DashboardIntelligenceResponse | null {
+  const entry = dashboardIntelligenceCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= nowEpochMs) {
+    dashboardIntelligenceCache.delete(key);
+    return null;
+  }
+  return entry.payload;
+}
+
+function writeDashboardCache(
+  key: string,
+  payload: DashboardIntelligenceResponse,
+  nowEpochMs: number
+): void {
+  if (dashboardIntelligenceCache.size >= DASHBOARD_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of dashboardIntelligenceCache.entries()) {
+      if (v.expiresAt <= nowEpochMs) {
+        dashboardIntelligenceCache.delete(k);
+      }
+    }
+  }
+  while (dashboardIntelligenceCache.size >= DASHBOARD_CACHE_MAX_ENTRIES) {
+    const oldestKey = dashboardIntelligenceCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    dashboardIntelligenceCache.delete(oldestKey);
+  }
+  dashboardIntelligenceCache.set(key, {
+    expiresAt: nowEpochMs + DASHBOARD_CACHE_TTL_MS,
+    payload,
+  });
+}
+
+function measureElapsedMs(startedAt: number): number {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 10) / 10);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Main Aggregation Engine                                                    */
 /* -------------------------------------------------------------------------- */
 
 export async function getDashboardIntelligence(
   principal: RequestPrincipal,
-  opts?: { range?: DashboardTimeRange; thesisId?: string | null; now?: Date }
+  opts?: {
+    range?: DashboardTimeRange;
+    thesisId?: string | null;
+    now?: Date;
+    forceRefresh?: boolean;
+  }
 ): Promise<DashboardIntelligenceResponse> {
+  const startedAt = performance.now();
+  const range = parseDashboardTimeRange(opts?.range);
+  const normalizedThesisId = opts?.thesisId?.trim() || '';
+  const hasCustomNow = opts?.now !== undefined;
+  const bypassCache = opts?.forceRefresh === true || hasCustomNow;
+  const orgEpochBefore = getOrgCacheEpoch(principal.orgId);
+  const cacheKey = buildDashboardCacheKey(principal, orgEpochBefore, range, normalizedThesisId);
+
+  if (!bypassCache) {
+    const cached = readDashboardCache(cacheKey, Date.now());
+    if (cached) {
+      return {
+        ...cached,
+        telemetry: {
+          computeMs: measureElapsedMs(startedAt),
+          cached: true,
+        },
+      };
+    }
+  }
+
   const nowDate = opts?.now ?? new Date();
   const nowMs = nowDate.getTime();
   const nowIso = nowDate.toISOString();
   const referenceYear = nowDate.getUTCFullYear();
-  const range = parseDashboardTimeRange(opts?.range);
   const windowMs = rangeWindowMs(range);
   const currentStartMs = windowMs !== null ? nowMs - windowMs : null;
   const prevStartMs = windowMs !== null ? nowMs - 2 * windowMs : null;
@@ -578,22 +655,59 @@ export async function getDashboardIntelligence(
     return ms >= prevStartMs && ms < currentStartMs;
   };
 
-  // 1. SINGLE PARALLEL DATA LOAD — ZERO N+1 LOOPS
-  const [
-    orgTheses,
-    companyProfiles,
-    commercialProfiles,
-    dealRooms,
-    evolutionResult,
-    trackerRows,
-  ] = await Promise.all([
-    listOrgTheses(principal),
+  // 1. SINGLE PARALLEL RTT WAVE — ONE batched domain_records query + profiles + evolution (ZERO N+1, ZERO pg.Pool contention)
+  const [domainBatch, companyProfiles, evolutionResult] = await Promise.all([
+    listDomainRecordsBatch(principal, [
+      THESIS_RECORD_TYPE,
+      COMMERCIAL_SIGNAL_RECORD_TYPE,
+      DEAL_ROOM_RECORD_TYPE,
+      TRACKER_RECORD_TYPE,
+    ]),
     listCompanyProfiles(principal),
-    listCommercialSignalProfiles(principal),
-    listDealRooms(principal),
     listThesisEvolutionEvents(principal).catch(() => ({ events: [], pendingProposals: [] })),
-    listDomainRecords<TrackerRecord>(principal, TRACKER_RECORD_TYPE),
   ]);
+
+  const orgTheses: ThesisDocument[] = (domainBatch[THESIS_RECORD_TYPE] ?? []).map(
+    (r) => r.payload as unknown as ThesisDocument
+  );
+
+  const commercialProfiles: CommercialSignalProfile[] = (
+    domainBatch[COMMERCIAL_SIGNAL_RECORD_TYPE] ?? []
+  )
+    .map((r) => {
+      const profile = r.payload as unknown as CommercialSignalProfile;
+      return {
+        ...profile,
+        observations: (profile.observations ?? []).map((obs) => ({
+          ...obs,
+          signalNature: inferSignalNature(obs),
+          freshness: computeObservationFreshness(obs, nowMs),
+        })),
+        version: r.version,
+        updatedAt: r.updatedAt,
+      };
+    })
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+  const dealRooms: DealRoomRecord[] = (domainBatch[DEAL_ROOM_RECORD_TYPE] ?? [])
+    .map((r) => {
+      const room = r.payload as unknown as DealRoomRecord;
+      return {
+        ...room,
+        authoritativeMetrics:
+          room.authoritativeMetrics ??
+          computeAuthoritativeMetrics(room.documents ?? [], room.extractedMetrics ?? []),
+        reconciliationNotes: room.reconciliationNotes ?? [],
+        killFlags: room.killFlags ?? [],
+        version: r.version,
+        updatedAt: r.updatedAt,
+      };
+    })
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+  const trackerRows = (domainBatch[TRACKER_RECORD_TYPE] ?? []) as unknown as Array<
+    DomainRecordRow<TrackerRecord>
+  >;
 
   // 2. STRICT BENCHMARK CONTEXT & RESTRICTED-ROOM ISOLATION
   const usingReferenceBenchmarkContext = orgTheses.length === 0;
@@ -731,18 +845,30 @@ export async function getDashboardIntelligence(
       thesis.v4Assassination?.investabilityVerdict ??
       'investable_conditional';
 
-    // Deterministic conviction score for this thesis
+    // Deterministic measured numeric score (ONLY genuine numeric thesis scores — NEVER categorical-to-numeric fabrication)
     const latestConvEntry =
       tracker.convictionLog.length > 0
         ? tracker.convictionLog[tracker.convictionLog.length - 1]
         : null;
-    let convictionScore: number | null = null;
-    let convictionLabel = 'Unrated';
 
-    if (latestConvEntry) {
-      convictionScore = mapConvictionLabelToScore(latestConvEntry.conviction);
-      convictionLabel = latestConvEntry.conviction;
-    } else if (thesis.v5MandateAlignment && qualityAudit) {
+    const currentScorecardNums = (thesis.scorecard ?? [])
+      .map((s) => s.currentScore)
+      .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    const currentScorecardAvg =
+      currentScorecardNums.length > 0
+        ? clamp(
+            (currentScorecardNums.reduce((acc, n) => acc + n, 0) / currentScorecardNums.length) * 10
+          )
+        : null;
+
+    let convictionScore: number | null = null;
+    if (
+      thesis.v5MandateAlignment &&
+      typeof thesis.v5MandateAlignment.overallFitScore === 'number' &&
+      Number.isFinite(thesis.v5MandateAlignment.overallFitScore) &&
+      qualityAudit &&
+      Number.isFinite(qualityAudit.overallQualityScore)
+    ) {
       const rawComposite = Math.round(
         thesis.v5MandateAlignment.overallFitScore * 0.5 + qualityAudit.overallQualityScore * 0.5
       );
@@ -757,14 +883,41 @@ export async function getDashboardIntelligence(
         adjusted = Math.min(adjusted, 55);
       }
       convictionScore = adjusted;
-      convictionLabel = scoreToConvictionLabel(adjusted);
-    } else {
-      const fromText =
-        mapConvictionLabelToScore(thesis.executiveSummary?.convictionLevel) ??
-        mapConvictionLabelToScore(investabilityVerdict);
-      convictionScore =
-        status.state === 'broken' && fromText !== null ? Math.min(fromText, 35) : fromText;
+    } else if (currentScorecardAvg !== null) {
+      let adjusted = currentScorecardAvg;
+      if (status.state === 'broken' || investabilityVerdict === 'not_investable') {
+        adjusted = Math.min(adjusted, 35);
+      } else if (investabilityVerdict === 'monitor_only') {
+        adjusted = Math.min(adjusted, 55);
+      }
+      convictionScore = adjusted;
+    } else if (
+      thesis.v5QualityAudit &&
+      typeof thesis.v5QualityAudit.overallQualityScore === 'number' &&
+      Number.isFinite(thesis.v5QualityAudit.overallQualityScore)
+    ) {
+      let adjusted = clamp(thesis.v5QualityAudit.overallQualityScore);
+      if (status.state === 'broken' || investabilityVerdict === 'not_investable') {
+        adjusted = Math.min(adjusted, 35);
+      } else if (investabilityVerdict === 'monitor_only') {
+        adjusted = Math.min(adjusted, 55);
+      }
+      convictionScore = adjusted;
+    }
+
+    // Strictly categorical convictionLabel (analyst tracker log > broken/not_investable > score tier > extracted text > Unrated)
+    let convictionLabel: string;
+    if (latestConvEntry) {
+      convictionLabel = latestConvEntry.conviction;
+    } else if (status.state === 'broken' || investabilityVerdict === 'not_investable') {
+      convictionLabel = 'Low';
+    } else if (convictionScore !== null) {
       convictionLabel = scoreToConvictionLabel(convictionScore);
+    } else {
+      convictionLabel =
+        extractCategoricalConvictionLabel(thesis.executiveSummary?.convictionLevel) ??
+        extractCategoricalConvictionLabel(investabilityVerdict) ??
+        'Unrated';
     }
 
     // Evidence freshness from canonical classifySourceFreshness(ev.period)
@@ -1445,7 +1598,7 @@ export async function getDashboardIntelligence(
         ? globalUndatedCount > 0
           ? `${globalUndatedCount} undated source(s) · no dated evidence`
           : 'No dated evidence recorded yet'
-        : `${globalFreshCount}/${globalDatedTotal} fresh${globalStaleCount > 0 ? ` · ${globalStaleCount} stale` : ''}${usingReferenceBenchmarkContext ? ' · benchmark' : ''}`,
+        : `${globalFreshCount}/${globalDatedTotal} fresh${globalAgingCount > 0 ? ` · ${globalAgingCount} aging` : ''}${globalStaleCount > 0 || globalAgingCount > 0 ? ` · ${globalStaleCount} stale` : ''}${usingReferenceBenchmarkContext ? ' · benchmark' : ''}`,
     delta: null,
     deltaLabel: null,
     status:
@@ -1473,10 +1626,11 @@ export async function getDashboardIntelligence(
     kpiEvidenceFreshness,
   ];
 
-  // 6. THESIS TRENDS — CHRONOLOGICAL REAL PERSISTED SNAPSHOTS ONLY (ZERO SYNTHETIC POINTS)
+  // 6. THESIS TRENDS — CHRONOLOGICAL REAL PERSISTED SNAPSHOTS ONLY (ZERO SYNTHETIC POINTS, ZERO CATEGORICAL-TO-NUMERIC FABRICATION)
   interface RawTrendSample {
     date: string; // YYYY-MM-DD
     convictionScore: number | null;
+    convictionTier: Conviction | null;
     evidenceStrengthScore: number | null;
     sourceNote: string;
   }
@@ -1490,22 +1644,32 @@ export async function getDashboardIntelligence(
 
   const allRawSamples: RawTrendSample[] = [];
   const rawMarkerCandidates: RawMarkerCandidate[] = [];
+  const convictionTimeline: DashboardConvictionTimelineEntry[] = [];
 
   for (const thesis of scopedTheses) {
     const ctx = thesisContextMap.get(thesis.id)!;
     const tracker = ctx.tracker;
 
-    // 6a. Tracker conviction log entries (exact analyst-dated conviction history)
+    // 6a. Tracker conviction log entries (strictly categorical — NEVER mapped to fabricated 85/62/35 numeric scores!)
     for (const entry of tracker.convictionLog) {
       const day = toIsoDay(entry.date);
       if (!day) continue;
-      const score = mapConvictionLabelToScore(entry.conviction);
       allRawSamples.push({
         date: day,
-        convictionScore: score,
+        convictionScore: null,
+        convictionTier: entry.conviction,
         evidenceStrengthScore: null,
         sourceNote: `Conviction logged (${entry.conviction}) — ${thesis.title}: ${entry.note.slice(0, 110)}`,
       });
+      if (isInCurrentWindow(day)) {
+        convictionTimeline.push({
+          date: day,
+          thesisId: thesis.id,
+          thesisTitle: thesis.title,
+          conviction: entry.conviction,
+          note: entry.note,
+        });
+      }
       rawMarkerCandidates.push({
         date: day,
         title: `${thesis.title}: ${entry.conviction} conviction`,
@@ -1515,7 +1679,7 @@ export async function getDashboardIntelligence(
       });
     }
 
-    // 6b. Thesis versionHistory snapshots
+    // 6b. Thesis versionHistory snapshots (ONLY genuine numerical measured scores)
     const versions = Array.isArray(thesis.versionHistory) ? thesis.versionHistory : [];
     const v1Scores = (thesis.scorecard ?? [])
       .map((s) => s.v1Score)
@@ -1537,16 +1701,15 @@ export async function getDashboardIntelligence(
           convScore = ctx.convictionScore;
           evScore = ctx.qualityAudit.overallQualityScore;
         } else if (snap.version === 1) {
-          convScore =
-            mapConvictionLabelToScore(thesis.v4Assassination?.priorConviction) ??
-            v1ScorecardAvg ??
-            null;
+          // Strictly genuine v1 numerical scorecard average — NEVER map priorConviction text to 85/62/35
+          convScore = v1ScorecardAvg;
           evScore = v1ScorecardAvg;
         }
 
         allRawSamples.push({
           date: day,
           convictionScore: convScore,
+          convictionTier: null,
           evidenceStrengthScore: evScore,
           sourceNote: `Thesis v${snap.version} (${thesis.title}): ${(snap.diffSummary || snap.changeReason).slice(0, 110)}`,
         });
@@ -1568,6 +1731,7 @@ export async function getDashboardIntelligence(
         allRawSamples.push({
           date: baseDay,
           convictionScore: ctx.convictionScore,
+          convictionTier: null,
           evidenceStrengthScore: ctx.qualityAudit.overallQualityScore,
           sourceNote: `Thesis v${thesis.version} baseline (${thesis.title})`,
         });
@@ -1577,6 +1741,7 @@ export async function getDashboardIntelligence(
         allRawSamples.push({
           date: updatedDay,
           convictionScore: ctx.convictionScore,
+          convictionTier: null,
           evidenceStrengthScore: ctx.qualityAudit.overallQualityScore,
           sourceNote: `Thesis revision log updated (${thesis.revisionLog.length} item(s)) — ${thesis.title}`,
         });
@@ -1605,7 +1770,7 @@ export async function getDashboardIntelligence(
     }
   }
 
-  // 6d. Dated Thesis Evolution Events
+  // 6d. Dated Thesis Evolution Events (dated timeline events + markers ONLY — ZERO invented numeric evidenceStrengthScore!)
   for (const ev of scopedEvents) {
     const day = toIsoDay(ev.createdAt);
     if (!day) continue;
@@ -1614,7 +1779,8 @@ export async function getDashboardIntelligence(
     allRawSamples.push({
       date: day,
       convictionScore: null,
-      evidenceStrengthScore: sourceCategoryEvidenceScore(ev.sourceCategory),
+      convictionTier: null,
+      evidenceStrengthScore: null,
       sourceNote: `Monitoring event (${ev.sourceCategory}, ${ev.materiality}) — ${parentTitle}: ${ev.whatChanged.slice(0, 100)}`,
     });
     rawMarkerCandidates.push({
@@ -1626,7 +1792,7 @@ export async function getDashboardIntelligence(
     });
   }
 
-  // 6e. Dated observed Commercial Signal checks
+  // 6e. Dated observed Commercial Signal checks (dated timeline events + markers ONLY — ZERO invented numeric evidenceStrengthScore!)
   for (const cp of scopedCommercialProfiles) {
     for (const obs of cp.observations ?? []) {
       if (obs.status !== 'observed') continue;
@@ -1635,7 +1801,8 @@ export async function getDashboardIntelligence(
       allRawSamples.push({
         date: day,
         convictionScore: null,
-        evidenceStrengthScore: commercialObsEvidenceScore(obs),
+        convictionTier: null,
+        evidenceStrengthScore: null,
         sourceNote: `Commercial signal (${obs.channelLabel}, ${obs.origin === 'analyst_verified_manual' ? 'analyst verified' : 'public proxy'}) — ${cp.companyName}`,
       });
       if (obs.origin === 'analyst_verified_manual') {
@@ -1650,20 +1817,25 @@ export async function getDashboardIntelligence(
     }
   }
 
+  convictionTimeline.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.thesisTitle.localeCompare(b.thesisTitle)
+  );
+
   // Collapse samples by ISO calendar day cleanly
   const collapseByDay = (samples: RawTrendSample[]): DashboardTrendPoint[] => {
     const byDay = new Map<
       string,
-      { convs: number[]; evs: number[]; notes: string[] }
+      { convs: number[]; evs: number[]; tier: Conviction | null; notes: string[] }
     >();
     for (const s of samples) {
       let bucket = byDay.get(s.date);
       if (!bucket) {
-        bucket = { convs: [], evs: [], notes: [] };
+        bucket = { convs: [], evs: [], tier: null, notes: [] };
         byDay.set(s.date, bucket);
       }
       if (s.convictionScore !== null) bucket.convs.push(s.convictionScore);
       if (s.evidenceStrengthScore !== null) bucket.evs.push(s.evidenceStrengthScore);
+      if (s.convictionTier !== null) bucket.tier = s.convictionTier;
       if (bucket.notes.length < 3 && !bucket.notes.includes(s.sourceNote)) {
         bucket.notes.push(s.sourceNote);
       }
@@ -1678,6 +1850,7 @@ export async function getDashboardIntelligence(
           bucket.convs.length > 0
             ? Math.round(bucket.convs.reduce((a, b) => a + b, 0) / bucket.convs.length)
             : null,
+        convictionTier: bucket.tier,
         evidenceStrengthScore:
           bucket.evs.length > 0
             ? Math.round(bucket.evs.reduce((a, b) => a + b, 0) / bucket.evs.length)
@@ -1690,6 +1863,10 @@ export async function getDashboardIntelligence(
   const inRangeSamples = allRawSamples.filter((s) => isInCurrentWindow(s.date));
   const points = collapseByDay(inRangeSamples);
   const hasSufficientHistory = points.length >= 2;
+  const numericConvictionPointsCount = points.filter((p) => p.convictionScore !== null).length;
+  const numericEvidencePointsCount = points.filter((p) => p.evidenceStrengthScore !== null).length;
+  const hasNumericTrendSeries =
+    numericConvictionPointsCount >= 2 || numericEvidencePointsCount >= 2;
 
   const latestSourcePoint =
     points.length > 0
@@ -1702,6 +1879,7 @@ export async function getDashboardIntelligence(
     ? {
         date: latestSourcePoint.date,
         convictionScore: latestSourcePoint.convictionScore,
+        convictionTier: latestSourcePoint.convictionTier ?? null,
         evidenceStrengthScore: latestSourcePoint.evidenceStrengthScore,
         label: latestSourcePoint.label,
       }
@@ -2650,17 +2828,15 @@ export async function getDashboardIntelligence(
     );
     thesisChallenges += linkedTrippedKills + linkedHighContras;
 
-    // Check conviction log trajectory if >= 2 entries exist
+    // Check categorical conviction log trajectory if >= 2 entries exist (strictly ordinal: Low < Medium < High)
     let convictionDeltaSign = 0;
     if (ctx.tracker.convictionLog.length >= 2) {
-      const prevConv = mapConvictionLabelToScore(
-        ctx.tracker.convictionLog[ctx.tracker.convictionLog.length - 2].conviction
-      );
-      const currConv = mapConvictionLabelToScore(
-        ctx.tracker.convictionLog[ctx.tracker.convictionLog.length - 1].conviction
-      );
-      if (prevConv !== null && currConv !== null) {
-        convictionDeltaSign = currConv > prevConv ? 1 : currConv < prevConv ? -1 : 0;
+      const prevTier = ctx.tracker.convictionLog[ctx.tracker.convictionLog.length - 2].conviction;
+      const currTier = ctx.tracker.convictionLog[ctx.tracker.convictionLog.length - 1].conviction;
+      const prevRank = CONVICTION_ORDINAL[prevTier];
+      const currRank = CONVICTION_ORDINAL[currTier];
+      if (prevRank !== undefined && currRank !== undefined) {
+        convictionDeltaSign = currRank > prevRank ? 1 : currRank < prevRank ? -1 : 0;
       }
     }
 
@@ -2744,7 +2920,7 @@ export async function getDashboardIntelligence(
     isReferenceCase: Boolean(t.isReferenceCase),
   }));
 
-  return {
+  const responsePayload: DashboardIntelligenceResponse = {
     generatedAt: nowIso,
     orgId: principal.orgId,
     range,
@@ -2755,9 +2931,11 @@ export async function getDashboardIntelligence(
     trends: {
       scopeLabel,
       hasSufficientHistory,
+      hasNumericTrendSeries,
       insufficientHistoryReason,
       latestSnapshot,
       points,
+      convictionTimeline,
       markers,
       whatChangedBullets,
       marketMomentum,
@@ -2767,5 +2945,16 @@ export async function getDashboardIntelligence(
     attentionQueue,
     recentSignals,
     portfolio,
+    telemetry: {
+      computeMs: measureElapsedMs(startedAt),
+      cached: false,
+    },
   };
+
+  // Cache only non-synthetic-time responses when no domain_records write committed mid-flight
+  if (!hasCustomNow && getOrgCacheEpoch(principal.orgId) === orgEpochBefore) {
+    writeDashboardCache(cacheKey, responsePayload, Date.now());
+  }
+
+  return responsePayload;
 }

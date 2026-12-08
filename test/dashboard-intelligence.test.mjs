@@ -1,4 +1,4 @@
-// Investment Intelligence Dashboard — Permanent Automated QA & Security Test Suite (D1–D4)
+// Investment Intelligence Dashboard — Permanent Automated QA & Security Test Suite (D1–D5)
 // Verifies:
 //   D1. Empty workspace benchmark transparency, zero fabricated trend history, and honest N/A freshness
 //   D2. Strict 3-gate High-Conviction qualification, all 5 KPI formulas, zero double-counting,
@@ -7,6 +7,8 @@
 //       verificationTier separation (analyst_verified vs public_proxy), and unsafe javascript: URL stripping
 //   D4. Strict cross-tenant isolation, restricted_room_id ACL protection across KPIs/alerts/signals/portfolio,
 //       and GET /api/dashboard/intelligence contract (invalid range fallback -> '90d', HTTP 200, Cache-Control)
+//   D5. Zero categorical-to-numeric fabrication, hasNumericTrendSeries honesty, explicit aging freshness count,
+//       batched restricted_room_id ACL across all 4 record types, Server-Timing, TTL cache, ?refresh=1, and instant invalidation
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +20,10 @@ import {
   loginWithPassword,
   getSessionCookieName,
 } from '../src/lib/platform/auth.ts';
-import { upsertDomainRecord } from '../src/lib/platform/store.ts';
+import {
+  listDomainRecordsBatch,
+  upsertDomainRecord,
+} from '../src/lib/platform/store.ts';
 import {
   getDashboardIntelligence,
   parseDashboardTimeRange,
@@ -39,6 +44,7 @@ import {
   saveOrgThesis,
 } from '../src/lib/radar/thesisGenerator.ts';
 import {
+  TRACKER_RECORD_TYPE,
   applyAction,
   emptyTracker,
   saveTracker,
@@ -1367,4 +1373,705 @@ test('D4. Cross-Tenant Isolation, restricted_room_id ACL Protection & API Route 
     const validBody = await validRes.json();
     assert.equal(validBody.range, validRange);
   }
+});
+
+test('D5. Zero Categorical-to-Numeric Fabrication, Batch ACL Isolation, Instant Cache Invalidation & Server-Timing Performance', async () => {
+  const u = uniqId('d5_reg');
+
+  // --- PART 1 & 2: Zero Categorical-to-Numeric Fabrication & hasNumericTrendSeries ---
+  // 1a. Toys Reference Benchmark (empty org) has 2 real measured numeric version snapshots -> hasNumericTrendSeries === true
+  const benchOrg = await registerUserAndOrg({
+    email: `bench_${u}@sauce-test.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Benchmark Observer D5',
+    orgName: `Benchmark Org ${u}`,
+  });
+
+  const benchRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=all', {
+      signedToken: benchOrg.signedToken,
+    })
+  );
+  assert.equal(benchRes.status, 200);
+  const benchData = await benchRes.json();
+  assert.equal(benchData.usingReferenceBenchmarkContext, true);
+  assert.equal(benchData.trends.hasSufficientHistory, true);
+  assert.equal(
+    benchData.trends.hasNumericTrendSeries,
+    true,
+    'Toys benchmark has 2 measured numeric versionHistory snapshots so hasNumericTrendSeries must be true'
+  );
+  const benchNumericConvCount = benchData.trends.points.filter(
+    (p) => typeof p.convictionScore === 'number'
+  ).length;
+  const benchNumericEvCount = benchData.trends.points.filter(
+    (p) => typeof p.evidenceStrengthScore === 'number'
+  ).length;
+  assert.ok(
+    benchNumericConvCount >= 2 && benchNumericEvCount >= 2,
+    `Expected >= 2 measured numeric points on Toys benchmark, got conv=${benchNumericConvCount}, ev=${benchNumericEvCount}`
+  );
+
+  // Also verify default 90d window anchored in Dec 2026 preserves hasNumericTrendSeries === true
+  const bench90d = await getDashboardIntelligence(benchOrg.principal, {
+    range: '90d',
+    now: new Date('2026-12-08T12:00:00.000Z'),
+  });
+  assert.equal(bench90d.trends.hasNumericTrendSeries, true);
+
+  // 1b. Private thesis with 1 numeric baseline + categorical High/Medium/Low logs + monitoring event + commercial checks
+  const trendOrg = await registerUserAndOrg({
+    email: `trends_${u}@sauce-test.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Discipline Partner D5',
+    orgName: `No Fabrication Org ${u}`,
+  });
+
+  const baseDate = daysAgoDate(30);
+  const lowDate = daysAgoDate(22);
+  const medDate = daysAgoDate(15);
+  const highDate = daysAgoDate(9);
+  const commManualDate = daysAgoDate(5);
+  const commProxyDate = daysAgoDate(3);
+
+  const thTrends = buildPrivateThesis({
+    id: `th_nofab_${u}`,
+    orgId: trendOrg.principal.orgId,
+    title: 'Indian Functional Hydration & Electrolytes',
+    industry: 'Functional Hydration',
+    preparedDate: baseDate,
+    updatedAt: `${baseDate}T10:00:00.000Z`,
+    versionHistory: [],
+    revisionLog: [],
+    companies: [],
+    evidenceRegister: [
+      {
+        id: `EV_D5_FRESH_${u}`,
+        claim: 'Metro electrolyte sachet repeat rates reached 38% across Q-commerce cohorts.',
+        source: 'MCA & Channel Filing',
+        period: 'FY2025',
+        tag: 'V',
+        status: 'verified',
+      },
+    ],
+  });
+  await saveOrgThesis(trendOrg.principal, thTrends);
+
+  // Log categorical Low, Medium, High conviction entries on 3 distinct dates via Thesis Tracker
+  let tracker = emptyTracker();
+  tracker = applyAction(
+    tracker,
+    {
+      action: 'log_conviction',
+      conviction: 'Low',
+      date: lowDate,
+      note: 'Early channel checks showed heavy discounting from incumbent oral-rehydration brands.',
+    },
+    thTrends.centralThesis.falsificationConditions
+  );
+  tracker = applyAction(
+    tracker,
+    {
+      action: 'log_conviction',
+      conviction: 'Medium',
+      date: medDate,
+      note: 'Founder cohort retention audit confirmed 36% 6-month repeat without promo spend.',
+    },
+    thTrends.centralThesis.falsificationConditions
+  );
+  tracker = applyAction(
+    tracker,
+    {
+      action: 'log_conviction',
+      conviction: 'High',
+      date: highDate,
+      note: 'Blinkit and Zepto dark-store velocity checks verified strong organic pull at 61% GM.',
+    },
+    thTrends.centralThesis.falsificationConditions
+  );
+  await saveTracker(trendOrg.principal, thTrends.id, tracker);
+
+  // Record a dated monitoring event via Thesis Evolution (capture exact event UTC day)
+  await seedThesisEvidenceGraph(trendOrg.principal, thTrends);
+  const evoRes = await recordThesisEvolutionSignal(trendOrg.principal, {
+    thesisId: thTrends.id,
+    sourceCategory: 'regulatory_filings',
+    signalTitle: 'FSSAI Clean-Label Hydration Disclosure',
+    whatWeBelieved: 'Electrolyte brands grow ~25% YoY in metros.',
+    whatWeLearned: 'FY25 disclosures confirmed 48% YoY category growth across clean-label hydration.',
+    whyItChanged: 'Confirms sustained category expansion without synthetic score fabrication.',
+    epistemicClass: 'independently_verified_fact',
+    impactType: 'supports',
+    materiality: 'high',
+  });
+  const evoDate = evoRes.event.createdAt.slice(0, 10);
+
+  // Record dated analyst_verified_manual and live_public_scan commercial checks on distinct dates
+  const hydroBrand = await upsertCompanyProfile(trendOrg.principal, {
+    companyName: `HydroRoot Labs ${u}`,
+    sector: 'Functional Hydration',
+    stage: 'Seed',
+    watchlistStatus: 'shortlist',
+  });
+  await upsertDomainRecord(trendOrg.principal, COMMERCIAL_SIGNAL_RECORD_TYPE, hydroBrand.id, {
+    companyId: hydroBrand.id,
+    companyName: hydroBrand.companyName,
+    sector: 'Functional Hydration',
+    geography: 'India',
+    linkedThesisIds: [thTrends.id],
+    observations: [
+      {
+        id: `obs_d5_manual_${u}`,
+        channel: 'blinkit',
+        channelLabel: 'Blinkit',
+        category: 'qcommerce',
+        status: 'observed',
+        signalNature: 'organic_demand',
+        summary: 'Analyst audited 6 hydration SKUs stocked across 8 Bengaluru dark stores.',
+        sourceName: 'Analyst Dark-Store Audit',
+        sourceUrl: 'https://blinkit.com/brand/hydroroot-labs',
+        observedAt: `${commManualDate}T11:00:00.000Z`,
+        freshness: 'fresh',
+        confidence: 'high',
+        limitations: 'Single metro check.',
+        recordedBy: trendOrg.principal.displayName,
+        origin: 'analyst_verified_manual',
+      },
+      {
+        id: `obs_d5_proxy_${u}`,
+        channel: 'amazon_india',
+        channelLabel: 'Amazon India',
+        category: 'marketplace',
+        status: 'observed',
+        signalNature: 'catalog_presence',
+        summary: 'Automated public index spotted 12 hydration pack listings on Amazon India.',
+        sourceName: 'Public Search Index',
+        sourceUrl: 'https://www.amazon.in/hydroroot-labs',
+        observedAt: `${commProxyDate}T11:00:00.000Z`,
+        freshness: 'fresh',
+        confidence: 'medium',
+        limitations: 'Public catalog proxy only.',
+        recordedBy: 'Automated Scanner',
+        origin: 'live_public_scan',
+      },
+    ],
+    scanStatus: 'scanned',
+    version: 1,
+    createdBy: trendOrg.principal.userId,
+    updatedAt: `${commProxyDate}T11:00:00.000Z`,
+  });
+
+  const trendRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: trendOrg.signedToken,
+    })
+  );
+  assert.equal(trendRes.status, 200);
+  const trendData = await trendRes.json();
+
+  // Verify categorical convictionTimeline entries
+  assert.ok(
+    Array.isArray(trendData.trends.convictionTimeline) &&
+      trendData.trends.convictionTimeline.length >= 2,
+    `Expected trends.convictionTimeline.length >= 2, got ${trendData.trends.convictionTimeline?.length}`
+  );
+  assert.equal(trendData.trends.convictionTimeline.length, 3);
+  assert.deepEqual(
+    trendData.trends.convictionTimeline.map((e) => ({ date: e.date, conviction: e.conviction })),
+    [
+      { date: lowDate, conviction: 'Low' },
+      { date: medDate, conviction: 'Medium' },
+      { date: highDate, conviction: 'High' },
+    ]
+  );
+  for (const entry of trendData.trends.convictionTimeline) {
+    assert.equal(entry.thesisId, thTrends.id);
+    assert.equal(entry.thesisTitle, thTrends.title);
+    assert.ok(entry.note.length > 0);
+  }
+
+  // Verify point.convictionTier preserves 'Low' | 'Medium' | 'High' while NEVER fabricating 85 / 62 / 35
+  const pointByDate = new Map(trendData.trends.points.map((p) => [p.date, p]));
+  const ptBase = pointByDate.get(baseDate);
+  const ptLow = pointByDate.get(lowDate);
+  const ptMed = pointByDate.get(medDate);
+  const ptHigh = pointByDate.get(highDate);
+  const ptCommManual = pointByDate.get(commManualDate);
+  const ptCommProxy = pointByDate.get(commProxyDate);
+  const ptEvo = pointByDate.get(evoDate);
+
+  assert.ok(ptBase, 'Expected baseline numeric snapshot point');
+  assert.equal(typeof ptBase.convictionScore, 'number');
+  assert.equal(typeof ptBase.evidenceStrengthScore, 'number');
+  assert.equal(ptBase.convictionTier, null);
+
+  for (const [pt, expectedTier, label] of [
+    [ptLow, 'Low', lowDate],
+    [ptMed, 'Medium', medDate],
+    [ptHigh, 'High', highDate],
+  ]) {
+    assert.ok(pt, `Expected categorical conviction trend point on ${label}`);
+    assert.equal(pt.convictionTier, expectedTier);
+    assert.equal(
+      pt.convictionScore,
+      null,
+      `Date ${label} with only categorical "${expectedTier}" log MUST have convictionScore === null (never fabricated 85/62/35)`
+    );
+    assert.notEqual(pt.convictionScore, 85);
+    assert.notEqual(pt.convictionScore, 62);
+    assert.notEqual(pt.convictionScore, 35);
+    assert.equal(
+      pt.evidenceStrengthScore,
+      null,
+      `Date ${label} with only categorical conviction log must have evidenceStrengthScore === null`
+    );
+  }
+
+  // Verify monitoring event & commercial check dates have evidenceStrengthScore === null (no synthetic category constants!)
+  for (const [pt, label] of [
+    [ptCommManual, `analyst_verified commercial check (${commManualDate})`],
+    [ptCommProxy, `public_proxy commercial check (${commProxyDate})`],
+    [ptEvo, `monitoring event (${evoDate})`],
+  ]) {
+    assert.ok(pt, `Expected trend point for ${label}`);
+    assert.equal(
+      pt.evidenceStrengthScore,
+      null,
+      `${label} MUST have evidenceStrengthScore === null (never synthetic category constants)`
+    );
+    assert.equal(pt.convictionScore, null, `${label} MUST have convictionScore === null`);
+    assert.equal(pt.convictionTier, null, `${label} MUST have convictionTier === null`);
+  }
+
+  // Verify hasNumericTrendSeries === false when only 1 numeric baseline exists alongside categorical/event dates
+  assert.equal(trendData.trends.hasSufficientHistory, true);
+  assert.equal(
+    trendData.trends.hasNumericTrendSeries,
+    false,
+    '1 numeric baseline + categorical conviction logs / events must report hasNumericTrendSeries === false'
+  );
+  assert.equal(
+    trendData.trends.points.filter((p) => p.convictionScore !== null).length,
+    1
+  );
+  assert.equal(
+    trendData.trends.points.filter((p) => p.evidenceStrengthScore !== null).length,
+    1
+  );
+
+  // --- PART 3: Explicit "aging" Count in evidence_freshness Sublabel (2022 in 2026) ---
+  const agingOrg = await registerUserAndOrg({
+    email: `aging_${u}@sauce-test.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Freshness Auditor D5',
+    orgName: `Aging Evidence Org ${u}`,
+  });
+
+  const thAging = buildPrivateThesis({
+    id: `th_aging_${u}`,
+    orgId: agingOrg.principal.orgId,
+    title: 'Indian Artisanal Dairy & Fermented Foods',
+    industry: 'Artisanal Dairy',
+    preparedDate: '2026-06-01',
+    updatedAt: '2026-06-01T10:00:00.000Z',
+    versionHistory: [],
+    companies: [],
+    evidenceRegister: [
+      {
+        id: `EV_AG_FRESH_${u}`,
+        claim: 'FY2025 organised paneer & probiotic curd share rose 28%.',
+        source: 'MCA Statutory Filing',
+        period: 'FY2025',
+        tag: 'V',
+        status: 'verified',
+      },
+      {
+        id: `EV_AG_AGING1_${u}`,
+        claim: '2022 urban cold-chain last-mile delivery benchmark.',
+        source: 'Cold-Chain Industry Study',
+        period: '2022',
+        tag: 'S',
+        status: 'verified',
+      },
+      {
+        id: `EV_AG_STALE_${u}`,
+        claim: 'Legacy 2018 dairy cooperative distribution handbook.',
+        source: 'Archive Cooperative Report',
+        period: '2018',
+        tag: 'S',
+        status: 'unverified',
+      },
+    ],
+  });
+  await saveOrgThesis(agingOrg.principal, thAging);
+
+  // Explicit 2026 reference clock: FY2025 -> fresh (age 1), 2022 -> aging (age 4), 2018 -> stale (age 8)
+  const agingData = await getDashboardIntelligence(agingOrg.principal, {
+    range: '90d',
+    now: new Date('2026-06-15T12:00:00.000Z'),
+  });
+  const agingFreshnessKpi = kpiByKey(agingData, 'evidence_freshness');
+  assert.equal(agingFreshnessKpi.value, 33, 'Expected 1/3 fresh dated sources -> 33%');
+  assert.equal(agingFreshnessKpi.displayValue, '33%');
+  assert.equal(
+    agingFreshnessKpi.sublabel,
+    '1/3 fresh · 1 aging · 1 stale',
+    'evidence_freshness sublabel MUST explicitly show aging count alongside fresh and stale'
+  );
+  assert.match(agingFreshnessKpi.sublabel, /\b1 aging\b/);
+  assert.match(agingFreshnessKpi.sublabel, /\b1 stale\b/);
+
+  // --- PART 4: listDomainRecordsBatch Strict restricted_room_id ACL Across All 4 Record Types ---
+  const batchAdmin = await registerUserAndOrg({
+    email: `batch_admin_${u}@sauce-test.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Batch ACL Admin D5',
+    orgName: `Batch ACL Org ${u}`,
+  });
+
+  await inviteOrgMember(batchAdmin.principal, {
+    email: `batch_partner_${u}@sauce-test.vc`,
+    displayName: 'Batch IC Partner D5',
+    role: 'partner',
+    restrictedRoomIds: ['room_ic_confidential'], // Has IC room, lacks room_board_sensitive
+    temporaryPassword: 'PartnerPassword!2026',
+  });
+  const batchPartner = await loginWithPassword({
+    email: `batch_partner_${u}@sauce-test.vc`,
+    password: 'PartnerPassword!2026',
+  });
+
+  await inviteOrgMember(batchAdmin.principal, {
+    email: `batch_analyst_${u}@sauce-test.vc`,
+    displayName: 'Batch Standard Analyst D5',
+    role: 'analyst',
+    restrictedRoomIds: [], // No restricted rooms at all
+    temporaryPassword: 'AnalystPassword!2026',
+  });
+  const batchAnalyst = await loginWithPassword({
+    email: `batch_analyst_${u}@sauce-test.vc`,
+    password: 'AnalystPassword!2026',
+  });
+
+  const batchOutsider = await registerUserAndOrg({
+    email: `batch_outsider_${u}@rival-fund.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Batch Outsider D5',
+    orgName: `Batch Outsider Org ${u}`,
+  });
+
+  const allFourRecordTypes = [
+    THESIS_RECORD_TYPE,
+    COMMERCIAL_SIGNAL_RECORD_TYPE,
+    DEAL_ROOM_RECORD_TYPE,
+    TRACKER_RECORD_TYPE,
+  ];
+  assert.deepEqual(allFourRecordTypes, [
+    'investment_thesis',
+    'commercial_signal_profile',
+    'deal_room',
+    'thesis_tracker',
+  ]);
+
+  // Seed 3 records (open, room_ic_confidential, room_board_sensitive) for EACH of the 4 record types
+  for (const rt of allFourRecordTypes) {
+    await upsertDomainRecord(batchAdmin.principal, rt, `open_${rt}_${u}`, {
+      marker: `OPEN_${rt}_${u}`,
+    });
+    await upsertDomainRecord(
+      batchAdmin.principal,
+      rt,
+      `ic_${rt}_${u}`,
+      { marker: `IC_${rt}_${u}` },
+      'room_ic_confidential'
+    );
+    await upsertDomainRecord(
+      batchAdmin.principal,
+      rt,
+      `board_${rt}_${u}`,
+      { marker: `BOARD_${rt}_${u}` },
+      'room_board_sensitive'
+    );
+  }
+
+  // Single batched query per principal — verify strict ACL across all 4 record types
+  const [adminBatch, partnerBatch, analystBatch, outsiderBatch] = await Promise.all([
+    listDomainRecordsBatch(batchAdmin.principal, allFourRecordTypes),
+    listDomainRecordsBatch(batchPartner.principal, allFourRecordTypes),
+    listDomainRecordsBatch(batchAnalyst.principal, allFourRecordTypes),
+    listDomainRecordsBatch(batchOutsider.principal, allFourRecordTypes),
+  ]);
+
+  for (const rt of allFourRecordTypes) {
+    const adminKeys = new Set((adminBatch[rt] ?? []).map((r) => r.entityKey));
+    const partnerKeys = new Set((partnerBatch[rt] ?? []).map((r) => r.entityKey));
+    const analystKeys = new Set((analystBatch[rt] ?? []).map((r) => r.entityKey));
+    const outsiderKeys = new Set((outsiderBatch[rt] ?? []).map((r) => r.entityKey));
+
+    // Admin sees all 3 tiers (open + ic + board)
+    assert.equal(adminKeys.has(`open_${rt}_${u}`), true, `Admin must see open ${rt}`);
+    assert.equal(adminKeys.has(`ic_${rt}_${u}`), true, `Admin must see room_ic_confidential ${rt}`);
+    assert.equal(adminKeys.has(`board_${rt}_${u}`), true, `Admin must see room_board_sensitive ${rt}`);
+
+    // Partner with room_ic_confidential sees open + ic, NEVER room_board_sensitive
+    assert.equal(partnerKeys.has(`open_${rt}_${u}`), true, `Partner must see open ${rt}`);
+    assert.equal(partnerKeys.has(`ic_${rt}_${u}`), true, `Partner must see permitted room_ic_confidential ${rt}`);
+    assert.equal(
+      partnerKeys.has(`board_${rt}_${u}`),
+      false,
+      `Partner MUST NOT see restricted room_board_sensitive ${rt} via listDomainRecordsBatch`
+    );
+
+    // Analyst with [] restrictedRoomIds sees ONLY open, NEVER ic or board
+    assert.equal(analystKeys.has(`open_${rt}_${u}`), true, `Analyst must see open ${rt}`);
+    assert.equal(
+      analystKeys.has(`ic_${rt}_${u}`),
+      false,
+      `Analyst MUST NOT see room_ic_confidential ${rt} via listDomainRecordsBatch`
+    );
+    assert.equal(
+      analystKeys.has(`board_${rt}_${u}`),
+      false,
+      `Analyst MUST NOT see room_board_sensitive ${rt} via listDomainRecordsBatch`
+    );
+
+    // Cross-tenant outsider sees ZERO Org A records across all 4 types
+    assert.equal(outsiderKeys.size, 0, `Cross-tenant outsider must see 0 ${rt} records from Org A`);
+  }
+
+  // --- PART 5: Server-Timing Header, Scoped TTL Cache Hit, ?refresh=1 Bypass & Instant Cache Invalidation ---
+  const cacheOrg = await registerUserAndOrg({
+    email: `cache_${u}@sauce-test.vc`,
+    password: 'StrongPassword!2026',
+    displayName: 'Cache Perf Partner D5',
+    orgName: `Cache Perf Org ${u}`,
+  });
+
+  const thCache1 = buildPrivateThesis({
+    id: `th_cache1_${u}`,
+    orgId: cacheOrg.principal.orgId,
+    title: `Cache Baseline Thesis ${u}`,
+    industry: 'Specialty Condiments',
+    preparedDate: daysAgoDate(4),
+    updatedAt: daysAgoIso(4),
+    companies: [],
+    versionHistory: [],
+    evidenceRegister: [
+      {
+        id: `EV_CACHE1_${u}`,
+        claim: 'Artisanal sauces grew 33% YoY across quick-commerce.',
+        source: 'FY25 Retail Audit',
+        period: 'FY2025',
+        tag: 'V',
+        status: 'verified',
+      },
+    ],
+  });
+  await saveOrgThesis(cacheOrg.principal, thCache1);
+
+  const serverTimingPattern = /^dash;dur=(\d+(?:\.\d+)?)$/;
+
+  // 5a. Cold call -> telemetry.cached === false + Server-Timing: dash;dur=...
+  const coldRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(coldRes.status, 200);
+  assert.equal(coldRes.headers.get('cache-control'), 'private, no-store');
+  const coldTiming = coldRes.headers.get('server-timing');
+  assert.ok(coldTiming, 'Cold response MUST include Server-Timing header');
+  assert.match(coldTiming, serverTimingPattern);
+
+  const coldData = await coldRes.json();
+  assert.equal(coldData.telemetry?.cached, false, 'Initial cold call must report telemetry.cached === false');
+  assert.equal(typeof coldData.telemetry?.computeMs, 'number');
+  assert.ok(coldData.telemetry.computeMs >= 0);
+  assert.equal(kpiByKey(coldData, 'active_theses').value, 1);
+
+  // 5b. Repeat call -> scoped TTL cache HIT (telemetry.cached === true + fast warm latency)
+  const warmT0 = performance.now();
+  const warmRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  const warmWallMs = performance.now() - warmT0;
+  assert.equal(warmRes.status, 200);
+  assert.equal(warmRes.headers.get('cache-control'), 'private, no-store');
+  const warmTiming = warmRes.headers.get('server-timing');
+  assert.ok(warmTiming, 'Warm cached response MUST include Server-Timing header');
+  const warmTimingMatch = serverTimingPattern.exec(warmTiming);
+  assert.ok(warmTimingMatch, `Expected Server-Timing: dash;dur=..., got "${warmTiming}"`);
+  const warmHeaderDurMs = Number(warmTimingMatch[1]);
+
+  const warmData = await warmRes.json();
+  assert.equal(warmData.telemetry?.cached, true, 'Repeat call within TTL must hit scoped cache');
+  assert.equal(warmData.generatedAt, coldData.generatedAt, 'Warm cache hit must serve cached snapshot');
+  assert.ok(
+    warmHeaderDurMs < 50 && warmData.telemetry.computeMs < 50 && warmWallMs < 250,
+    `Expected fast warm cache hit, got headerDur=${warmHeaderDurMs}ms computeMs=${warmData.telemetry.computeMs}ms wallMs=${warmWallMs.toFixed(1)}ms`
+  );
+
+  // 5c. ?refresh=1 bypasses cache (telemetry.cached === false) & refreshes cache
+  const refreshRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d&refresh=1', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(refreshRes.status, 200);
+  const refreshTiming = refreshRes.headers.get('server-timing');
+  assert.ok(refreshTiming);
+  assert.match(refreshTiming, serverTimingPattern);
+
+  const refreshData = await refreshRes.json();
+  assert.equal(
+    refreshData.telemetry?.cached,
+    false,
+    '?refresh=1 MUST bypass the TTL cache and report telemetry.cached === false'
+  );
+  assert.equal(kpiByKey(refreshData, 'active_theses').value, 1);
+
+  // Re-warm cache and confirm warm hit before testing instant invalidation
+  const reWarmRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(reWarmRes.status, 200);
+  assert.equal((await reWarmRes.json()).telemetry?.cached, true);
+
+  // Warm an unrelated org's cache immediately before Org A write to verify per-org epoch isolation
+  const unrelatedCold = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=30d', {
+      signedToken: benchOrg.signedToken,
+    })
+  );
+  assert.equal(unrelatedCold.status, 200);
+  const unrelatedWarmBefore = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=30d', {
+      signedToken: benchOrg.signedToken,
+    })
+  );
+  assert.equal(unrelatedWarmBefore.status, 200);
+  assert.equal((await unrelatedWarmBefore.json()).telemetry?.cached, true);
+
+  // 5d. Instant cache invalidation when a new thesis is saved via saveOrgThesis
+  const thCache2 = buildPrivateThesis({
+    id: `th_cache2_${u}`,
+    orgId: cacheOrg.principal.orgId,
+    title: `Instant Invalidation Thesis ${u}`,
+    industry: 'Premium Tea & Infusions',
+    preparedDate: daysAgoDate(2),
+    updatedAt: daysAgoIso(2),
+    companies: [],
+    versionHistory: [],
+    evidenceRegister: [
+      {
+        id: `EV_CACHE2_${u}`,
+        claim: 'Specialty tea subscriptions expanded 41% YoY in Tier-1 metros.',
+        source: 'FY25 Primary Audit',
+        period: 'FY2025',
+        tag: 'V',
+        status: 'verified',
+      },
+    ],
+  });
+  await saveOrgThesis(cacheOrg.principal, thCache2);
+
+  // Next call WITHOUT ?refresh=1 and WITHOUT waiting for TTL must IMMEDIATELY reflect thCache2!
+  const afterSaveThesisRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(afterSaveThesisRes.status, 200);
+  assert.match(afterSaveThesisRes.headers.get('server-timing') ?? '', serverTimingPattern);
+  const afterSaveThesisData = await afterSaveThesisRes.json();
+  assert.equal(
+    afterSaveThesisData.telemetry?.cached,
+    false,
+    'saveOrgThesis MUST instantaneously invalidate org dashboard cache'
+  );
+  assert.equal(
+    kpiByKey(afterSaveThesisData, 'active_theses').value,
+    2,
+    'Post-saveOrgThesis dashboard call must immediately reflect 2 active theses with zero stale data'
+  );
+  assert.ok(
+    afterSaveThesisData.portfolio.some((row) => row.id === thCache2.id),
+    'Newly saved thesis must appear immediately in portfolio'
+  );
+
+  // Verify unrelated org cache stayed warm (strict per-org cache epoch isolation)
+  const unrelatedStillWarmRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=30d', {
+      signedToken: benchOrg.signedToken,
+    })
+  );
+  assert.equal(unrelatedStillWarmRes.status, 200);
+  assert.equal(
+    (await unrelatedStillWarmRes.json()).telemetry?.cached,
+    true,
+    'Writing in Org A must not invalidate unrelated Org B cache'
+  );
+
+  // 5e. Re-warm cache, then verify instant invalidation via direct upsertDomainRecord (commercial signal profile)
+  const preUpsertWarmRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(preUpsertWarmRes.status, 200);
+  assert.equal((await preUpsertWarmRes.json()).telemetry?.cached, true);
+
+  const cacheObsId = `obs_cache_inv_${u}`;
+  await upsertDomainRecord(cacheOrg.principal, COMMERCIAL_SIGNAL_RECORD_TYPE, `cmp_cache_${u}`, {
+    companyId: `cmp_cache_${u}`,
+    companyName: `Nilgiri Craft Tea ${u}`,
+    sector: 'Premium Tea & Infusions',
+    geography: 'India',
+    linkedThesisIds: [thCache2.id],
+    observations: [
+      {
+        id: cacheObsId,
+        channel: 'zepto',
+        channelLabel: 'Zepto',
+        category: 'qcommerce',
+        status: 'observed',
+        signalNature: 'organic_demand',
+        summary: 'Analyst confirmed 5 loose-leaf tea SKUs live across Mumbai Zepto hubs.',
+        sourceName: 'Analyst Zepto Check',
+        sourceUrl: 'https://www.zeptonow.com/brand/nilgiri-craft-tea',
+        observedAt: daysAgoIso(1),
+        freshness: 'fresh',
+        confidence: 'high',
+        limitations: 'Mumbai hubs audited.',
+        recordedBy: cacheOrg.principal.displayName,
+        origin: 'analyst_verified_manual',
+      },
+    ],
+    scanStatus: 'scanned',
+    version: 1,
+    createdBy: cacheOrg.principal.userId,
+    updatedAt: daysAgoIso(1),
+  });
+
+  const afterUpsertRes = await dashboardGET(
+    authReq('http://localhost/api/dashboard/intelligence?range=90d', {
+      signedToken: cacheOrg.signedToken,
+    })
+  );
+  assert.equal(afterUpsertRes.status, 200);
+  assert.match(afterUpsertRes.headers.get('server-timing') ?? '', serverTimingPattern);
+  const afterUpsertData = await afterUpsertRes.json();
+  assert.equal(
+    afterUpsertData.telemetry?.cached,
+    false,
+    'upsertDomainRecord MUST instantaneously invalidate org dashboard cache'
+  );
+  assert.ok(
+    afterUpsertData.recentSignals.some((s) => s.id === `sig_cs_${cacheObsId}`),
+    'Newly upserted commercial signal must appear immediately in recentSignals with zero stale data'
+  );
 });
