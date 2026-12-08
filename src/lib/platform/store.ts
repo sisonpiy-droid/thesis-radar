@@ -1092,45 +1092,204 @@ export async function loadOrgMemoriesAndEvidence(
   return { memories, evidence };
 }
 
+function isTransientDbError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; message?: unknown; cause?: unknown };
+  const code = typeof e.code === 'string' ? e.code.toUpperCase() : '';
+  const msg = typeof e.message === 'string' ? e.message : String(err);
+
+  // Never retry conflict, authorization, constraint, or validation errors
+  if (
+    /\b(?:VERSION_)?CONFLICT\b|FORBIDDEN:|UNAUTHORIZED:|VALIDATION|INVALID|SQLITE_CONSTRAINT|FOREIGN KEY|UNIQUE CONSTRAINT|CHECK CONSTRAINT|NOT NULL CONSTRAINT|SYNTAX ERROR/i.test(
+      msg
+    )
+  ) {
+    return false;
+  }
+  if (
+    code.startsWith('22') ||
+    code.startsWith('23') ||
+    code.startsWith('28') ||
+    code.startsWith('3D') ||
+    code.startsWith('42')
+  ) {
+    return false;
+  }
+
+  // Retry transient network, pool, timeout, serialization/deadlock, or SQLite lock errors
+  if (
+    code === 'ECONNRESET' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EPIPE' ||
+    code === 'ENOTFOUND' ||
+    code === 'EAI_AGAIN' ||
+    code === 'ENETUNREACH' ||
+    code === 'EHOSTUNREACH' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 'UND_ERR_SOCKET' ||
+    code === '08000' ||
+    code === '08001' ||
+    code === '08003' ||
+    code === '08004' ||
+    code === '08006' ||
+    code === '57P01' ||
+    code === '57P02' ||
+    code === '57P03' ||
+    code === '53300' ||
+    code === '40001' ||
+    code === '40P01' ||
+    code === 'SQLITE_BUSY' ||
+    code === 'SQLITE_LOCKED'
+  ) {
+    return true;
+  }
+
+  if (
+    /connection terminated|connection closed|connection reset|connection error|connection ended|server closed the connection|timeout expired|connect timeout|socket hang up|econnreset|etimedout|epipe|broken pipe|terminating connection|too many clients|cannot connect now|pool.*timeout|database is locked|database table is locked|sqlite_busy/i.test(
+      msg
+    )
+  ) {
+    return true;
+  }
+
+  if (e.cause && e.cause !== err) {
+    return isTransientDbError(e.cause);
+  }
+  return false;
+}
+
+async function withTransientDbRetry<T>(operation: () => Promise<T>, backoffMs = 250): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    if (!isTransientDbError(err)) {
+      throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, backoffMs));
+    return operation();
+  }
+}
+
+const AGENT_RUN_UPSERT_SQL = `INSERT INTO agent_runs (
+  id, org_id, workflow_type, loop_type, trigger_type, objective, entity_id, restricted_room_id,
+  state, idempotency_key, workflow_version, model_version, prompt_version, input_refs_json,
+  evidence_ids_json, outputs_json, validation_json, budget_json, resource_usage_json,
+  approval_required, approval_reason, approved_by, approved_at, retry_count, max_retries,
+  error_history_json, follow_up_conditions_json, lease_owner, lease_expires_at, checkpoint_step_index,
+  created_by, created_at, updated_at
+) VALUES (
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,
+  $18::jsonb,$19::jsonb,$20,$21,$22,$23,$24,$25,$26::jsonb,$27::jsonb,$28,$29,$30,$31,$32,$33
+)
+ON CONFLICT (id) DO UPDATE SET
+  state=EXCLUDED.state, evidence_ids_json=EXCLUDED.evidence_ids_json, outputs_json=EXCLUDED.outputs_json,
+  validation_json=EXCLUDED.validation_json, resource_usage_json=EXCLUDED.resource_usage_json,
+  approved_by=EXCLUDED.approved_by, approved_at=EXCLUDED.approved_at, retry_count=EXCLUDED.retry_count,
+  error_history_json=EXCLUDED.error_history_json, lease_owner=EXCLUDED.lease_owner,
+  lease_expires_at=EXCLUDED.lease_expires_at, checkpoint_step_index=EXCLUDED.checkpoint_step_index,
+  updated_at=EXCLUDED.updated_at`;
+
+function buildAgentRunUpsertParams(r: AgentRunRecord, now: string): unknown[] {
+  return [
+    r.id,
+    r.orgId,
+    r.workflowType,
+    r.loopType,
+    r.trigger,
+    r.objective,
+    r.entityId ?? null,
+    r.restrictedRoomId ?? null,
+    r.state,
+    r.idempotencyKey ?? null,
+    r.workflowVersion,
+    r.modelVersion,
+    r.promptVersion,
+    JSON.stringify(r.inputRefs ?? {}),
+    JSON.stringify(r.evidenceIds ?? []),
+    JSON.stringify(r.outputs ?? {}),
+    JSON.stringify(r.validation),
+    JSON.stringify(r.budget),
+    JSON.stringify(r.resourceUsage),
+    r.approvalRequired,
+    r.approvalReason ?? null,
+    r.approvedBy ?? null,
+    r.approvedAt ?? null,
+    r.retryCount,
+    r.maxRetries,
+    JSON.stringify(r.errorHistory ?? []),
+    JSON.stringify(r.followUpConditions ?? []),
+    r.leaseOwner ?? null,
+    r.leaseExpiresAt ?? null,
+    r.checkpointStepIndex ?? 0,
+    r.createdBy,
+    r.createdAt,
+    r.updatedAt || now,
+  ];
+}
+
+function buildAgentRunStepsBatchQuery(
+  r: AgentRunRecord,
+  indices: number[],
+  now: string
+): { sql: string; params: unknown[] } {
+  const tuples: string[] = [];
+  const params: unknown[] = [];
+  for (let rowIdx = 0; rowIdx < indices.length; rowIdx++) {
+    const idx = indices[rowIdx];
+    const s = r.steps[idx];
+    const b = rowIdx * 21;
+    tuples.push(
+      `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11}::jsonb,$${b + 12}::jsonb,$${b + 13}::jsonb,$${b + 14},$${b + 15},$${b + 16},$${b + 17},$${b + 18}::jsonb,$${b + 19}::jsonb,$${b + 20},$${b + 21})`
+    );
+    params.push(
+      `${r.id}_${s.stepId}`,
+      r.id,
+      r.orgId,
+      idx,
+      s.stepId,
+      s.handlerKey || 'core.retrieve_context',
+      s.agentId,
+      s.name,
+      s.status,
+      s.iteration,
+      JSON.stringify(s.dependsOn ?? []),
+      JSON.stringify(s.input ?? {}),
+      s.output !== undefined ? JSON.stringify(s.output) : null,
+      s.startedAt ?? null,
+      s.completedAt ?? null,
+      s.durationMs ?? 0,
+      s.summary ?? '',
+      JSON.stringify(s.evidenceIds ?? []),
+      JSON.stringify(s.telemetry ?? {}),
+      s.error ?? null,
+      now
+    );
+  }
+
+  const sql = `INSERT INTO agent_run_steps (
+    id, run_id, org_id, step_index, step_id, handler_key, agent_id, name, status, iteration,
+    depends_on_json, input_json, output_json, started_at, completed_at, duration_ms,
+    summary, evidence_ids_json, telemetry_json, error, updated_at
+  ) VALUES ${tuples.join(',')}
+  ON CONFLICT (run_id, step_id) DO UPDATE SET
+    status=EXCLUDED.status, output_json=EXCLUDED.output_json, started_at=EXCLUDED.started_at,
+    completed_at=EXCLUDED.completed_at, duration_ms=EXCLUDED.duration_ms, summary=EXCLUDED.summary,
+    evidence_ids_json=EXCLUDED.evidence_ids_json, telemetry_json=EXCLUDED.telemetry_json,
+    error=EXCLUDED.error, updated_at=EXCLUDED.updated_at`;
+
+  return { sql, params };
+}
+
 export async function upsertSingleAgentRun(
   r: AgentRunRecord,
   onlyStepIndex?: number
 ): Promise<void> {
-  const db = await getDb();
-  await ensureOrgExists(db, r.orgId);
-  const now = new Date().toISOString();
-  await db.transaction(async (tx) => {
-    await tx.query(
-      `INSERT INTO agent_runs (
-        id, org_id, workflow_type, loop_type, trigger_type, objective, entity_id, restricted_room_id,
-        state, idempotency_key, workflow_version, model_version, prompt_version, input_refs_json,
-        evidence_ids_json, outputs_json, validation_json, budget_json, resource_usage_json,
-        approval_required, approval_reason, approved_by, approved_at, retry_count, max_retries,
-        error_history_json, follow_up_conditions_json, lease_owner, lease_expires_at, checkpoint_step_index,
-        created_by, created_at, updated_at
-      ) VALUES (
-        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,
-        $18::jsonb,$19::jsonb,$20,$21,$22,$23,$24,$25,$26::jsonb,$27::jsonb,$28,$29,$30,$31,$32,$33
-      )
-      ON CONFLICT (id) DO UPDATE SET
-        state=EXCLUDED.state, evidence_ids_json=EXCLUDED.evidence_ids_json, outputs_json=EXCLUDED.outputs_json,
-        validation_json=EXCLUDED.validation_json, resource_usage_json=EXCLUDED.resource_usage_json,
-        approved_by=EXCLUDED.approved_by, approved_at=EXCLUDED.approved_at, retry_count=EXCLUDED.retry_count,
-        error_history_json=EXCLUDED.error_history_json, lease_owner=EXCLUDED.lease_owner,
-        lease_expires_at=EXCLUDED.lease_expires_at, checkpoint_step_index=EXCLUDED.checkpoint_step_index,
-        updated_at=EXCLUDED.updated_at`,
-      [
-        r.id, r.orgId, r.workflowType, r.loopType, r.trigger, r.objective, r.entityId ?? null,
-        r.restrictedRoomId ?? null, r.state, r.idempotencyKey ?? null, r.workflowVersion,
-        r.modelVersion, r.promptVersion, JSON.stringify(r.inputRefs ?? {}),
-        JSON.stringify(r.evidenceIds ?? []), JSON.stringify(r.outputs ?? {}),
-        JSON.stringify(r.validation), JSON.stringify(r.budget), JSON.stringify(r.resourceUsage),
-        r.approvalRequired, r.approvalReason ?? null, r.approvedBy ?? null, r.approvedAt ?? null,
-        r.retryCount, r.maxRetries, JSON.stringify(r.errorHistory ?? []),
-        JSON.stringify(r.followUpConditions ?? []), r.leaseOwner ?? null, r.leaseExpiresAt ?? null,
-        r.checkpointStepIndex ?? 0, r.createdBy, r.createdAt, r.updatedAt || now,
-      ]
-    );
+  await withTransientDbRetry(async () => {
+    const db = await getDb();
+    await ensureOrgExists(db, r.orgId);
+    const now = new Date().toISOString();
+    const runParams = buildAgentRunUpsertParams(r, now);
 
     const indices =
       onlyStepIndex === -1
@@ -1139,32 +1298,35 @@ export async function upsertSingleAgentRun(
           ? [onlyStepIndex]
           : r.steps.map((_, idx) => idx);
 
-    await Promise.all(
-      indices.map((idx) => {
-        const s = r.steps[idx];
-        return tx.query(
-          `INSERT INTO agent_run_steps (
-            id, run_id, org_id, step_index, step_id, handler_key, agent_id, name, status, iteration,
-            depends_on_json, input_json, output_json, started_at, completed_at, duration_ms,
-            summary, evidence_ids_json, telemetry_json, error, updated_at
-          ) VALUES (
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19::jsonb,$20,$21
-          )
-          ON CONFLICT (run_id, step_id) DO UPDATE SET
-            status=EXCLUDED.status, output_json=EXCLUDED.output_json, started_at=EXCLUDED.started_at,
-            completed_at=EXCLUDED.completed_at, duration_ms=EXCLUDED.duration_ms, summary=EXCLUDED.summary,
-            evidence_ids_json=EXCLUDED.evidence_ids_json, telemetry_json=EXCLUDED.telemetry_json,
-            error=EXCLUDED.error, updated_at=EXCLUDED.updated_at`,
-          [
-            `${r.id}_${s.stepId}`, r.id, r.orgId, idx, s.stepId, s.handlerKey || 'core.retrieve_context',
-            s.agentId, s.name, s.status, s.iteration, JSON.stringify(s.dependsOn ?? []),
-            JSON.stringify(s.input ?? {}), s.output !== undefined ? JSON.stringify(s.output) : null,
-            s.startedAt ?? null, s.completedAt ?? null, s.durationMs ?? 0, s.summary ?? '',
-            JSON.stringify(s.evidenceIds ?? []), JSON.stringify(s.telemetry ?? {}), s.error ?? null, now,
-          ]
-        );
-      })
-    );
+    // Fast path for intermediate step progress checkpoints while the run is actively executing:
+    // agent_runs + agent_run_steps rows already exist, so issue both upserts concurrently via Promise.all
+    // on db.query without incurring BEGIN/COMMIT transaction round-trips.
+    const isIntermediateCheckpoint =
+      typeof onlyStepIndex === 'number' &&
+      onlyStepIndex >= 0 &&
+      onlyStepIndex < r.steps.length &&
+      r.state === 'running';
+
+    if (isIntermediateCheckpoint) {
+      const stepBatch = buildAgentRunStepsBatchQuery(r, [onlyStepIndex], now);
+      await Promise.all([
+        db.query(AGENT_RUN_UPSERT_SQL, runParams),
+        db.query(stepBatch.sql, stepBatch.params),
+      ]);
+      return;
+    }
+
+    // Full ACID transaction for initial run creation, final completion, approval gates, and failure states,
+    // using a single multi-row INSERT ... VALUES (...), (...) ON CONFLICT statement for all steps.
+    const STEP_CHUNK_SIZE = 40; // 40 * 21 = 840 params (safe for both PostgreSQL & SQLite)
+    await db.transaction(async (tx) => {
+      await tx.query(AGENT_RUN_UPSERT_SQL, runParams);
+      for (let i = 0; i < indices.length; i += STEP_CHUNK_SIZE) {
+        const chunk = indices.slice(i, i + STEP_CHUNK_SIZE);
+        const stepBatch = buildAgentRunStepsBatchQuery(r, chunk, now);
+        await tx.query(stepBatch.sql, stepBatch.params);
+      }
+    });
   });
 }
 
@@ -1700,143 +1862,145 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
   restrictedRoomId?: string,
   opts?: { expectedVersion?: number; preserveVersion?: boolean }
 ): Promise<DomainRecordRow<T>> {
-  const db = await getDb();
-  await ensureOrgExists(db, principal.orgId);
+  const savedRecord = await withTransientDbRetry(async () => {
+    const db = await getDb();
+    await ensureOrgExists(db, principal.orgId);
 
-  const savedRecord = await db.transaction(async (tx) => {
-    // Pre-write ACL + optimistic concurrency verification inside atomic transaction
-    const preRes = await tx.query<Record<string, unknown>>(
-      `SELECT id, restricted_room_id, version FROM domain_records
-       WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1`,
-      [principal.orgId, recordType, entityKey]
-    );
-    const existingRow = preRes.rows[0];
-    let effectiveRoomId: string | null = restrictedRoomId ?? null;
+    return db.transaction(async (tx) => {
+      // Pre-write ACL + optimistic concurrency verification inside atomic transaction
+      const preRes = await tx.query<Record<string, unknown>>(
+        `SELECT id, restricted_room_id, version FROM domain_records
+         WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1`,
+        [principal.orgId, recordType, entityKey]
+      );
+      const existingRow = preRes.rows[0];
+      let effectiveRoomId: string | null = restrictedRoomId ?? null;
 
-    if (existingRow) {
-      const existingRoom = existingRow.restricted_room_id
-        ? String(existingRow.restricted_room_id)
-        : undefined;
+      if (existingRow) {
+        const existingRoom = existingRow.restricted_room_id
+          ? String(existingRow.restricted_room_id)
+          : undefined;
+        if (
+          !canPrincipalAccessRecord(principal, {
+            orgId: principal.orgId,
+            restrictedRoomId: existingRoom,
+          })
+        ) {
+          throw new Error('FORBIDDEN: Access denied to restricted room record.');
+        }
+        // Preserve existing restricted room ACL when caller omits restrictedRoomId
+        if (restrictedRoomId === undefined && existingRoom) {
+          effectiveRoomId = existingRoom;
+        }
+      }
+
+      // Enforce ACL on target effectiveRoomId BEFORE writing (blocks unauthorized orphan inserts or room re-tagging)
       if (
+        effectiveRoomId &&
         !canPrincipalAccessRecord(principal, {
           orgId: principal.orgId,
-          restrictedRoomId: existingRoom,
+          restrictedRoomId: effectiveRoomId,
         })
       ) {
-        throw new Error('FORBIDDEN: Access denied to restricted room record.');
-      }
-      // Preserve existing restricted room ACL when caller omits restrictedRoomId
-      if (restrictedRoomId === undefined && existingRoom) {
-        effectiveRoomId = existingRoom;
-      }
-    }
-
-    // Enforce ACL on target effectiveRoomId BEFORE writing (blocks unauthorized orphan inserts or room re-tagging)
-    if (
-      effectiveRoomId &&
-      !canPrincipalAccessRecord(principal, {
-        orgId: principal.orgId,
-        restrictedRoomId: effectiveRoomId,
-      })
-    ) {
-      throw new Error('FORBIDDEN: Access denied to target restricted room.');
-    }
-
-    const now = new Date().toISOString();
-    const serializedPayload = JSON.stringify(payload);
-    const hasExpectedVersion =
-      typeof opts?.expectedVersion === 'number' && Number.isFinite(opts.expectedVersion);
-
-    if (existingRow) {
-      const currentVersion = Number(existingRow.version ?? 1);
-      if (hasExpectedVersion && currentVersion !== opts!.expectedVersion) {
-        throw new Error(
-          `VERSION_CONFLICT: Record was updated by another session (expected v${opts!.expectedVersion}, current v${currentVersion}). Reload latest version before saving.`
-        );
+        throw new Error('FORBIDDEN: Access denied to target restricted room.');
       }
 
-      const nextVersionExpr = opts?.preserveVersion ? 'version' : 'version + 1';
-      if (hasExpectedVersion) {
-        const expectedVer = opts!.expectedVersion!;
-        const updateRes = await tx.query(
-          `UPDATE domain_records
-           SET restricted_room_id = $1,
-               payload_json = $2::jsonb,
-               version = ${nextVersionExpr},
-               updated_at = $3
-           WHERE org_id = $4 AND record_type = $5 AND entity_key = $6 AND version = $7`,
-          [
-            effectiveRoomId,
-            serializedPayload,
-            now,
-            principal.orgId,
-            recordType,
-            entityKey,
-            expectedVer,
-          ]
-        );
-        if (updateRes.rowCount === 0) {
+      const now = new Date().toISOString();
+      const serializedPayload = JSON.stringify(payload);
+      const hasExpectedVersion =
+        typeof opts?.expectedVersion === 'number' && Number.isFinite(opts.expectedVersion);
+
+      if (existingRow) {
+        const currentVersion = Number(existingRow.version ?? 1);
+        if (hasExpectedVersion && currentVersion !== opts!.expectedVersion) {
           throw new Error(
-            `VERSION_CONFLICT: Record was updated concurrently by another session (expected v${expectedVer}). Reload latest version before saving.`
+            `VERSION_CONFLICT: Record was updated by another session (expected v${opts!.expectedVersion}, current v${currentVersion}). Reload latest version before saving.`
+          );
+        }
+
+        const nextVersionExpr = opts?.preserveVersion ? 'version' : 'version + 1';
+        if (hasExpectedVersion) {
+          const expectedVer = opts!.expectedVersion!;
+          const updateRes = await tx.query(
+            `UPDATE domain_records
+             SET restricted_room_id = $1,
+                 payload_json = $2::jsonb,
+                 version = ${nextVersionExpr},
+                 updated_at = $3
+             WHERE org_id = $4 AND record_type = $5 AND entity_key = $6 AND version = $7`,
+            [
+              effectiveRoomId,
+              serializedPayload,
+              now,
+              principal.orgId,
+              recordType,
+              entityKey,
+              expectedVer,
+            ]
+          );
+          if (updateRes.rowCount === 0) {
+            throw new Error(
+              `VERSION_CONFLICT: Record was updated concurrently by another session (expected v${expectedVer}). Reload latest version before saving.`
+            );
+          }
+        } else {
+          await tx.query(
+            `UPDATE domain_records
+             SET restricted_room_id = $1,
+                 payload_json = $2::jsonb,
+                 version = ${nextVersionExpr},
+                 updated_at = $3
+             WHERE org_id = $4 AND record_type = $5 AND entity_key = $6`,
+            [effectiveRoomId, serializedPayload, now, principal.orgId, recordType, entityKey]
           );
         }
       } else {
+        if (hasExpectedVersion && opts!.expectedVersion! > 0) {
+          throw new Error(
+            `VERSION_CONFLICT: Record does not exist at expected v${opts!.expectedVersion}. Reload before saving.`
+          );
+        }
+        const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
         await tx.query(
-          `UPDATE domain_records
-           SET restricted_room_id = $1,
-               payload_json = $2::jsonb,
-               version = ${nextVersionExpr},
-               updated_at = $3
-           WHERE org_id = $4 AND record_type = $5 AND entity_key = $6`,
-          [effectiveRoomId, serializedPayload, now, principal.orgId, recordType, entityKey]
+          `INSERT INTO domain_records (id, org_id, record_type, entity_key, restricted_room_id, version, payload_json, created_by, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,1,$6::jsonb,$7,$8,$9)`,
+          [
+            id,
+            principal.orgId,
+            recordType,
+            entityKey,
+            effectiveRoomId,
+            serializedPayload,
+            principal.userId,
+            now,
+            now,
+          ]
         );
       }
-    } else {
-      if (hasExpectedVersion && opts!.expectedVersion! > 0) {
-        throw new Error(
-          `VERSION_CONFLICT: Record does not exist at expected v${opts!.expectedVersion}. Reload before saving.`
-        );
-      }
-      const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
-      await tx.query(
-        `INSERT INTO domain_records (id, org_id, record_type, entity_key, restricted_room_id, version, payload_json, created_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,1,$6::jsonb,$7,$8,$9)`,
-        [
-          id,
-          principal.orgId,
-          recordType,
-          entityKey,
-          effectiveRoomId,
-          serializedPayload,
-          principal.userId,
-          now,
-          now,
-        ]
-      );
-    }
 
-    const postRes = await tx.query<Record<string, unknown>>(
-      'SELECT * FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
-      [principal.orgId, recordType, entityKey]
-    );
-    const r = postRes.rows[0];
-    if (!r) throw new Error('Domain record saved but missing after write.');
-    const saved: DomainRecordRow<T> = {
-      id: String(r.id),
-      orgId: String(r.org_id),
-      recordType: String(r.record_type),
-      entityKey: String(r.entity_key),
-      restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
-      version: Number(r.version ?? 1),
-      payload: parseJson<T>(r.payload_json, {} as T),
-      createdBy: String(r.created_by),
-      createdAt: String(r.created_at),
-      updatedAt: String(r.updated_at),
-    };
-    if (!canPrincipalAccessRecord(principal, saved)) {
-      throw new Error('FORBIDDEN: Domain record saved but inaccessible to caller.');
-    }
-    return saved;
+      const postRes = await tx.query<Record<string, unknown>>(
+        'SELECT * FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
+        [principal.orgId, recordType, entityKey]
+      );
+      const r = postRes.rows[0];
+      if (!r) throw new Error('Domain record saved but missing after write.');
+      const saved: DomainRecordRow<T> = {
+        id: String(r.id),
+        orgId: String(r.org_id),
+        recordType: String(r.record_type),
+        entityKey: String(r.entity_key),
+        restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+        version: Number(r.version ?? 1),
+        payload: parseJson<T>(r.payload_json, {} as T),
+        createdBy: String(r.created_by),
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+      };
+      if (!canPrincipalAccessRecord(principal, saved)) {
+        throw new Error('FORBIDDEN: Domain record saved but inaccessible to caller.');
+      }
+      return saved;
+    });
   });
   bumpOrgCacheEpoch(principal.orgId);
   return savedRecord;

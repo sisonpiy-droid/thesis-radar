@@ -410,8 +410,24 @@ export function HomeWorkspaceView({
       let fatalHttpError = false;
       let lastErrorMessage: string | null = null;
 
-      const markCalmCheckpointContinuation = (runId: string) => {
-        const checkpointDetail = `Continuing from saved checkpoint (run ${runId})...`;
+      const waitAbortable = (ms: number): Promise<void> =>
+        new Promise((resolve) => {
+          if (controller.signal.aborted) {
+            resolve();
+            return;
+          }
+          const onAbortWait = () => {
+            window.clearTimeout(timer);
+            resolve();
+          };
+          const timer = window.setTimeout(() => {
+            controller.signal.removeEventListener('abort', onAbortWait);
+            resolve();
+          }, ms);
+          controller.signal.addEventListener('abort', onAbortWait, { once: true });
+        });
+
+      const markCalmStepRecovery = (detailText: string) => {
         setAgentSteps((prev) => {
           const runningIdx = prev.findIndex((s) => s.status === 'running');
           const targetIdx =
@@ -419,10 +435,14 @@ export function HomeWorkspaceView({
           if (targetIdx < 0) return prev;
           return prev.map((s, idx) =>
             idx === targetIdx
-              ? { ...s, status: 'running', detail: checkpointDetail, summary: undefined }
+              ? { ...s, status: 'running', detail: detailText, summary: undefined }
               : s
           );
         });
+      };
+
+      const markCalmCheckpointContinuation = (runId: string) => {
+        markCalmStepRecovery(`Continuing from saved checkpoint (run ${runId})...`);
       };
 
       const deliverCompletedThesis = (doc: ThesisDocument) => {
@@ -450,28 +470,38 @@ export function HomeWorkspaceView({
 
       try {
         const sauceMandate = isSauceActive ? buildSauceFundDnaMandate() : undefined;
+        const freshPayload = {
+          industry: trimmed,
+          geography: geoMeta.value,
+          currency: geoMeta.currency,
+          researchMode: params.depth,
+          enableLivePublicDiscovery: true,
+          ...(sauceMandate
+            ? {
+                businessModelArchetype: 'consumer_repeat_cpg' as const,
+                fundDna: sauceMandate,
+                fundDnaMandate: sauceMandate,
+              }
+            : {}),
+        };
+
+        let forceNewRunNextHop = false;
+        let usedForceNewRunRetry = false;
+        let usedPreStartStreamRetry = false;
 
         for (let hop = 0; hop <= MAX_AUTO_RESUME_HOPS; hop += 1) {
           if (receivedTerminal || fatalHttpError || controller.signal.aborted) break;
 
-          const isResumeHop = hop > 0 || Boolean(params.resumeRunId);
-          const requestBody =
-            isResumeHop && latestRunId
-              ? { resumeRunId: latestRunId }
-              : {
-                  industry: trimmed,
-                  geography: geoMeta.value,
-                  currency: geoMeta.currency,
-                  researchMode: params.depth,
-                  enableLivePublicDiscovery: true,
-                  ...(sauceMandate
-                    ? {
-                        businessModelArchetype: 'consumer_repeat_cpg',
-                        fundDna: sauceMandate,
-                        fundDnaMandate: sauceMandate,
-                      }
-                    : {}),
-                };
+          const isResumeHop =
+            Boolean(latestRunId) &&
+            (hop > 0 || Boolean(params.resumeRunId)) &&
+            !forceNewRunNextHop;
+          const requestBody = isResumeHop
+            ? { resumeRunId: latestRunId! }
+            : forceNewRunNextHop
+              ? { ...freshPayload, forceNewRun: true }
+              : freshPayload;
+          forceNewRunNextHop = false;
 
           try {
             const res = await fetch('/api/theses/stream', {
@@ -483,13 +513,46 @@ export function HomeWorkspaceView({
 
             if (!res.ok) {
               let errText = `Research stream failed (HTTP ${res.status}).`;
+              let errCode: string | undefined;
+              let errRunId: string | undefined;
               try {
-                const errJson = (await res.json()) as { error?: string };
+                const errJson = (await res.json()) as {
+                  error?: string;
+                  code?: string;
+                  runId?: string;
+                };
                 if (errJson?.error) errText = errJson.error;
+                if (typeof errJson?.code === 'string') errCode = errJson.code;
+                if (typeof errJson?.runId === 'string' && errJson.runId.trim()) {
+                  errRunId = errJson.runId.trim();
+                }
               } catch {
                 // Non-JSON error body
               }
               lastErrorMessage = errText;
+
+              if (res.status === 409 && errCode === 'JOB_ALREADY_RUNNING') {
+                if (errRunId) {
+                  latestRunId = errRunId;
+                  setStreamRunId(errRunId);
+                  if (hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+                    markCalmCheckpointContinuation(errRunId);
+                    continue;
+                  }
+                  break;
+                }
+                if (
+                  !usedForceNewRunRetry &&
+                  hop < MAX_AUTO_RESUME_HOPS &&
+                  !controller.signal.aborted
+                ) {
+                  usedForceNewRunRetry = true;
+                  forceNewRunNextHop = true;
+                  continue;
+                }
+                fatalHttpError = true;
+                break;
+              }
 
               if (res.status === 404 && isResumeHop) {
                 latestRunId = null;
@@ -501,8 +564,29 @@ export function HomeWorkspaceView({
                 fatalHttpError = true;
                 break;
               }
+
+              const isTransientGateway =
+                res.status === 502 || res.status === 503 || res.status === 504;
               if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+                if (isTransientGateway) {
+                  await waitAbortable(600);
+                  if (controller.signal.aborted) break;
+                }
                 markCalmCheckpointContinuation(latestRunId);
+                continue;
+              }
+              if (
+                !latestRunId &&
+                isTransientGateway &&
+                !usedPreStartStreamRetry &&
+                hop < MAX_AUTO_RESUME_HOPS &&
+                !controller.signal.aborted
+              ) {
+                usedPreStartStreamRetry = true;
+                forceNewRunNextHop = true;
+                markCalmStepRecovery('Re-establishing research stream...');
+                await waitAbortable(600);
+                if (controller.signal.aborted) break;
                 continue;
               }
               break;
@@ -610,6 +694,14 @@ export function HomeWorkspaceView({
               markCalmCheckpointContinuation(latestRunId);
               continue;
             }
+            if (!latestRunId && !usedPreStartStreamRetry && hop < MAX_AUTO_RESUME_HOPS) {
+              usedPreStartStreamRetry = true;
+              forceNewRunNextHop = true;
+              markCalmStepRecovery('Re-establishing research stream...');
+              await waitAbortable(600);
+              if (controller.signal.aborted) break;
+              continue;
+            }
           } catch (hopErr) {
             if (
               controller.signal.aborted ||
@@ -622,7 +714,22 @@ export function HomeWorkspaceView({
                 ? hopErr.message
                 : 'Network error streaming thesis investigation.';
             if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+              await waitAbortable(600);
+              if (controller.signal.aborted) break;
               markCalmCheckpointContinuation(latestRunId);
+              continue;
+            }
+            if (
+              !latestRunId &&
+              !usedPreStartStreamRetry &&
+              hop < MAX_AUTO_RESUME_HOPS &&
+              !controller.signal.aborted
+            ) {
+              usedPreStartStreamRetry = true;
+              forceNewRunNextHop = true;
+              markCalmStepRecovery('Re-establishing research stream...');
+              await waitAbortable(600);
+              if (controller.signal.aborted) break;
               continue;
             }
             break;
@@ -630,22 +737,40 @@ export function HomeWorkspaceView({
         }
 
         // One final silent sync rescue if stream hops exhausted without terminal completion
-        if (!receivedTerminal && !fatalHttpError && !controller.signal.aborted && latestRunId) {
-          markCalmCheckpointContinuation(latestRunId);
+        if (
+          !receivedTerminal &&
+          !fatalHttpError &&
+          !controller.signal.aborted &&
+          (latestRunId || Boolean(trimmed))
+        ) {
+          if (latestRunId) {
+            markCalmCheckpointContinuation(latestRunId);
+          } else {
+            markCalmStepRecovery('Completing research pipeline...');
+          }
           try {
+            const rescuePayload = latestRunId ? { resumeRunId: latestRunId } : freshPayload;
             const rescueRes = await fetch('/api/theses', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ resumeRunId: latestRunId }),
+              body: JSON.stringify(rescuePayload),
               signal: controller.signal,
             });
             if (rescueRes.ok) {
-              const rescueData = (await rescueRes.json()) as { thesis?: ThesisDocument };
+              const rescueData = (await rescueRes.json()) as {
+                thesis?: ThesisDocument;
+                runId?: string;
+              };
+              if (rescueData?.runId) {
+                latestRunId = rescueData.runId;
+                setStreamRunId(rescueData.runId);
+              }
               if (rescueData?.thesis) {
                 deliverCompletedThesis(rescueData.thesis);
               }
             } else {
-              if (rescueRes.status === 404) {
+              if (rescueRes.status === 404 && latestRunId) {
+                latestRunId = null;
                 setStreamRunId(null);
               }
               try {

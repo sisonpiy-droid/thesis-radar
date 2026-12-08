@@ -1050,7 +1050,10 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
   const primaryQuery =
     v4Plan.queriesByPhase.discoveryQueries[0] || `${industry} ${geography}`;
   const runExtraExa =
-    enableLive && Boolean(process.env.EXA_API_KEY?.trim()) && v4Plan.researchMode !== 'ic_grade';
+    enableLive &&
+    Boolean(process.env.EXA_API_KEY?.trim()) &&
+    v4Plan.researchMode !== 'ic_grade' &&
+    v4Plan.researchMode !== 'quick_scan';
   const firecrawlUrls =
     enableLive && Boolean(process.env.FIRECRAWL_API_KEY?.trim())
       ? targetUrls.slice(0, 2)
@@ -1071,13 +1074,13 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
           withHardTimeout(
             queryLicensedProviderIfConfigured('exa', primaryQuery, {
               limit: 4,
-              timeoutMs: 4_500,
+              timeoutMs: 3_500,
             }),
-            4_500,
+            3_500,
             {
               items: [],
               status: 'degraded' as const,
-              note: 'Exa search timed out after 4500ms.',
+              note: 'Exa search timed out after 3500ms.',
             }
           ),
         ])
@@ -1086,13 +1089,13 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
       ? Promise.allSettled(
           firecrawlUrls.map((u) =>
             withHardTimeout(
-              scrapeUrlWithFirecrawl(u, { timeoutMs: 4_500 }),
-              4_500,
+              scrapeUrlWithFirecrawl(u, { timeoutMs: 3_500 }),
+              3_500,
               {
                 ok: false,
                 status: 'error' as const,
                 sourceUrl: u,
-                notice: 'Firecrawl scrape timed out after 4500ms.',
+                notice: 'Firecrawl scrape timed out after 3500ms.',
               }
             )
           )
@@ -1248,18 +1251,29 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
     };
   });
 
-  const savedEvRecords = ctx.recordEvidenceBatch
-    ? await ctx.recordEvidenceBatch(evPayloads)
-    : await Promise.all(evPayloads.map((p) => ctx.recordEvidence(p)));
+  let savedEvRecords: Array<{ id: string; claim: string }> | null = null;
+  try {
+    savedEvRecords = ctx.recordEvidenceBatch
+      ? await ctx.recordEvidenceBatch(evPayloads)
+      : await Promise.all(evPayloads.map((p) => ctx.recordEvidence(p)));
+  } catch {
+    // Non-fatal safeguard: if secondary evidence_ledger persistence hiccups,
+    // construct honest in-memory EvidenceRegisterItem[] so Step 2 never aborts thesis creation.
+    savedEvRecords = null;
+  }
 
   for (let i = 0; i < canonicalItems.length; i += 1) {
     const item = canonicalItems[i];
-    const ev = savedEvRecords[i];
-    if (!ev) continue;
-    recordedIds.push(ev.id);
+    const ev = savedEvRecords?.[i];
+    const evId = ev?.id || `ev_mem_${item.id}`;
+    const evClaim =
+      ev?.claim || evPayloads[i]?.claim || `${item.title}: ${item.excerpt}`.slice(0, 420);
+    if (ev?.id) {
+      recordedIds.push(ev.id);
+    }
     evidenceItems.push({
-      id: ev.id,
-      claim: ev.claim,
+      id: evId,
+      claim: evClaim,
       tag: epistemicToLegacyTag(item.epistemicClass),
       source: item.publisher,
       period: item.publishedDate.slice(0, 10),
@@ -1326,19 +1340,41 @@ async function handleDiscoverStartups(ctx: StepExecutionContext): Promise<StepEx
         exploratoryHypotheses: activeFundDna?.exploratoryHypotheses,
       });
 
-  const discovery = await discoverStartupsV4(buildStepPrincipal(ctx), {
-    industry,
-    subSector: String(planOut.subSector || ''),
-    geography,
-    rubric,
-    fundDna: activeFundDna ?? undefined,
-    enableLivePublicDiscovery: enableLive,
-    seedCompaniesCsv: input.seedCompaniesCsv,
-    seedCompaniesJson: input.seedCompaniesJson,
-    targetCompanyUrls: input.targetUrls,
-  });
+  const maxDiscoveryMs =
+    v4Plan.researchMode === 'quick_scan'
+      ? 3_000
+      : v4Plan.researchMode === 'ic_grade'
+        ? 5_000
+        : 4_200;
 
-  const watchlist = discovery.profiles
+  let profiles: CompanyIntelligenceProfileV4[] = [];
+  let permittedAdaptersUsed: string[] = [];
+  let coverageDisclosure = '';
+
+  try {
+    const discovery = await discoverStartupsV4(buildStepPrincipal(ctx), {
+      industry,
+      subSector: String(planOut.subSector || ''),
+      geography,
+      rubric,
+      fundDna: activeFundDna ?? undefined,
+      enableLivePublicDiscovery: enableLive,
+      maxDiscoveryMs,
+      seedCompaniesCsv: input.seedCompaniesCsv,
+      seedCompaniesJson: input.seedCompaniesJson,
+      targetCompanyUrls: input.targetUrls,
+    });
+    profiles = discovery.profiles;
+    permittedAdaptersUsed = discovery.permittedAdaptersUsed;
+    coverageDisclosure = discovery.coverageDisclosure;
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    profiles = [];
+    permittedAdaptersUsed = [];
+    coverageDisclosure = `Startup discovery encountered an external/storage error (${errMsg}) and returned 0 profiles for "${industry}" (${geography}). ZERO fabricated startups were invented.`;
+  }
+
+  const watchlist = profiles
     .filter((p) => p.watchlistStatus === 'reconsideration_watchlist' || p.reconsiderationTriggers.length > 0)
     .map((p) => ({
       companyName: p.companyName,
@@ -1350,21 +1386,21 @@ async function handleDiscoverStartups(ctx: StepExecutionContext): Promise<StepEx
 
   return {
     status: 'completed',
-    summary: `Startup Discovery 2.0: resolved ${discovery.profiles.length} real company profile(s) (ZERO fabricated startups). Tech adapters: ${v4Plan.sourcePlan.isTechVertical ? 'used (software vertical)' : 'blocked (non-tech guard)'}.`,
+    summary: `Startup Discovery 2.0: resolved ${profiles.length} real company profile(s) (ZERO fabricated startups). Tech adapters: ${v4Plan.sourcePlan.isTechVertical ? 'used (software vertical)' : 'blocked (non-tech guard)'}.`,
     output: {
-      rawSignalCount: discovery.profiles.reduce((s, p) => s + p.evidenceSources.length, 0),
-      profiles: discovery.profiles,
+      rawSignalCount: profiles.reduce((s, p) => s + p.evidenceSources.length, 0),
+      profiles,
       reconsiderationWatchlist: watchlist,
-      coverageDisclosure: discovery.coverageDisclosure,
+      coverageDisclosure,
       unconnectedLicensedSources: v4Plan.sourcePlan.unconnectedLicensedProviders,
       techAdaptersUsed: v4Plan.sourcePlan.isTechVertical,
-      permittedAdaptersUsed: discovery.permittedAdaptersUsed,
+      permittedAdaptersUsed,
       industry,
       geography,
     },
-    claimsProduced: Math.max(1, discovery.profiles.length),
-    claimsSupported: discovery.profiles.length,
-    toolCallsExecuted: Math.max(1, discovery.permittedAdaptersUsed.length),
+    claimsProduced: Math.max(1, profiles.length),
+    claimsSupported: profiles.length,
+    toolCallsExecuted: Math.max(1, permittedAdaptersUsed.length),
     telemetry: { source: 'deterministic_local', tokensInput: null, tokensOutput: null, costUsd: null },
   };
 }
@@ -1400,8 +1436,12 @@ async function handleBuildFinancialModels(ctx: StepExecutionContext): Promise<St
     explicitScenarioAssumptions: input.explicitScenarioAssumptions ?? [],
   });
 
-  // Persist compiled financial observations into normalized financial_observations table
-  await persistCompiledModel(buildStepPrincipal(ctx), ctx.run.id, compiled.bundle);
+  // Persist compiled financial observations into normalized financial_observations table (non-fatal safeguard)
+  try {
+    await persistCompiledModel(buildStepPrincipal(ctx), ctx.run.id, compiled.bundle);
+  } catch {
+    // Secondary table hiccup must never abort Step 4 financial modeling
+  }
 
   // Use compiled deterministic models when computable; otherwise honest explicit-unknown zeroed models
   const marketSizing: MarketSizingModel =
@@ -1478,8 +1518,12 @@ async function handleScoreAndRank(ctx: StepExecutionContext): Promise<StepExecut
     fundDna: activeFundDna ?? undefined,
   });
 
-  // Persist rankings into startup_rankings table
-  await persistStartupRankingsV4(buildStepPrincipal(ctx), ctx.run.id, v4Scoring);
+  // Persist rankings into startup_rankings table (non-fatal safeguard)
+  try {
+    await persistStartupRankingsV4(buildStepPrincipal(ctx), ctx.run.id, v4Scoring);
+  } catch {
+    // Secondary table hiccup must never abort Step 5 scoring
+  }
 
   // Map cleanly to backward-compatible ScoredCompanyRecord[] for V3 views/exports/tests
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
@@ -1573,8 +1617,16 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
 
   // 2. Run full Thesis Assassination Engine (explicitly able to conclude 'not_investable' / DO NOT INVEST!)
   const remainingMs = ctx.deadlineAtMs ? ctx.deadlineAtMs - Date.now() : 30_000;
+  const redTeamModeCapMs =
+    v4Plan.researchMode === 'quick_scan'
+      ? 0
+      : v4Plan.researchMode === 'ic_grade'
+        ? 4_000
+        : 3_500;
   const redTeamLlmTimeoutMs =
-    remainingMs > 18_000 ? Math.min(4_500, remainingMs - 14_000) : 0;
+    redTeamModeCapMs > 0 && remainingMs > 18_000
+      ? Math.min(redTeamModeCapMs, remainingMs - 14_000)
+      : 0;
   const rawAssassination = await runThesisAssassination({
     industry,
     geography,
@@ -2049,7 +2101,13 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   const disableLiveNetwork =
     input.disableLiveNetwork === true || input.enableLivePublicDiscovery === false;
   const remainingMs = ctx.deadlineAtMs ? ctx.deadlineAtMs - Date.now() : 25_000;
-  const liveSynthBudgetMs = Math.min(8_500, Math.max(0, remainingMs - 8_500));
+  const modeSynthCapMs =
+    v4Plan.researchMode === 'quick_scan'
+      ? 4_000
+      : v4Plan.researchMode === 'ic_grade'
+        ? 6_500
+        : 5_500;
+  const liveSynthBudgetMs = Math.min(modeSynthCapMs, Math.max(0, remainingMs - 8_500));
 
   if (!disableLiveLlm && !disableLiveNetwork && liveSynthBudgetMs >= 2_500) {
     const perCallTimeoutMs = Math.max(2_000, liveSynthBudgetMs - 400);
@@ -2425,19 +2483,35 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
 
   const stepPrincipal = buildStepPrincipal(ctx);
 
-  // Persist thesis durably in normalized domain_records table
-  await upsertDomainRecord(
-    {
-      orgId: ctx.run.orgId,
-      userId: ctx.run.createdBy,
-      role: 'analyst',
-      restrictedRoomIds: ctx.run.restrictedRoomId ? [ctx.run.restrictedRoomId] : [],
-    },
-    THESIS_RECORD_TYPE,
-    thesis.id,
-    thesis,
-    ctx.run.restrictedRoomId
-  );
+  // Persist thesis durably in normalized domain_records table (1-retry on transient DB error)
+  const thesisPersistPrincipal = {
+    orgId: ctx.run.orgId,
+    userId: ctx.run.createdBy,
+    role: 'analyst' as const,
+    restrictedRoomIds: ctx.run.restrictedRoomId ? [ctx.run.restrictedRoomId] : [],
+  };
+  try {
+    await upsertDomainRecord(
+      thesisPersistPrincipal,
+      THESIS_RECORD_TYPE,
+      thesis.id,
+      thesis,
+      ctx.run.restrictedRoomId
+    );
+  } catch (firstErr) {
+    const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    if (/\b(?:VERSION_)?CONFLICT\b|FORBIDDEN:/i.test(msg)) {
+      throw firstErr;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await upsertDomainRecord(
+      thesisPersistPrincipal,
+      THESIS_RECORD_TYPE,
+      thesis.id,
+      thesis,
+      ctx.run.restrictedRoomId
+    );
+  }
 
   // Cache freshly persisted thesis in bounded module cache to avoid redundant DB reload
   cacheRecentPersistedThesis(ctx.run.orgId, thesis, ctx.run.restrictedRoomId);

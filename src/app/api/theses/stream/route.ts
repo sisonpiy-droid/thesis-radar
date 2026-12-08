@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const HEARTBEAT_INTERVAL_MS = 8_000;
-const IN_FLIGHT_JOB_TTL_MS = 90_000;
+const IN_FLIGHT_JOB_TTL_MS = 55_000;
 const inFlightStreamJobs = new Map<string, { startedAt: number; runId?: string; industry: string }>();
 
 function pruneInFlightStreamJobs(): void {
@@ -128,6 +128,7 @@ export async function POST(req: NextRequest) {
   }
 
   let dedupKey: string | null = null;
+  let inFlightEntry: { startedAt: number; runId?: string; industry: string } | null = null;
   if (resumeRunId) {
     // Validate checkpointed run existence + tenant/room ACL BEFORE opening a 200 NDJSON stream
     const existingRun = await loadAgentRunForPrincipal(principal, resumeRunId);
@@ -153,8 +154,15 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
-    inFlightStreamJobs.set(dedupKey, { startedAt: Date.now(), industry });
+    inFlightEntry = { startedAt: Date.now(), industry };
+    inFlightStreamJobs.set(dedupKey, inFlightEntry);
   }
+
+  const releaseInFlightDedup = () => {
+    if (dedupKey && (!inFlightEntry || inFlightStreamJobs.get(dedupKey) === inFlightEntry)) {
+      inFlightStreamJobs.delete(dedupKey);
+    }
+  };
 
   const resolvedFundDna = body.fundDnaMandate ?? body.fundDna;
   const encoder = new TextEncoder();
@@ -186,6 +194,12 @@ export async function POST(req: NextRequest) {
 
       const onAbort = () => {
         streamClosed = true;
+        // Release dedup lock immediately on abort if no resumable runId exists yet;
+        // when a valid runId is already running, keep the entry until finally so
+        // duplicate requests receive 409 WITH runId and seamlessly attach.
+        if (!activeRunId && !inFlightEntry?.runId) {
+          releaseInFlightDedup();
+        }
       };
       req.signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -211,9 +225,14 @@ export async function POST(req: NextRequest) {
         const now = Date.now();
         if ('runId' in event && event.runId) {
           activeRunId = event.runId;
+          if (inFlightEntry) {
+            inFlightEntry.runId = activeRunId;
+          }
           if (dedupKey) {
             const job = inFlightStreamJobs.get(dedupKey);
-            if (job && !job.runId) job.runId = event.runId;
+            if (job && (!inFlightEntry || job === inFlightEntry)) {
+              job.runId = activeRunId;
+            }
           }
         }
 
@@ -321,6 +340,10 @@ export async function POST(req: NextRequest) {
       };
 
       try {
+        if (req.signal?.aborted) {
+          streamClosed = true;
+          return;
+        }
         const deadlineAtMs = Date.now() + 46_000;
         if (resumeRunId) {
           await resumeAutonomousThesis(principal, resumeRunId, {
@@ -348,6 +371,7 @@ export async function POST(req: NextRequest) {
               userAssumptions: body.userAssumptions,
               explicitScenarioAssumptions: body.explicitScenarioAssumptions,
               enableLivePublicDiscovery: body.enableLivePublicDiscovery,
+              disableLiveNetwork: body.disableLiveNetwork,
               primaryContextNotes: body.primaryContextNotes,
               disableLiveLlm: body.disableLiveLlm,
               seed: body.seed,
@@ -375,9 +399,7 @@ export async function POST(req: NextRequest) {
           });
         }
       } finally {
-        if (dedupKey) {
-          inFlightStreamJobs.delete(dedupKey);
-        }
+        releaseInFlightDedup();
         clearInterval(heartbeatTimer);
         req.signal?.removeEventListener('abort', onAbort);
         if (!streamClosed) {
@@ -388,6 +410,11 @@ export async function POST(req: NextRequest) {
             // Ignore double-close
           }
         }
+      }
+    },
+    cancel() {
+      if (dedupKey && inFlightEntry && !inFlightEntry.runId) {
+        releaseInFlightDedup();
       }
     },
   });

@@ -659,7 +659,24 @@ export function NewThesisWizardView({
       } | null;
     } = { current: null };
 
-    const markCalmCheckpointContinuation = () => {
+    const waitAbortable = (ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        if (controller.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onAbortWait = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        const timer = window.setTimeout(() => {
+          controller.signal.removeEventListener('abort', onAbortWait);
+          resolve();
+        }, ms);
+        controller.signal.addEventListener('abort', onAbortWait, { once: true });
+      });
+
+    const markCalmRecoveryDetail = (detailText: string) => {
       setLiveSteps((prev) => {
         const runningIdx = prev.findIndex((st) => st.status === 'running');
         const targetIdx =
@@ -670,12 +687,16 @@ export function NewThesisWizardView({
             ? {
                 ...st,
                 status: 'running',
-                detail: 'Continuing from saved checkpoint...',
+                detail: detailText,
                 summary: undefined,
               }
             : st
         );
       });
+    };
+
+    const markCalmCheckpointContinuation = () => {
+      markCalmRecoveryDetail('Continuing from saved checkpoint...');
     };
 
     const deliverCompletedThesis = (doc: ThesisDocument, telemetryOverride?: PipelineTelemetryV5 | null) => {
@@ -725,6 +746,11 @@ export function NewThesisWizardView({
     };
 
     try {
+      const freshWizardPayload = industry.trim() ? buildGenerationPayload() : null;
+      let forceNewRunNextHop = false;
+      let usedForceNewRunRetry = false;
+      let usedPreStartStreamRetry = false;
+
       for (let hop = 0; hop <= MAX_AUTO_RESUME_HOPS; hop += 1) {
         if (
           receivedComplete ||
@@ -736,11 +762,16 @@ export function NewThesisWizardView({
           break;
         }
 
-        const isResumeHop = hop > 0 || Boolean(resumeRunIdOverride);
-        const requestBody =
-          isResumeHop && latestRunId
-            ? { resumeRunId: latestRunId }
-            : buildGenerationPayload();
+        const isResumeHop =
+          Boolean(latestRunId) &&
+          (hop > 0 || Boolean(resumeRunIdOverride)) &&
+          !forceNewRunNextHop;
+        const requestBody = isResumeHop
+          ? { resumeRunId: latestRunId! }
+          : forceNewRunNextHop && freshWizardPayload
+            ? { ...freshWizardPayload, forceNewRun: true }
+            : (freshWizardPayload ?? buildGenerationPayload());
+        forceNewRunNextHop = false;
 
         try {
           const res = await fetch('/api/theses/stream', {
@@ -752,14 +783,48 @@ export function NewThesisWizardView({
 
           if (!res.ok) {
             let serverErr = `Stream request failed (HTTP ${res.status}).`;
+            let serverCode: string | undefined;
+            let serverRunId: string | undefined;
             try {
-              const errJson = await res.json();
+              const errJson = (await res.json()) as {
+                error?: string;
+                code?: string;
+                runId?: string;
+              };
               if (errJson?.error) serverErr = String(errJson.error);
+              if (typeof errJson?.code === 'string') serverCode = errJson.code;
+              if (typeof errJson?.runId === 'string' && errJson.runId.trim()) {
+                serverRunId = errJson.runId.trim();
+              }
             } catch {
               // Non-JSON error body
             }
             lastFailureMessage = serverErr;
-            lastFailureCode = `HTTP_${res.status}`;
+            lastFailureCode = serverCode || `HTTP_${res.status}`;
+
+            if (res.status === 409 && serverCode === 'JOB_ALREADY_RUNNING') {
+              if (serverRunId) {
+                latestRunId = serverRunId;
+                setActiveRunId(serverRunId);
+                if (hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+                  markCalmCheckpointContinuation();
+                  continue;
+                }
+                break;
+              }
+              if (
+                !usedForceNewRunRetry &&
+                freshWizardPayload &&
+                hop < MAX_AUTO_RESUME_HOPS &&
+                !controller.signal.aborted
+              ) {
+                usedForceNewRunRetry = true;
+                forceNewRunNextHop = true;
+                continue;
+              }
+              fatalHttpError = true;
+              break;
+            }
 
             if (res.status === 404 && isResumeHop) {
               latestRunId = undefined;
@@ -771,8 +836,36 @@ export function NewThesisWizardView({
               fatalHttpError = true;
               break;
             }
+
+            const isTransientGateway =
+              res.status === 502 || res.status === 503 || res.status === 504;
             if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+              if (isTransientGateway) {
+                await waitAbortable(600);
+                if (controller.signal.aborted) {
+                  wasAborted = true;
+                  break;
+                }
+              }
               markCalmCheckpointContinuation();
+              continue;
+            }
+            if (
+              !latestRunId &&
+              isTransientGateway &&
+              !usedPreStartStreamRetry &&
+              freshWizardPayload &&
+              hop < MAX_AUTO_RESUME_HOPS &&
+              !controller.signal.aborted
+            ) {
+              usedPreStartStreamRetry = true;
+              forceNewRunNextHop = true;
+              markCalmRecoveryDetail('Re-establishing research stream...');
+              await waitAbortable(600);
+              if (controller.signal.aborted) {
+                wasAborted = true;
+                break;
+              }
               continue;
             }
             break;
@@ -951,6 +1044,22 @@ export function NewThesisWizardView({
             markCalmCheckpointContinuation();
             continue;
           }
+          if (
+            !latestRunId &&
+            !usedPreStartStreamRetry &&
+            freshWizardPayload &&
+            hop < MAX_AUTO_RESUME_HOPS
+          ) {
+            usedPreStartStreamRetry = true;
+            forceNewRunNextHop = true;
+            markCalmRecoveryDetail('Re-establishing research stream...');
+            await waitAbortable(600);
+            if (controller.signal.aborted) {
+              wasAborted = true;
+              break;
+            }
+            continue;
+          }
         } catch (hopErr) {
           if (
             controller.signal.aborted ||
@@ -966,7 +1075,29 @@ export function NewThesisWizardView({
               : 'Network interruption during streaming thesis run.';
           lastFailureCode = 'NETWORK_INTERRUPTED';
           if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+            await waitAbortable(600);
+            if (controller.signal.aborted) {
+              wasAborted = true;
+              break;
+            }
             markCalmCheckpointContinuation();
+            continue;
+          }
+          if (
+            !latestRunId &&
+            !usedPreStartStreamRetry &&
+            freshWizardPayload &&
+            hop < MAX_AUTO_RESUME_HOPS &&
+            !controller.signal.aborted
+          ) {
+            usedPreStartStreamRetry = true;
+            forceNewRunNextHop = true;
+            markCalmRecoveryDetail('Re-establishing research stream...');
+            await waitAbortable(600);
+            if (controller.signal.aborted) {
+              wasAborted = true;
+              break;
+            }
             continue;
           }
           break;
@@ -980,23 +1111,37 @@ export function NewThesisWizardView({
         !fatalHttpError &&
         !wasAborted &&
         !controller.signal.aborted &&
-        latestRunId
+        (latestRunId || Boolean(freshWizardPayload))
       ) {
-        markCalmCheckpointContinuation();
+        if (latestRunId) {
+          markCalmCheckpointContinuation();
+        } else {
+          markCalmRecoveryDetail('Completing research pipeline...');
+        }
         try {
+          const rescueBody = latestRunId
+            ? { resumeRunId: latestRunId }
+            : { action: 'generate' as const, ...freshWizardPayload! };
           const rescueRes = await fetch('/api/theses', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ resumeRunId: latestRunId }),
+            body: JSON.stringify(rescueBody),
             signal: controller.signal,
           });
           if (rescueRes.ok) {
-            const rescueData = (await rescueRes.json()) as { thesis?: ThesisDocument };
+            const rescueData = (await rescueRes.json()) as {
+              thesis?: ThesisDocument;
+              runId?: string;
+            };
+            if (rescueData?.runId) {
+              latestRunId = rescueData.runId;
+              setActiveRunId(rescueData.runId);
+            }
             if (rescueData?.thesis) {
               deliverCompletedThesis(rescueData.thesis);
             }
           } else {
-            if (rescueRes.status === 404) {
+            if (rescueRes.status === 404 && latestRunId) {
               latestRunId = undefined;
               setActiveRunId(null);
             }

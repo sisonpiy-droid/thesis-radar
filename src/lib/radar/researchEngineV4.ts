@@ -80,7 +80,17 @@ async function runBoundedBatch<T, R>(
   return results;
 }
 
-const PER_ADAPTER_TIMEOUT_MS = 5_000;
+export const LIVE_HARVEST_CAP_MS: Record<ResearchModeV4, number> = {
+  quick_scan: 5_000,
+  deep_research: 7_500,
+  ic_grade: 9_500,
+};
+
+const PER_ADAPTER_TIMEOUT_BY_MODE_MS: Record<ResearchModeV4, number> = {
+  quick_scan: 4_000,
+  deep_research: 4_500,
+  ic_grade: 4_500,
+};
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   if (ms <= 0) {
@@ -1117,33 +1127,47 @@ export async function executeResearchLoopV4(params: {
     );
   };
 
-  const harvestCapMs =
-    plan.researchMode === 'quick_scan'
-      ? 7_500
-      : plan.researchMode === 'ic_grade'
-        ? 13_500
-        : 10_500;
+  const harvestCapMs = LIVE_HARVEST_CAP_MS[plan.researchMode] ?? 7_500;
+  const perAdapterTimeoutMs = PER_ADAPTER_TIMEOUT_BY_MODE_MS[plan.researchMode] ?? 4_500;
 
   const degradedAdapter = (label: string): StandardAdapterResult => ({
     items: [],
     status: 'degraded',
-    note: `${label} timed out after ${PER_ADAPTER_TIMEOUT_MS}ms.`,
+    note: `${label} timed out after ${perAdapterTimeoutMs}ms.`,
   });
   const degradedUrl = (url: string): UrlAdapterResult => ({
     item: null,
     status: 'degraded',
     jsRenderRequired: false,
-    note: `URL fetch timed out after ${PER_ADAPTER_TIMEOUT_MS}ms (${url}).`,
+    note: `URL fetch timed out after ${perAdapterTimeoutMs}ms (${url}).`,
   });
 
+  // Safe adapter runner: catches both sync throws and async rejections so external outages
+  // can NEVER produce uncaught errors or unhandled rejections in executeResearchLoopV4.
+  const runSafeAdapter = <T>(
+    invoke: () => Promise<T>,
+    fallback: T
+  ): Promise<PromiseSettledResult<T>> => {
+    let innerPromise: Promise<T>;
+    try {
+      innerPromise = Promise.resolve().then(invoke);
+    } catch (syncErr) {
+      return Promise.resolve({ status: 'rejected', reason: syncErr });
+    }
+    return withTimeout(innerPromise, perAdapterTimeoutMs, fallback).then(
+      (value): PromiseSettledResult<T> => ({ status: 'fulfilled', value }),
+      (reason): PromiseSettledResult<T> => ({ status: 'rejected', reason })
+    );
+  };
+
   // Pre-launch all permitted phase waves concurrently when live network is enabled,
-  // preserving settled results per sub-task under an overall live harvest cap.
+  // preserving settled results per individual adapter slot under an overall live harvest cap.
   const prefetched: {
-    coreSettled?: PromiseSettledResult<StandardAdapterResult>[];
-    techSettled?: PromiseSettledResult<StandardAdapterResult>[] | null;
-    tavSettled?: PromiseSettledResult<StandardAdapterResult>[];
-    urlSettled?: PromiseSettledResult<UrlAdapterResult>[];
-    rssSettled?: PromiseSettledResult<StandardAdapterResult>[];
+    coreSettled?: Array<PromiseSettledResult<StandardAdapterResult> | undefined>;
+    techSettled?: Array<PromiseSettledResult<StandardAdapterResult> | undefined> | null;
+    tavSettled?: Array<PromiseSettledResult<StandardAdapterResult> | undefined>;
+    urlSettled?: Array<PromiseSettledResult<UrlAdapterResult> | undefined>;
+    rssSettled?: Array<PromiseSettledResult<StandardAdapterResult> | undefined>;
     iter2?: PromiseSettledResult<FinBatchEntry>[];
     iter3?: PromiseSettledResult<CounterBatchEntry>[];
     iterExtra: Map<number, ExtraIterEntry>;
@@ -1152,223 +1176,248 @@ export async function executeResearchLoopV4(params: {
   };
 
   if (enableLive) {
-    const waveTasks: Array<Promise<unknown>> = [];
+    try {
+      const waveTasks: Array<Promise<unknown>> = [];
 
-    // Wave 1: Primary discovery adapters + optional tech-only + Tavily + URLs + RSS
-    waveTasks.push(
-      Promise.allSettled([
-        withTimeout(
-          searchOpenAlex(primaryQuery, {
-            limit: budget.maxSourcesPerCategory,
-            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-            fetchImpl: params.fetchImpl,
-          }),
-          PER_ADAPTER_TIMEOUT_MS,
-          degradedAdapter('OpenAlex')
-        ),
-        withTimeout(
-          searchCrossRef(plan.industry, {
-            limit: Math.min(4, budget.maxSourcesPerCategory),
-            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-            fetchImpl: params.fetchImpl,
-          }),
-          PER_ADAPTER_TIMEOUT_MS,
-          degradedAdapter('CrossRef')
-        ),
-        withTimeout(
-          searchSecEdgar(plan.industry, {
-            limit: Math.min(4, budget.maxSourcesPerCategory),
-            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-            fetchImpl: params.fetchImpl,
-          }),
-          PER_ADAPTER_TIMEOUT_MS,
-          degradedAdapter('SEC EDGAR')
-        ),
-      ]).then((res) => {
-        prefetched.coreSettled = res;
-      })
-    );
-
-    if (plan.sourcePlan.isTechVertical) {
+      // Wave 1: Primary discovery adapters — store each slot independently as soon as it settles
+      const coreSlots: Array<PromiseSettledResult<StandardAdapterResult> | undefined> = [
+        undefined,
+        undefined,
+        undefined,
+      ];
+      prefetched.coreSettled = coreSlots;
       waveTasks.push(
-        Promise.allSettled([
-          withTimeout(
-            searchGithubTechOnly(plan.industry, plan.vertical, {
-              limit: Math.min(4, budget.maxSourcesPerCategory),
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-              fetchImpl: params.fetchImpl,
-            }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedAdapter('GitHub')
-          ),
-          withTimeout(
-            searchHackerNewsTechOnly(plan.industry, plan.vertical, {
-              limit: Math.min(4, budget.maxSourcesPerCategory),
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-              fetchImpl: params.fetchImpl,
-            }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedAdapter('Hacker News')
-          ),
-        ]).then((res) => {
-          prefetched.techSettled = res;
-        })
-      );
-    } else {
-      prefetched.techSettled = null;
-    }
-
-    waveTasks.push(
-      Promise.allSettled([
-        withTimeout(
-          queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
-            limit: budget.maxSourcesPerCategory,
-            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-            fetchImpl: params.fetchImpl,
-          }),
-          PER_ADAPTER_TIMEOUT_MS,
-          degradedAdapter('Tavily')
-        ),
-      ]).then((res) => {
-        prefetched.tavSettled = res;
-      })
-    );
-
-    if (urlsToFetch.length > 0) {
-      waveTasks.push(
-        runBoundedBatch(urlsToFetch, 5, (url) =>
-          withTimeout(
-            fetchCompanyMetadataUrl(url, {
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-              fetchImpl: params.fetchImpl,
-            }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedUrl(url)
-          )
-        ).then((res) => {
-          prefetched.urlSettled = res;
-        })
-      );
-    } else {
-      prefetched.urlSettled = [];
-    }
-
-    if (feedsToFetch.length > 0) {
-      waveTasks.push(
-        runBoundedBatch(feedsToFetch, 4, (feed) =>
-          withTimeout(
-            fetchPublicRssFeed(feed, {
+        runSafeAdapter(
+          () =>
+            searchOpenAlex(primaryQuery, {
               limit: budget.maxSourcesPerCategory,
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              timeoutMs: perAdapterTimeoutMs,
               fetchImpl: params.fetchImpl,
             }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedAdapter(`RSS:${feed}`)
-          )
+          degradedAdapter('OpenAlex')
         ).then((res) => {
-          prefetched.rssSettled = res;
-        })
-      );
-    } else {
-      prefetched.rssSettled = [];
-    }
-
-    // Wave 2 (deep_research & ic_grade): Gap-driven financial metric queries
-    if (maxIter >= 2 && finQueries.length > 0) {
-      waveTasks.push(
-        runBoundedBatch(finQueries, 4, async (q): Promise<FinBatchEntry> => {
-          const [oaRes, tavRes] = await Promise.allSettled([
-            withTimeout(
-              searchOpenAlex(q, {
-                limit: Math.min(3, budget.maxSourcesPerCategory),
-                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-                fetchImpl: params.fetchImpl,
-              }),
-              PER_ADAPTER_TIMEOUT_MS,
-              degradedAdapter('OpenAlex gap')
-            ),
-            withTimeout(
-              queryLicensedProviderIfConfigured('tavily_search', q, {
-                limit: budget.maxSourcesPerCategory,
-                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-                fetchImpl: params.fetchImpl,
-              }),
-              PER_ADAPTER_TIMEOUT_MS,
-              degradedAdapter('Tavily gap')
-            ),
-          ]);
-          return { q, oaRes, tavRes };
-        }).then((res) => {
-          prefetched.iter2 = res;
-        })
-      );
-    }
-
-    // Wave 3 (deep_research & ic_grade): Counter-evidence & risk/recall queries
-    if (maxIter >= 3 && counterQueries.length > 0) {
-      waveTasks.push(
-        runBoundedBatch(counterQueries, 4, async (q): Promise<CounterBatchEntry> => {
-          const [secRes, tavRes] = await Promise.allSettled([
-            withTimeout(
-              searchSecEdgar(q, {
-                limit: 3,
-                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-                fetchImpl: params.fetchImpl,
-              }),
-              PER_ADAPTER_TIMEOUT_MS,
-              degradedAdapter('SEC counter')
-            ),
-            withTimeout(
-              queryLicensedProviderIfConfigured('tavily_search', q, {
-                limit: budget.maxSourcesPerCategory,
-                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
-                fetchImpl: params.fetchImpl,
-              }),
-              PER_ADAPTER_TIMEOUT_MS,
-              degradedAdapter('Tavily counter')
-            ),
-          ]);
-          return { q, secRes, tavRes };
-        }).then((res) => {
-          prefetched.iter3 = res;
-        })
-      );
-    }
-
-    // Waves 4–5 (ic_grade ONLY): Cross-source triangulation queries
-    for (let iter = 4; iter <= maxIter; iter += 1) {
-      const extraQuery = extraQueryForIteration(iter);
-      waveTasks.push(
-        Promise.allSettled([
-          withTimeout(
-            searchCrossRef(extraQuery, {
-              limit: 3,
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+          coreSlots[0] = res;
+        }),
+        runSafeAdapter(
+          () =>
+            searchCrossRef(plan.industry, {
+              limit: Math.min(4, budget.maxSourcesPerCategory),
+              timeoutMs: perAdapterTimeoutMs,
               fetchImpl: params.fetchImpl,
             }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedAdapter(`CrossRef iter${iter}`)
-          ),
-          withTimeout(
-            queryLicensedProviderIfConfigured('exa_search', extraQuery, {
-              limit: 4,
-              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+          degradedAdapter('CrossRef')
+        ).then((res) => {
+          coreSlots[1] = res;
+        }),
+        runSafeAdapter(
+          () =>
+            searchSecEdgar(plan.industry, {
+              limit: Math.min(4, budget.maxSourcesPerCategory),
+              timeoutMs: perAdapterTimeoutMs,
               fetchImpl: params.fetchImpl,
             }),
-            PER_ADAPTER_TIMEOUT_MS,
-            degradedAdapter(`Exa iter${iter}`)
-          ),
-        ]).then(([crRes, exaRes]) => {
-          prefetched.iterExtra.set(iter, { crRes, exaRes });
+          degradedAdapter('SEC EDGAR')
+        ).then((res) => {
+          coreSlots[2] = res;
         })
       );
-    }
 
-    await withTimeout(
-      Promise.allSettled(waveTasks).then(() => true),
-      harvestCapMs,
-      false
-    );
+      if (plan.sourcePlan.isTechVertical) {
+        const techSlots: Array<PromiseSettledResult<StandardAdapterResult> | undefined> = [
+          undefined,
+          undefined,
+        ];
+        prefetched.techSettled = techSlots;
+        waveTasks.push(
+          runSafeAdapter(
+            () =>
+              searchGithubTechOnly(plan.industry, plan.vertical, {
+                limit: Math.min(4, budget.maxSourcesPerCategory),
+                timeoutMs: perAdapterTimeoutMs,
+                fetchImpl: params.fetchImpl,
+              }),
+            degradedAdapter('GitHub')
+          ).then((res) => {
+            techSlots[0] = res;
+          }),
+          runSafeAdapter(
+            () =>
+              searchHackerNewsTechOnly(plan.industry, plan.vertical, {
+                limit: Math.min(4, budget.maxSourcesPerCategory),
+                timeoutMs: perAdapterTimeoutMs,
+                fetchImpl: params.fetchImpl,
+              }),
+            degradedAdapter('Hacker News')
+          ).then((res) => {
+            techSlots[1] = res;
+          })
+        );
+      } else {
+        prefetched.techSettled = null;
+      }
+
+      const tavSlots: Array<PromiseSettledResult<StandardAdapterResult> | undefined> = [undefined];
+      prefetched.tavSettled = tavSlots;
+      waveTasks.push(
+        runSafeAdapter(
+          () =>
+            queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
+              limit: budget.maxSourcesPerCategory,
+              timeoutMs: perAdapterTimeoutMs,
+              fetchImpl: params.fetchImpl,
+            }),
+          degradedAdapter('Tavily')
+        ).then((res) => {
+          tavSlots[0] = res;
+        })
+      );
+
+      if (urlsToFetch.length > 0) {
+        const urlSlots: Array<PromiseSettledResult<UrlAdapterResult> | undefined> = new Array(
+          urlsToFetch.length
+        ).fill(undefined);
+        prefetched.urlSettled = urlSlots;
+        waveTasks.push(
+          runBoundedBatch(urlsToFetch, 5, async (url, idx) => {
+            const settled = await runSafeAdapter(
+              () =>
+                fetchCompanyMetadataUrl(url, {
+                  timeoutMs: perAdapterTimeoutMs,
+                  fetchImpl: params.fetchImpl,
+                }),
+              degradedUrl(url)
+            );
+            urlSlots[idx] = settled;
+            return settled;
+          })
+        );
+      } else {
+        prefetched.urlSettled = [];
+      }
+
+      if (feedsToFetch.length > 0) {
+        const rssSlots: Array<PromiseSettledResult<StandardAdapterResult> | undefined> = new Array(
+          feedsToFetch.length
+        ).fill(undefined);
+        prefetched.rssSettled = rssSlots;
+        waveTasks.push(
+          runBoundedBatch(feedsToFetch, 4, async (feed, idx) => {
+            const settled = await runSafeAdapter(
+              () =>
+                fetchPublicRssFeed(feed, {
+                  limit: budget.maxSourcesPerCategory,
+                  timeoutMs: perAdapterTimeoutMs,
+                  fetchImpl: params.fetchImpl,
+                }),
+              degradedAdapter(`RSS:${feed}`)
+            );
+            rssSlots[idx] = settled;
+            return settled;
+          })
+        );
+      } else {
+        prefetched.rssSettled = [];
+      }
+
+      // Wave 2 (deep_research & ic_grade): Gap-driven financial metric queries
+      if (maxIter >= 2 && finQueries.length > 0) {
+        waveTasks.push(
+          runBoundedBatch(finQueries, 4, async (q): Promise<FinBatchEntry> => {
+            const [oaRes, tavRes] = await Promise.all([
+              runSafeAdapter(
+                () =>
+                  searchOpenAlex(q, {
+                    limit: Math.min(3, budget.maxSourcesPerCategory),
+                    timeoutMs: perAdapterTimeoutMs,
+                    fetchImpl: params.fetchImpl,
+                  }),
+                degradedAdapter('OpenAlex gap')
+              ),
+              runSafeAdapter(
+                () =>
+                  queryLicensedProviderIfConfigured('tavily_search', q, {
+                    limit: budget.maxSourcesPerCategory,
+                    timeoutMs: perAdapterTimeoutMs,
+                    fetchImpl: params.fetchImpl,
+                  }),
+                degradedAdapter('Tavily gap')
+              ),
+            ]);
+            return { q, oaRes, tavRes };
+          }).then((res) => {
+            prefetched.iter2 = res;
+          })
+        );
+      }
+
+      // Wave 3 (deep_research & ic_grade): Counter-evidence & risk/recall queries
+      if (maxIter >= 3 && counterQueries.length > 0) {
+        waveTasks.push(
+          runBoundedBatch(counterQueries, 4, async (q): Promise<CounterBatchEntry> => {
+            const [secRes, tavRes] = await Promise.all([
+              runSafeAdapter(
+                () =>
+                  searchSecEdgar(q, {
+                    limit: 3,
+                    timeoutMs: perAdapterTimeoutMs,
+                    fetchImpl: params.fetchImpl,
+                  }),
+                degradedAdapter('SEC counter')
+              ),
+              runSafeAdapter(
+                () =>
+                  queryLicensedProviderIfConfigured('tavily_search', q, {
+                    limit: budget.maxSourcesPerCategory,
+                    timeoutMs: perAdapterTimeoutMs,
+                    fetchImpl: params.fetchImpl,
+                  }),
+                degradedAdapter('Tavily counter')
+              ),
+            ]);
+            return { q, secRes, tavRes };
+          }).then((res) => {
+            prefetched.iter3 = res;
+          })
+        );
+      }
+
+      // Waves 4–5 (ic_grade ONLY): Cross-source triangulation queries
+      for (let iter = 4; iter <= maxIter; iter += 1) {
+        const extraQuery = extraQueryForIteration(iter);
+        waveTasks.push(
+          Promise.all([
+            runSafeAdapter(
+              () =>
+                searchCrossRef(extraQuery, {
+                  limit: 3,
+                  timeoutMs: perAdapterTimeoutMs,
+                  fetchImpl: params.fetchImpl,
+                }),
+              degradedAdapter(`CrossRef iter${iter}`)
+            ),
+            runSafeAdapter(
+              () =>
+                queryLicensedProviderIfConfigured('exa_search', extraQuery, {
+                  limit: 4,
+                  timeoutMs: perAdapterTimeoutMs,
+                  fetchImpl: params.fetchImpl,
+                }),
+              degradedAdapter(`Exa iter${iter}`)
+            ),
+          ]).then(([crRes, exaRes]) => {
+            prefetched.iterExtra.set(iter, { crRes, exaRes });
+          })
+        );
+      }
+
+      await withTimeout(
+        Promise.allSettled(waveTasks).then(() => true),
+        harvestCapMs,
+        false
+      );
+    } catch {
+      // Unsettled slots will cleanly record status='degraded' in the bounded loop below
+    }
   }
 
   const bounded = await runBoundedLoop<LoopState>({
@@ -1432,32 +1481,28 @@ export async function executeResearchLoopV4(params: {
             { adapter: 'sec_edgar_filings', category: 'regulatory_filings' },
           ];
           const coreSettled = prefetched.coreSettled;
-          if (coreSettled) {
-            for (let i = 0; i < coreSettled.length; i += 1) {
-              const res = coreSettled[i];
-              const meta = coreMeta[i];
-              if (res.status === 'fulfilled') {
-                state.rawSources.push(...res.value.items);
-                newItemsCount += res.value.items.length;
-                state.adapterLogs.push({
-                  adapter: meta.adapter,
-                  category: meta.category,
-                  status: res.value.status,
-                  itemsCount: res.value.items.length,
-                  note: res.value.note,
-                });
-              } else {
-                state.adapterLogs.push({
-                  adapter: meta.adapter,
-                  category: meta.category,
-                  status: 'degraded',
-                  itemsCount: 0,
-                  note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
-                });
-              }
-            }
-          } else {
-            for (const meta of coreMeta) {
+          for (let i = 0; i < coreMeta.length; i += 1) {
+            const res = coreSettled?.[i];
+            const meta = coreMeta[i];
+            if (res && res.status === 'fulfilled') {
+              state.rawSources.push(...res.value.items);
+              newItemsCount += res.value.items.length;
+              state.adapterLogs.push({
+                adapter: meta.adapter,
+                category: meta.category,
+                status: res.value.status,
+                itemsCount: res.value.items.length,
+                note: res.value.note,
+              });
+            } else if (res) {
+              state.adapterLogs.push({
+                adapter: meta.adapter,
+                category: meta.category,
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+              });
+            } else {
               state.adapterLogs.push({
                 adapter: meta.adapter,
                 category: meta.category,
@@ -1475,32 +1520,28 @@ export async function executeResearchLoopV4(params: {
               { adapter: 'hn_tech_only', category: 'tech_launch_communities' },
             ];
             const techSettled = prefetched.techSettled;
-            if (techSettled) {
-              for (let i = 0; i < techSettled.length; i += 1) {
-                const res = techSettled[i];
-                const meta = techMeta[i];
-                if (res.status === 'fulfilled') {
-                  state.rawSources.push(...res.value.items);
-                  newItemsCount += res.value.items.length;
-                  state.adapterLogs.push({
-                    adapter: meta.adapter,
-                    category: meta.category,
-                    status: res.value.status,
-                    itemsCount: res.value.items.length,
-                    note: res.value.note,
-                  });
-                } else {
-                  state.adapterLogs.push({
-                    adapter: meta.adapter,
-                    category: meta.category,
-                    status: 'degraded',
-                    itemsCount: 0,
-                    note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
-                  });
-                }
-              }
-            } else {
-              for (const meta of techMeta) {
+            for (let i = 0; i < techMeta.length; i += 1) {
+              const res = techSettled?.[i];
+              const meta = techMeta[i];
+              if (res && res.status === 'fulfilled') {
+                state.rawSources.push(...res.value.items);
+                newItemsCount += res.value.items.length;
+                state.adapterLogs.push({
+                  adapter: meta.adapter,
+                  category: meta.category,
+                  status: res.value.status,
+                  itemsCount: res.value.items.length,
+                  note: res.value.note,
+                });
+              } else if (res) {
+                state.adapterLogs.push({
+                  adapter: meta.adapter,
+                  category: meta.category,
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+                });
+              } else {
                 state.adapterLogs.push({
                   adapter: meta.adapter,
                   category: meta.category,

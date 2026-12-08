@@ -1,10 +1,13 @@
-// Thesis Streaming Reliability & Checkpointed Auto-Resume Regression Suite (R1–R5)
+// Thesis Streaming Reliability & Checkpointed Auto-Resume Regression Suite (R1–R8)
 // Verifies:
 //   R1. Full 7-Stage Streaming Run + Batched Persistence (25 sections, evidence_graph_nodes/edges, financial_models)
 //   R2. Mid-Run Interruption & Checkpointed Stream Resume via { resumeRunId } (replays 0–4, executes 5–6)
 //   R3. Already-Completed Run Instant Reconnect on BOTH POST /api/theses/stream & POST /api/theses (zero duplicates)
 //   R4. Cross-Tenant Resume Security Isolation (Org B attempting Org A's resumeRunId -> HTTP 404, zero leak)
 //   R5. Tight Wall-Clock Deadline Safety (deadlineAtMs: Date.now() + 3_000 completes all 7 stages deterministically)
+//   R6. PostgreSQL JSONB Sanitizer Repairs Sliced Emoji Lone Surrogates & NUL Bytes
+//   R7. All 3 Research Modes (quick_scan, deep_research, ic_grade) Complete End-to-End via /api/theses/stream
+//   R8. Total External-Outage Fault-Injection Resilience Across All 3 Modes
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -521,4 +524,309 @@ test('R6. PostgreSQL JSONB Sanitizer Repairs Sliced Emoji Lone Surrogates & NUL 
   assert.equal(parsed.literalBackslash, 'path\\\\ud83c', 'Escaped literal backslashes must not be corrupted');
   assert.ok(parsed.claim.includes('\uFFFD'), 'Lone high surrogate replaced with U+FFFD');
   assert.ok(parsed.loneLow.includes('\uFFFD'), 'Lone low surrogate replaced with U+FFFD');
+});
+
+test('R7. All 3 Research Modes (quick_scan, deep_research, ic_grade) Complete End-to-End via /api/theses/stream', async () => {
+  const modeCases = [
+    {
+      industry: 'Indian Specialty Coffee',
+      subSector: 'Artisanal roasted beans, ready-to-drink cold brew & cafe-to-home pods',
+      researchMode: 'quick_scan',
+      expectedMaxIterations: 1,
+      seed: 20261211,
+    },
+    {
+      industry: 'Indian Pet Nutrition',
+      subSector: 'Clean-label dog & cat food, functional treats and veterinary supplements',
+      researchMode: 'deep_research',
+      expectedMaxIterations: 3,
+      seed: 20261212,
+    },
+    {
+      industry: 'Indian Electric Two Wheelers',
+      subSector: 'Urban electric scooters, swappable LFP battery packs & charging infra',
+      researchMode: 'ic_grade',
+      expectedMaxIterations: 5,
+      seed: 20261213,
+    },
+  ];
+
+  const observedBudgets = [];
+
+  for (const tc of modeCases) {
+    const res = await streamPOST(
+      authPostReq('http://localhost/api/theses/stream', {
+        signedToken: orgA.signedToken,
+        body: {
+          industry: tc.industry,
+          subSector: tc.subSector,
+          geography: 'India',
+          currency: 'INR_CR',
+          researchMode: tc.researchMode,
+          disableLiveNetwork: true,
+          disableLiveLlm: true,
+          seed: tc.seed,
+        },
+      })
+    );
+
+    assert.equal(
+      res.status,
+      200,
+      `[${tc.researchMode}] Expected HTTP 200 from POST /api/theses/stream, got ${res.status}`
+    );
+    const contentType = res.headers.get('content-type') || '';
+    assert.ok(
+      contentType.includes('application/x-ndjson'),
+      `[${tc.researchMode}] Expected application/x-ndjson content-type, got ${contentType}`
+    );
+
+    const events = await parseNdjsonEvents(res);
+    const errorEvents = events.filter((e) => e.type === 'error');
+    assert.equal(
+      errorEvents.length,
+      0,
+      `[${tc.researchMode}] Unexpected stream error events: ${JSON.stringify(errorEvents)}`
+    );
+
+    const startEvent = events.find((e) => e.type === 'start');
+    assert.ok(startEvent && startEvent.runId, `[${tc.researchMode}] Expected start event with runId`);
+    assert.equal(startEvent.totalSteps, 7, `[${tc.researchMode}] Expected 7 pipeline steps`);
+    assert.equal(
+      startEvent.researchMode,
+      tc.researchMode,
+      `[${tc.researchMode}] Start event must preserve exact researchMode`
+    );
+
+    const completedEvents = events.filter((e) => e.type === 'step_completed');
+    assert.equal(
+      completedEvents.length,
+      7,
+      `[${tc.researchMode}] Expected 7 step_completed events, got ${completedEvents.length}`
+    );
+    assert.deepEqual(
+      completedEvents.map((e) => e.stepId),
+      EXPECTED_STEP_IDS,
+      `[${tc.researchMode}] Expected all 7 ordered pipeline steps to complete`
+    );
+    for (const ev of completedEvents) {
+      assert.equal(
+        ev.status,
+        'completed',
+        `[${tc.researchMode}] Step ${ev.stepId} must report status === 'completed'`
+      );
+    }
+
+    const completeEvent = events[events.length - 1];
+    assert.equal(
+      completeEvent.type,
+      'complete',
+      `[${tc.researchMode}] Final NDJSON event must be complete`
+    );
+    assert.equal(completeEvent.runId, startEvent.runId);
+    assert.equal(completeEvent.runState, 'completed');
+    assert.ok(completeEvent.thesis && completeEvent.thesis.id, `[${tc.researchMode}] Expected thesis.id`);
+
+    const persisted = await getOrgThesis(orgA.principal, completeEvent.thesis.id);
+    assert.ok(persisted, `[${tc.researchMode}] Expected thesis to persist and reload from storage`);
+    assertTwentyFiveSections(persisted);
+    assert.equal(
+      persisted.researchMode,
+      tc.researchMode,
+      `[${tc.researchMode}] Persisted ThesisDocument must preserve exact researchMode`
+    );
+
+    const planBudget = persisted.v4ResearchPlan?.modeBudget;
+    assert.ok(planBudget, `[${tc.researchMode}] Expected persisted v4ResearchPlan.modeBudget`);
+    assert.equal(
+      planBudget.mode,
+      tc.researchMode,
+      `[${tc.researchMode}] Planned modeBudget.mode must match`
+    );
+    assert.equal(
+      planBudget.maxIterations,
+      tc.expectedMaxIterations,
+      `[${tc.researchMode}] Expected maxIterations=${tc.expectedMaxIterations}, got ${planBudget.maxIterations}`
+    );
+
+    observedBudgets.push({
+      mode: tc.researchMode,
+      maxIterations: planBudget.maxIterations,
+      maxQueries: planBudget.maxQueries,
+      monteCarloIterations: planBudget.monteCarloIterations,
+    });
+  }
+
+  // Strictly distinct planned mode budgets across quick_scan (1), deep_research (3), ic_grade (5)
+  assert.deepEqual(
+    observedBudgets.map((b) => b.maxIterations),
+    [1, 3, 5],
+    'Expected strictly distinct maxIterations [1, 3, 5] across the 3 research modes'
+  );
+  assert.equal(
+    new Set(observedBudgets.map((b) => b.maxQueries)).size,
+    3,
+    'Expected strictly distinct maxQueries across the 3 research modes'
+  );
+  assert.equal(
+    new Set(observedBudgets.map((b) => b.monteCarloIterations)).size,
+    3,
+    'Expected strictly distinct monteCarloIterations across the 3 research modes'
+  );
+});
+
+test('R8. Total External-Outage Fault-Injection Resilience Across All 3 Modes', async () => {
+  const { buildDynamicResearchPlan, executeResearchLoopV4 } = await import(
+    '../src/lib/radar/researchEngineV4.ts'
+  );
+  const { discoverStartupsV4 } = await import('../src/lib/radar/startupDiscoveryV4.ts');
+
+  let outageFetchCalls = 0;
+  const alwaysFailingFetch = async () => {
+    outageFetchCalls += 1;
+    throw new Error('ECONNRESET: upstream outage');
+  };
+
+  const modes = [
+    { researchMode: 'quick_scan', industry: 'Indian Preventive Diagnostics', expectedMaxIterations: 1, seed: 20261221 },
+    { researchMode: 'deep_research', industry: 'Indian Clean-Label Condiments', expectedMaxIterations: 3, seed: 20261222 },
+    { researchMode: 'ic_grade', industry: 'Indian Grid-Scale Energy Storage', expectedMaxIterations: 5, seed: 20261223 },
+  ];
+
+  for (const tc of modes) {
+    const callsBefore = outageFetchCalls;
+
+    // 1. Research loop under total external outage: never throws uncaught, returns honest degraded adapter logs, zero fabricated items
+    const plan = buildDynamicResearchPlan({
+      industry: tc.industry,
+      geography: 'India',
+      researchMode: tc.researchMode,
+    });
+    assert.equal(plan.modeBudget.maxIterations, tc.expectedMaxIterations);
+
+    const loopResult = await executeResearchLoopV4({
+      plan,
+      enableLiveNetwork: true,
+      currency: 'INR',
+      fetchImpl: alwaysFailingFetch,
+    });
+
+    assert.ok(
+      outageFetchCalls > callsBefore,
+      `[${tc.researchMode}] Expected executeResearchLoopV4 to invoke failing fetchImpl`
+    );
+    assert.equal(loopResult.researchMode, tc.researchMode);
+    assert.ok(
+      Array.isArray(loopResult.adapterLogs) && loopResult.adapterLogs.length > 0,
+      `[${tc.researchMode}] Expected non-empty adapterLogs under total outage`
+    );
+    const degradedLogs = loopResult.adapterLogs.filter((l) => l.status === 'degraded');
+    assert.ok(
+      degradedLogs.length > 0,
+      `[${tc.researchMode}] Expected honest degraded adapter logs under ECONNRESET outage, got: ${JSON.stringify(loopResult.adapterLogs)}`
+    );
+    assert.ok(
+      degradedLogs.some((l) => /ECONNRESET|upstream outage/i.test(l.note || '')),
+      `[${tc.researchMode}] Expected degraded log note to surface upstream outage reason`
+    );
+    assert.equal(
+      loopResult.adapterLogs.filter((l) => l.status === 'ok').length,
+      0,
+      `[${tc.researchMode}] No live adapter may report ok during total ECONNRESET outage`
+    );
+    assert.equal(
+      loopResult.independentSourceCount,
+      0,
+      `[${tc.researchMode}] Must return 0 independent sources (zero fabricated data) during total outage`
+    );
+    assert.equal(
+      loopResult.observations.length,
+      0,
+      `[${tc.researchMode}] Must return 0 numeric observations (zero fabricated data) during total outage`
+    );
+
+    // 2. Startup discovery under total external outage: never throws uncaught, zero fabricated startups
+    const discoveryCallsBefore = outageFetchCalls;
+    const discoveryResult = await discoverStartupsV4(orgA.principal, {
+      industry: tc.industry,
+      geography: 'India',
+      enableLivePublicDiscovery: true,
+      fetchImpl: alwaysFailingFetch,
+    });
+
+    assert.ok(
+      outageFetchCalls > discoveryCallsBefore,
+      `[${tc.researchMode}] Expected discoverStartupsV4 to invoke failing fetchImpl`
+    );
+    assert.equal(
+      discoveryResult.zeroFabricatedStartupsVerified,
+      true,
+      `[${tc.researchMode}] zeroFabricatedStartupsVerified must remain true under outage`
+    );
+    assert.equal(
+      discoveryResult.profiles.length,
+      0,
+      `[${tc.researchMode}] Must fabricate 0 startups during total external outage`
+    );
+    assert.match(
+      discoveryResult.coverageDisclosure,
+      /0 startups|ZERO fabricated/i,
+      `[${tc.researchMode}] coverageDisclosure must honestly disclose zero discovered startups`
+    );
+
+    // 3. Full 7-stage generateAutonomousThesis under tight 1.5s deadline across all 3 modes
+    const progressEvents = [];
+    const genResult = await generateAutonomousThesis(
+      orgA.principal,
+      {
+        industry: tc.industry,
+        geography: 'India',
+        currency: 'INR_CR',
+        researchMode: tc.researchMode,
+        enableLivePublicDiscovery: false,
+        disableLiveNetwork: true,
+        disableLiveLlm: true,
+        seed: tc.seed,
+      },
+      {
+        deadlineAtMs: Date.now() + 1_500,
+        onProgress: (ev) => {
+          progressEvents.push(ev);
+        },
+      }
+    );
+
+    assert.equal(
+      genResult.runState,
+      'completed',
+      `[${tc.researchMode}] Tight 1.5s deadline run must complete cleanly`
+    );
+    assert.ok(genResult.runId, `[${tc.researchMode}] Expected runId`);
+    assert.ok(genResult.thesis && genResult.thesis.id, `[${tc.researchMode}] Expected persisted thesis`);
+
+    const stepCompleted = progressEvents.filter((e) => e.type === 'step_completed');
+    assert.equal(
+      stepCompleted.length,
+      7,
+      `[${tc.researchMode}] Expected all 7 stages to emit step_completed under 1.5s deadline, got ${stepCompleted.length}`
+    );
+    assert.deepEqual(
+      stepCompleted.map((e) => e.stepId),
+      EXPECTED_STEP_IDS,
+      `[${tc.researchMode}] Expected ordered 7-stage completion`
+    );
+    for (const ev of stepCompleted) {
+      assert.equal(
+        ev.status,
+        'completed',
+        `[${tc.researchMode}] Stage ${ev.stepId} must complete cleanly under tight deadline`
+      );
+    }
+
+    const persisted = await getOrgThesis(orgA.principal, genResult.thesis.id);
+    assert.ok(persisted, `[${tc.researchMode}] Thesis must persist cleanly to storage`);
+    assertTwentyFiveSections(persisted);
+    assert.equal(persisted.researchMode, tc.researchMode);
+    assert.equal(persisted.v4ResearchPlan?.modeBudget?.maxIterations, tc.expectedMaxIterations);
+  }
 });

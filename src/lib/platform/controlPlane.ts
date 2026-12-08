@@ -87,9 +87,9 @@ export interface StepExecutionResult {
 export type ExecutableStepHandler = (ctx: StepExecutionContext) => Promise<StepExecutionResult>;
 
 const stepHandlerRegistry = new Map<string, ExecutableStepHandler>();
-const MAX_CONCURRENT_RUNS_PER_ORG = 4;
-const DEFAULT_LEASE_MS = 240_000;
-const LEASE_RENEW_THRESHOLD_MS = 120_000;
+const MAX_CONCURRENT_RUNS_PER_ORG = 12;
+const DEFAULT_LEASE_MS = 75_000;
+const LEASE_RENEW_THRESHOLD_MS = 30_000;
 
 export function registerStepHandler(handlerKey: string, handler: ExecutableStepHandler): void {
   stepHandlerRegistry.set(handlerKey, handler);
@@ -527,6 +527,7 @@ export async function listControlPlaneRuns(
   summary: {
     total: number;
     running: number;
+    expiredLease: number;
     awaitingApproval: number;
     paused: number;
     blocked: number;
@@ -536,10 +537,20 @@ export async function listControlPlaneRuns(
 }> {
   const state = await loadPlatformState();
   const accessible = state.runs.filter((r) => canPrincipalAccessRecord(principal, r));
+  const nowMs = Date.now();
+  const hasExpiredRunningLease = (r: AgentRunRecord): boolean => {
+    if (r.state !== 'running' || !r.leaseExpiresAt) return false;
+    const expMs = Date.parse(r.leaseExpiresAt);
+    return Number.isFinite(expMs) && expMs < nowMs;
+  };
 
+  const expiredLeaseCount = accessible.filter(hasExpiredRunningLease).length;
   const summary = {
     total: accessible.length,
-    running: accessible.filter((r) => r.state === 'running' || r.state === 'queued').length,
+    running: accessible.filter(
+      (r) => r.state === 'queued' || (r.state === 'running' && !hasExpiredRunningLease(r))
+    ).length,
+    expiredLease: expiredLeaseCount,
     awaitingApproval: accessible.filter((r) => r.state === 'awaiting_approval').length,
     paused: accessible.filter((r) => r.state === 'paused').length,
     blocked: accessible.filter((r) => r.state === 'blocked').length,
@@ -548,7 +559,12 @@ export async function listControlPlaneRuns(
   };
 
   let filtered = accessible;
-  if (filters?.state) filtered = filtered.filter((r) => r.state === filters.state);
+  if (filters?.state) {
+    filtered =
+      filters.state === 'running'
+        ? filtered.filter((r) => r.state === 'running' && !hasExpiredRunningLease(r))
+        : filtered.filter((r) => r.state === filters.state);
+  }
   if (filters?.loopType) filtered = filtered.filter((r) => r.loopType === filters.loopType);
 
   return {
@@ -1039,7 +1055,7 @@ async function executeRunWithLeaseInternal(
     run.steps[nextIdx].durationMs = 0;
     run.updatedAt = stepStartedAt;
 
-    // Skip redundant pre-step lease renewal round-trip when > 120s remains on the active lease
+    // Skip redundant pre-step lease renewal round-trip when > 30s remains on the active lease
     const currentLeaseMs = run.leaseExpiresAt ? Date.parse(run.leaseExpiresAt) : NaN;
     const leaseRemainingMs = Number.isFinite(currentLeaseMs) ? currentLeaseMs - Date.now() : 0;
     if (leaseRemainingMs <= LEASE_RENEW_THRESHOLD_MS) {

@@ -76,7 +76,52 @@ const URL_FETCH_CONCURRENCY = 4;
 const EXTRACTION_CONCURRENCY = 4;
 const RSS_FETCH_CONCURRENCY = 4;
 const DB_UPSERT_BATCH_SIZE = 8;
-const LIVE_ADAPTER_TIMEOUT_MS = 4500;
+const LIVE_ADAPTER_TIMEOUT_MS = 4_500;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  if (ms <= 0) {
+    promise.catch(() => {});
+    return Promise.resolve(fallback);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    if (timer && typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      },
+      (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      }
+    );
+  }).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+export function buildCompanyId(orgId: string, canonicalKey: string): string {
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${orgId}:${canonicalKey}`)
+    .digest('hex')
+    .slice(0, 12);
+  return `cmp_${digest}`;
+}
 
 /* -------------------------------------------------------------------------- */
 /* Bounded Concurrency Utility                                                */
@@ -1626,7 +1671,9 @@ export async function upsertCompanyProfile(
     observedMetrics?: Record<string, unknown>;
     knownUnknowns?: string[];
     latestScoreV4?: CompanyEvidenceScoreV4;
-    historyEvent?: Omit<CompanyProfileHistoryEntryV4, 'timestamp' | 'actor'>;
+    historyEvent?: Omit<CompanyProfileHistoryEntryV4, 'timestamp' | 'actor' | 'watchlistStatus'> & {
+      watchlistStatus?: CompanyWatchlistStatusV4;
+    };
   }
 ): Promise<CompanyIntelligenceProfileV4> {
   const db = await getRelationalDb();
@@ -1638,6 +1685,7 @@ export async function upsertCompanyProfile(
       websiteUrl: input.websiteUrl,
       githubRepo: input.githubRepo,
     });
+  const initialCanonicalKey = canonicalKey;
 
   const existingRes = await db.query(
     'SELECT * FROM company_profiles WHERE org_id = $1 AND canonical_key = $2',
@@ -1664,7 +1712,8 @@ export async function upsertCompanyProfile(
     }
   }
 
-  const id = existing?.id ?? `cmp_${crypto.randomBytes(6).toString('hex')}`;
+  const deterministicDraftId = buildCompanyId(principal.orgId, initialCanonicalKey);
+  const id = existing?.id ?? buildCompanyId(principal.orgId, canonicalKey);
   const watchlistStatus: CompanyWatchlistStatusV4 =
     input.watchlistStatus ?? existing?.watchlistStatus ?? 'active';
 
@@ -1758,7 +1807,7 @@ export async function upsertCompanyProfile(
       (existing
         ? `Updated living intelligence profile for ${resolvedName} (${mergedEvidenceSources.length} source(s)).`
         : `Created living intelligence profile for ${resolvedName} in ${input.sector}.`),
-    watchlistStatus,
+    watchlistStatus: input.historyEvent?.watchlistStatus ?? watchlistStatus,
   };
   const nextHistory = [...(existing?.history ?? []), historyEntry];
 
@@ -1768,6 +1817,11 @@ export async function upsertCompanyProfile(
       Object.entries(input.observedMetrics ?? {}).filter(([, v]) => v !== undefined)
     ),
   };
+
+  const normalizedIncomingScore =
+    input.latestScoreV4 && input.latestScoreV4.companyId === deterministicDraftId && id !== deterministicDraftId
+      ? { ...input.latestScoreV4, companyId: id }
+      : input.latestScoreV4;
 
   const profile: CompanyIntelligenceProfileV4 = {
     id,
@@ -1797,7 +1851,7 @@ export async function upsertCompanyProfile(
             '12-month cohort repeat / NRR and blended CAC',
             'Cap table & live round terms',
           ],
-    latestScoreV4: input.latestScoreV4 ?? existing?.latestScoreV4,
+    latestScoreV4: normalizedIncomingScore ?? existing?.latestScoreV4,
     history: nextHistory,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
@@ -2336,6 +2390,7 @@ export async function discoverStartupsV4(
     rssFeedUrls?: string[];
     publicSources?: RetrievedSourceItemV4[];
     enableLivePublicDiscovery?: boolean;
+    maxDiscoveryMs?: number;
     fetchImpl?: FetchLike;
   }
 ): Promise<{
@@ -2356,6 +2411,11 @@ export async function discoverStartupsV4(
   const geography = (params.geography || 'India').trim();
   const routing = routeSourcesForIndustry(industry, geography, subSector);
   const enableLive = params.enableLivePublicDiscovery !== false;
+  const maxDiscoveryMs =
+    typeof params.maxDiscoveryMs === 'number' && Number.isFinite(params.maxDiscoveryMs)
+      ? Math.max(250, params.maxDiscoveryMs)
+      : LIVE_ADAPTER_TIMEOUT_MS;
+  const adapterTimeoutMs = Math.min(4_000, maxDiscoveryMs);
 
   const queriesGenerated = [
     `${industry} ${geography} startups brands`,
@@ -2673,7 +2733,11 @@ export async function discoverStartupsV4(
     const urlSettled = await runSettledBatches(
       uniqueTargetUrls,
       URL_FETCH_CONCURRENCY,
-      (rawUrl) => fetchCompanyMetadataUrl(rawUrl, { fetchImpl: params.fetchImpl })
+      (rawUrl) =>
+        fetchCompanyMetadataUrl(rawUrl, {
+          timeoutMs: adapterTimeoutMs,
+          fetchImpl: params.fetchImpl,
+        })
     );
     for (const res of urlSettled) {
       if (res.status !== 'fulfilled' || !res.value.item) continue;
@@ -2744,12 +2808,12 @@ export async function discoverStartupsV4(
       liveTasks.push(
         searchGithubTechOnly(industry, routing.vertical, {
           limit: 6,
-          timeoutMs: LIVE_ADAPTER_TIMEOUT_MS,
+          timeoutMs: adapterTimeoutMs,
           fetchImpl: params.fetchImpl,
         }).then((r) => ({ kind: 'github', items: r.items })),
         searchHackerNewsTechOnly(industry, routing.vertical, {
           limit: 6,
-          timeoutMs: LIVE_ADAPTER_TIMEOUT_MS,
+          timeoutMs: adapterTimeoutMs,
           fetchImpl: params.fetchImpl,
         }).then((r) => ({ kind: 'hn', items: r.items }))
       );
@@ -2760,12 +2824,12 @@ export async function discoverStartupsV4(
     liveTasks.push(
       searchSecEdgar(industry, {
         limit: 4,
-        timeoutMs: LIVE_ADAPTER_TIMEOUT_MS,
+        timeoutMs: adapterTimeoutMs,
         fetchImpl: params.fetchImpl,
       }).then((r) => ({ kind: 'sec', items: r.items })),
       searchOpenAlex(subSector || industry, {
         limit: 4,
-        timeoutMs: LIVE_ADAPTER_TIMEOUT_MS,
+        timeoutMs: adapterTimeoutMs,
         fetchImpl: params.fetchImpl,
       }).then((r) => ({ kind: 'openalex', items: r.items }))
     );
@@ -2778,7 +2842,7 @@ export async function discoverStartupsV4(
         runSettledBatches(rssFeeds, RSS_FETCH_CONCURRENCY, (feedUrl) =>
           fetchPublicRssFeed(feedUrl, {
             limit: 6,
-            timeoutMs: LIVE_ADAPTER_TIMEOUT_MS,
+            timeoutMs: adapterTimeoutMs,
             fetchImpl: params.fetchImpl,
           })
         ).then((settled) => ({
@@ -2794,7 +2858,7 @@ export async function discoverStartupsV4(
       liveTasks.push(
         queryLicensedProviderIfConfigured('tavily_search', queriesGenerated[0], {
           limit: 6,
-          timeoutMs: 6500,
+          timeoutMs: adapterTimeoutMs,
           fetchImpl: params.fetchImpl,
         }).then((r) => ({ kind: 'tavily', items: r.items }))
       );
@@ -2806,17 +2870,27 @@ export async function discoverStartupsV4(
       liveTasks.push(
         queryLicensedProviderIfConfigured('exa_search', queriesGenerated[1], {
           limit: 5,
-          timeoutMs: 6500,
+          timeoutMs: adapterTimeoutMs,
           fetchImpl: params.fetchImpl,
         }).then((r) => ({ kind: 'exa', items: r.items }))
       );
     }
 
-    const liveSettled = await Promise.allSettled(liveTasks);
-    for (const res of liveSettled) {
-      if (res.status !== 'fulfilled') continue;
-      const outcome = res.value;
-
+    // Preserve every live adapter outcome that settles before maxDiscoveryMs under a hard timer-clearing cap
+    const settledOutcomes: LiveTaskTag[] = [];
+    const trackedLiveTasks = liveTasks.map((task) =>
+      task.then((outcome) => {
+        settledOutcomes.push(outcome);
+        return outcome;
+      })
+    );
+    await withTimeout(
+      Promise.allSettled(trackedLiveTasks).then(() => true),
+      maxDiscoveryMs,
+      false
+    );
+    const snapshotOutcomes = [...settledOutcomes];
+    for (const outcome of snapshotOutcomes) {
       if (outcome.kind === 'github' || outcome.kind === 'hn') {
         for (const item of outcome.items) {
           const githubRepo =
@@ -2916,14 +2990,86 @@ export async function discoverStartupsV4(
     }
   }
 
-  // 4. Cross-adapter entity resolution & canonical deduplication, then persist living profiles!
+  // 4. Cross-adapter entity resolution & canonical deduplication
   const entries = resolveAndMergeCandidateDrafts(drafts);
-  const persistedProfiles: CompanyIntelligenceProfileV4[] = [];
+
+  // 5. Build in-memory draft profiles with deterministic companyId and evaluate BEFORE persisting
+  //    so each company profile is upserted ONCE with latestScoreV4 & watchlistStatus already attached.
+  const nowIso = new Date().toISOString();
+  const draftProfiles: CompanyIntelligenceProfileV4[] = entries.map(([canonicalKey, draft]) => {
+    const id = buildCompanyId(principal.orgId, canonicalKey);
+    const mergedUnknowns = pruneResolvedUnknowns(draft.knownUnknowns, {
+      websiteUrl: draft.websiteUrl,
+      githubRepo: draft.githubRepo,
+      hasVerifiedFiling: draft.evidenceSources.some(
+        (s) => s.epistemicClass === 'independently_verified_fact'
+      ),
+    });
+    const draftProfile: CompanyIntelligenceProfileV4 = {
+      id,
+      orgId: principal.orgId,
+      canonicalKey,
+      companyName: draft.companyName,
+      aliases: draft.aliases,
+      websiteUrl: draft.websiteUrl,
+      githubRepo: draft.githubRepo,
+      sector: industry,
+      subCategory: draft.subCategory || industry,
+      geography: draft.geography || geography || 'Global',
+      stage: draft.stage || 'Unknown',
+      watchlistStatus: 'active',
+      reconsiderationTriggers: [],
+      businessSummary: draft.businessSummary,
+      founderSummary: draft.founderSummary,
+      evidenceSources: draft.evidenceSources,
+      observedMetrics: draft.observedMetrics,
+      knownUnknowns:
+        mergedUnknowns.length > 0
+          ? mergedUnknowns
+          : [
+              'Audited net revenue (separated from GMV)',
+              'Gross margin & channel contribution P&L',
+              '12-month cohort repeat / NRR and blended CAC',
+              'Cap table & live round terms',
+            ],
+      history: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    draftProfile.signalsBreakdown = classifyCompanySignalsV5(draftProfile);
+    return draftProfile;
+  });
+
+  // Evaluate all resolved profiles using Evidence Scoring 2.0 (zero keyword/star shortcuts!)
+  const rubric =
+    params.rubric ??
+    createDefaultRubric({
+      orgId: principal.orgId,
+      name: `${industry} Rubric`,
+      createdBy: principal.email,
+    });
+  const subjects = draftProfiles.map((p) => buildScoringSubjectFromProfile(p, industry));
+  const scoringReport = evaluateCompanyUniverseV4({
+    subjects,
+    rubric,
+    fundDna: params.fundDna,
+  });
+  const scoreMap = new Map(scoringReport.rankedCompanies.map((s) => [s.companyId, s]));
+
+  // 6. Persist each living company profile ONCE in bounded Promise.allSettled batches so a
+  //    transient DB glitch on one company never aborts discovery or loses the remaining profiles.
+  const finalProfiles: CompanyIntelligenceProfileV4[] = [];
+  const remappedIds = new Map<string, string>();
   for (let i = 0; i < entries.length; i += DB_UPSERT_BATCH_SIZE) {
-    const batch = entries.slice(i, i + DB_UPSERT_BATCH_SIZE);
-    const savedBatch = await Promise.all(
-      batch.map(([canonicalKey, draft]) =>
-        upsertCompanyProfile(principal, {
+    const batchEntries = entries.slice(i, i + DB_UPSERT_BATCH_SIZE);
+    const batchDrafts = draftProfiles.slice(i, i + DB_UPSERT_BATCH_SIZE);
+    const settledBatch = await Promise.allSettled(
+      batchEntries.map(([canonicalKey, draft], offset) => {
+        const draftProfile = batchDrafts[offset];
+        const sc = scoreMap.get(draftProfile.id);
+        const promotedStatus: CompanyWatchlistStatusV4 | undefined =
+          sc && sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : undefined;
+        return upsertCompanyProfile(principal, {
           canonicalKey,
           companyName: draft.companyName,
           aliases: draft.aliases,
@@ -2938,53 +3084,56 @@ export async function discoverStartupsV4(
           evidenceSources: draft.evidenceSources,
           observedMetrics: draft.observedMetrics,
           knownUnknowns: draft.knownUnknowns,
-        })
-      )
-    );
-    persistedProfiles.push(...savedBatch);
-  }
-
-  // 5. Evaluate all persisted profiles using Evidence Scoring 2.0 (zero keyword/star shortcuts!)
-  const rubric =
-    params.rubric ??
-    createDefaultRubric({
-      orgId: principal.orgId,
-      name: `${industry} Rubric`,
-      createdBy: principal.email,
-    });
-  const subjects = persistedProfiles.map((p) => buildScoringSubjectFromProfile(p, industry));
-  const scoringReport = evaluateCompanyUniverseV4({
-    subjects,
-    rubric,
-    fundDna: params.fundDna,
-  });
-
-  // Update each persisted profile with its latest V4 score in bounded parallel batches
-  const scoreMap = new Map(scoringReport.rankedCompanies.map((s) => [s.companyId, s]));
-  const finalProfiles: CompanyIntelligenceProfileV4[] = [];
-  for (let i = 0; i < persistedProfiles.length; i += DB_UPSERT_BATCH_SIZE) {
-    const batch = persistedProfiles.slice(i, i + DB_UPSERT_BATCH_SIZE);
-    const updatedBatch = await Promise.all(
-      batch.map((p) => {
-        const sc = scoreMap.get(p.id);
-        if (!sc) return Promise.resolve(p);
-        return upsertCompanyProfile(principal, {
-          canonicalKey: p.canonicalKey,
-          companyName: p.companyName,
-          sector: p.sector,
           latestScoreV4: sc,
-          watchlistStatus:
-            sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : p.watchlistStatus,
-          historyEvent: {
-            eventType: 'scored',
-            summary: `Scored with Evidence Scoring 2.0 (Quality: ${sc.dimensions.opportunityQuality ?? 'N/A'}, Confidence: ${sc.dimensions.evidenceConfidence}, Band: ${sc.scoreBandLow}–${sc.scoreBandHigh}).`,
-            watchlistStatus:
-              sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : p.watchlistStatus,
-          },
+          watchlistStatus: promotedStatus,
+          historyEvent: sc
+            ? {
+                eventType: 'scored',
+                summary: `Discovered & scored with Evidence Scoring 2.0 (Quality: ${sc.dimensions.opportunityQuality ?? 'N/A'}, Confidence: ${sc.dimensions.evidenceConfidence}, Band: ${sc.scoreBandLow}–${sc.scoreBandHigh}).`,
+                watchlistStatus: promotedStatus,
+              }
+            : undefined,
         });
       })
     );
-    finalProfiles.push(...updatedBatch);
+
+    for (let j = 0; j < settledBatch.length; j += 1) {
+      const res = settledBatch[j];
+      const draftProfile = batchDrafts[j];
+      const sc = scoreMap.get(draftProfile.id);
+      if (res.status === 'fulfilled') {
+        const saved = res.value;
+        if (saved.id !== draftProfile.id) {
+          remappedIds.set(draftProfile.id, saved.id);
+          if (saved.latestScoreV4 && saved.latestScoreV4.companyId === draftProfile.id) {
+            saved.latestScoreV4 = { ...saved.latestScoreV4, companyId: saved.id };
+          }
+        }
+        finalProfiles.push(saved);
+      } else {
+        // Transient DB failure on this single company: preserve honest in-memory scored profile
+        finalProfiles.push({
+          ...draftProfile,
+          watchlistStatus:
+            sc && sc.rank <= 2 && sc.knownWeightPct > 0 ? 'diligence_priority' : 'active',
+          latestScoreV4: sc,
+        });
+      }
+    }
+  }
+
+  // Align scoringReport IDs if an existing pre-V4 DB profile had a legacy non-deterministic ID
+  if (remappedIds.size > 0) {
+    for (const rc of scoringReport.rankedCompanies) {
+      const actualId = remappedIds.get(rc.companyId);
+      if (actualId) rc.companyId = actualId;
+    }
+    for (const guard of scoringReport.rankOverlapGuards) {
+      const actualA = remappedIds.get(guard.companyAId);
+      const actualB = remappedIds.get(guard.companyBId);
+      if (actualA) guard.companyAId = actualA;
+      if (actualB) guard.companyBId = actualB;
+    }
   }
 
   const comparisonMatrix = compareCompanyProfiles(finalProfiles, scoringReport);
