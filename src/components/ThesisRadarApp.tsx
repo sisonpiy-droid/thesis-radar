@@ -241,30 +241,6 @@ export function ThesisRadarApp({
     ]
   );
 
-  const handleCrossModuleNavigate = useCallback(
-    (
-      target:
-        | 'commercial-signals'
-        | 'deal-intelligence'
-        | 'financial-modelling'
-        | 'ic-pack'
-        | 'reader'
-        | 'tracker'
-        | 'security',
-      ctx: CrossModuleLaunchContext
-    ) => {
-      navigateTo(target, {
-        thesisId: ctx.thesisId,
-        companyId: ctx.companyId,
-        companyName: ctx.companyName,
-        dealId: ctx.dealId,
-        modelId: ctx.modelId,
-        packId: ctx.packId,
-      });
-    },
-    [navigateTo]
-  );
-
   // Back-compatible wrappers so every child view automatically updates real browser URL & History
   const setActiveView = useCallback(
     (view: ActiveView) => {
@@ -572,6 +548,37 @@ export function ThesisRadarApp({
       navigateTo('reader', { thesisId: id, tab });
     },
     [activeView, navigateTo, urlThesisId]
+  );
+
+  const handleCrossModuleNavigate = useCallback(
+    (
+      target:
+        | 'commercial-signals'
+        | 'deal-intelligence'
+        | 'financial-modelling'
+        | 'ic-pack'
+        | 'reader'
+        | 'tracker'
+        | 'security'
+        | 'company-profiles'
+        | 'library',
+      ctx: CrossModuleLaunchContext & { tab?: string | null }
+    ) => {
+      if (target === 'reader' && ctx.thesisId) {
+        void handleOpenThesis(ctx.thesisId, ctx.tab ?? null);
+        return;
+      }
+      navigateTo(target, {
+        thesisId: ctx.thesisId,
+        companyId: ctx.companyId,
+        companyName: ctx.companyName,
+        dealId: ctx.dealId,
+        modelId: ctx.modelId,
+        packId: ctx.packId,
+        tab: ctx.tab ?? null,
+      });
+    },
+    [handleOpenThesis, navigateTo]
   );
 
   const handleCloneReference = useCallback(async () => {
@@ -2089,6 +2096,7 @@ export function ThesisRadarApp({
 
             {activeView === 'home' && (
               <HomeWorkspaceView
+                orgId={principal?.orgId}
                 orgTheses={orgTheses}
                 referenceCase={referenceCaseSummary}
                 isCloningRef={isCloningRef}
@@ -2097,6 +2105,7 @@ export function ThesisRadarApp({
                 onOpenThesis={(id) => void handleOpenThesis(id)}
                 onCloneReference={() => void handleCloneReference()}
                 onNavigateView={(v) => navigateTo(v as ActiveView)}
+                onNavigateModule={handleCrossModuleNavigate}
                 onThesisCreatedFromStream={handleThesisCreatedFromStream}
                 onOpenCompare={handleOpenCompare}
                 onOpenSauceDesk={() => navigateTo('sauce')}

@@ -4,14 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
-  ArrowUpRight,
-  BookOpen,
   ChevronDown,
-  Copy,
-  FileSearch,
   Globe2,
   Layers,
-  Loader2,
   RotateCcw,
   Scale,
   Search,
@@ -19,11 +14,11 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import {
-  isReducedMotionPreferred,
-  useAnimeStaggerReveal,
-} from '@/lib/motion/animeMotion';
+import { isReducedMotionPreferred } from '@/lib/motion/animeMotion';
+import { InvestmentIntelligenceDashboard } from '@/components/dashboard/InvestmentIntelligenceDashboard';
 import { ResearchProgressStage } from '@/components/ResearchProgressStage';
+import type { DashboardDrilldownTarget } from '@/lib/modules/dashboardIntelligence';
+import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { ThesisProgressEvent } from '@/lib/radar/thesisGenerator';
 import type { CurrencyCode, ThesisDocument } from '@/lib/radar/v3Types';
 import type {
@@ -68,7 +63,19 @@ export interface ThesisSummaryCard {
 import { buildSauceFundDnaMandate, SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
 import { SauceBrandMark } from './sauce/SauceBrandMark';
 
+export type HomeModuleTarget =
+  | 'commercial-signals'
+  | 'deal-intelligence'
+  | 'financial-modelling'
+  | 'ic-pack'
+  | 'reader'
+  | 'tracker'
+  | 'security'
+  | 'company-profiles'
+  | 'library';
+
 interface HomeWorkspaceViewProps {
+  orgId?: string;
   orgTheses: ThesisSummaryCard[];
   referenceCase: ThesisSummaryCard;
   isCloningRef: boolean;
@@ -77,6 +84,10 @@ interface HomeWorkspaceViewProps {
   onOpenThesis: (id: string) => void;
   onCloneReference: () => void;
   onNavigateView: (view: string) => void;
+  onNavigateModule?: (
+    target: HomeModuleTarget,
+    ctx: CrossModuleLaunchContext & { tab?: string | null }
+  ) => void;
   onThesisCreatedFromStream?: (thesis: ThesisDocument) => void;
   onOpenCompare?: () => void;
   onOpenSauceDesk?: () => void;
@@ -119,12 +130,11 @@ const GEOGRAPHY_OPTIONS = [
 const DEPTH_OPTIONS: Array<{
   value: ResearchModeV4;
   label: string;
-  passes: string;
-  compact: string;
+  shortLabel: string;
 }> = [
-  { value: 'quick_scan', label: 'Quick Scan', passes: '1 pass', compact: '1p' },
-  { value: 'deep_research', label: 'Deep Research', passes: '3 passes', compact: '3p' },
-  { value: 'ic_grade', label: 'IC-Grade', passes: '5 passes', compact: '5p' },
+  { value: 'quick_scan', label: 'Quick Scan', shortLabel: 'Quick' },
+  { value: 'deep_research', label: 'Deep Research', shortLabel: 'Deep' },
+  { value: 'ic_grade', label: 'IC-Grade', shortLabel: 'IC-Grade' },
 ];
 
 const SAUCE_EXAMPLE_VERTICALS: Array<{
@@ -261,79 +271,8 @@ interface LiveAgentStepState {
   metrics?: Record<string, string | number | boolean | null>;
 }
 
-function formatCurrencySymbol(currency?: string): string {
-  if (currency === 'INR') return '₹';
-  if (currency === 'EUR') return '€';
-  if (currency === 'GBP') return '£';
-  return '$';
-}
-
-function formatCheckRange(params: FundDnaParameters23): string {
-  const sym = formatCurrencySymbol(params.currency);
-  const unit = params.unitLabel === 'cr' ? ' cr' : params.unitLabel;
-  return `${sym}${params.targetCheckMin}–${params.targetCheckMax}${unit}`;
-}
-
-function getVerdictStyle(
-  verdict?: string,
-  convictionLevel?: string
-): { label: string; cls: string } {
-  const normalized = (verdict || convictionLevel || '').toLowerCase();
-  if (
-    normalized.includes('not_investable') ||
-    normalized.includes('do_not_invest') ||
-    normalized.includes('pass') ||
-    normalized.includes('reject')
-  ) {
-    return {
-      label: 'Do Not Invest',
-      cls: 'bg-[#B91C1C]/[0.08] text-[#B91C1C] border-[#B91C1C]/25',
-    };
-  }
-  if (
-    normalized.includes('conditional') ||
-    normalized.includes('selective') ||
-    normalized.includes('moderate') ||
-    normalized.includes('caution')
-  ) {
-    return {
-      label: 'Conditional',
-      cls: 'bg-[#B45309]/[0.08] text-[#B45309] border-[#B45309]/25',
-    };
-  }
-  if (
-    normalized.includes('investable') ||
-    normalized.includes('high') ||
-    normalized.includes('strong')
-  ) {
-    return {
-      label: 'Investable',
-      cls: 'bg-[#0F766E]/[0.08] text-[#0F766E] border-[#0F766E]/25',
-    };
-  }
-  if (
-    normalized.includes('monitor_only') ||
-    normalized.includes('monitor only') ||
-    normalized.includes('watch')
-  ) {
-    return {
-      label: 'Monitor Only',
-      cls: 'bg-[#1D4ED8]/[0.08] text-[#1D4ED8] border-[#1D4ED8]/25',
-    };
-  }
-  return {
-    label: convictionLevel ? (convictionLevel.length > 26 ? `${convictionLevel.slice(0, 24)}…` : convictionLevel) : 'Evaluated',
-    cls: 'bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]',
-  };
-}
-
-function getMandateFitStyle(score: number): string {
-  if (score >= 75) return 'text-[#0F766E] bg-[#0F766E]/[0.08] border-[#0F766E]/25';
-  if (score >= 50) return 'text-[#B45309] bg-[#B45309]/[0.08] border-[#B45309]/25';
-  return 'text-[#B91C1C] bg-[#B91C1C]/[0.08] border-[#B91C1C]/25';
-}
-
 export function HomeWorkspaceView({
+  orgId,
   orgTheses,
   referenceCase,
   isCloningRef,
@@ -342,27 +281,23 @@ export function HomeWorkspaceView({
   onOpenThesis,
   onCloneReference,
   onNavigateView,
+  onNavigateModule,
   onThesisCreatedFromStream,
   onOpenCompare,
   onOpenSauceDesk,
 }: HomeWorkspaceViewProps) {
-  // Live Fund DNA & Runtime Health telemetry (strictly real backend state — zero fake KPIs)
+  // Live Fund DNA & Runtime Health telemetry (only 2 lightweight calls — no redundant profiles/runs fetches)
   const [fundDna, setFundDna] = useState<FundDnaMandateV4 | null>(null);
   const [defaultDnaParams, setDefaultDnaParams] = useState<FundDnaParameters23 | null>(null);
   const [fundDnaLoaded, setFundDnaLoaded] = useState(false);
   const [health, setHealth] = useState<HealthApiResponse | null>(null);
-  const [activeRunsCount, setActiveRunsCount] = useState(0);
-  const [savedProfilesCount, setSavedProfilesCount] = useState(0);
-  const [diligenceQueueCount, setDiligenceQueueCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function loadTerminalContext() {
-      const [dnaResult, healthResult, runsResult, profResult] = await Promise.allSettled([
+      const [dnaResult, healthResult] = await Promise.allSettled([
         fetch('/api/fund-dna', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
         fetch('/api/health', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
-        fetch('/api/control-plane/runs', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
-        fetch('/api/companies/profiles', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (cancelled) return;
       if (dnaResult.status === 'fulfilled' && dnaResult.value) {
@@ -373,21 +308,6 @@ export function HomeWorkspaceView({
       setFundDnaLoaded(true);
       if (healthResult.status === 'fulfilled' && healthResult.value) {
         setHealth(healthResult.value as HealthApiResponse);
-      }
-      if (runsResult.status === 'fulfilled' && Array.isArray(runsResult.value?.runs)) {
-        const running = (runsResult.value.runs as Array<{ state: string }>).filter(
-          (r) => r.state === 'running' || r.state === 'queued' || r.state === 'awaiting_approval'
-        );
-        setActiveRunsCount(running.length);
-      }
-      if (profResult.status === 'fulfilled' && Array.isArray(profResult.value?.profiles)) {
-        const profs = profResult.value.profiles as Array<{ watchlistStatus?: string }>;
-        setSavedProfilesCount(profs.length);
-        setDiligenceQueueCount(
-          profs.filter(
-            (p) => p.watchlistStatus === 'diligence_priority' || p.watchlistStatus === 'reconsideration_watchlist'
-          ).length
-        );
       }
     }
     void loadTerminalContext();
@@ -400,7 +320,6 @@ export function HomeWorkspaceView({
   const omnibarInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const stepRailRef = useRef<HTMLDivElement | null>(null);
-  const triageStripRef = useRef<HTMLElement | null>(null);
   const lastRunParamsRef = useRef<{
     query: string;
     geography: string;
@@ -420,6 +339,7 @@ export function HomeWorkspaceView({
   const [runStartedAtMs, setRunStartedAtMs] = useState<number | null>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(Date.now());
   const [showPartialSteps, setShowPartialSteps] = useState(true);
+  const [streamCompleteTick, setStreamCompleteTick] = useState(0);
 
   // Collapsible 7-Agent Architecture Spec (default COLLAPSED for calm desk clarity)
   const [archSpecOpen, setArchSpecOpen] = useState(false);
@@ -433,12 +353,6 @@ export function HomeWorkspaceView({
     }, 100);
     return () => window.clearInterval(id);
   }, [isStreaming]);
-
-  // Restrained Anime.js stagger reveal on the 3-column Partner Decision Triage strip
-  useAnimeStaggerReveal(triageStripRef, '[data-motion-triage]', [], {
-    y: 6,
-    staggerMs: 45,
-  });
 
   const runResearchStream = useCallback(
     async (params: { query: string; geography: string; depth: ResearchModeV4 }) => {
@@ -562,6 +476,7 @@ export function HomeWorkspaceView({
           } else if (ev.type === 'complete') {
             receivedTerminal = true;
             setCompletedThesis(ev.thesis);
+            setStreamCompleteTick((n) => n + 1);
             setIsStreaming(false);
             if (onThesisCreatedFromStream) {
               onThesisCreatedFromStream(ev.thesis);
@@ -668,6 +583,27 @@ export function HomeWorkspaceView({
     window.setTimeout(() => omnibarInputRef.current?.focus(), 10);
   }
 
+  const handleDashboardDrilldown = useCallback(
+    (target: DashboardDrilldownTarget) => {
+      if (onNavigateModule) {
+        onNavigateModule(target.view, {
+          thesisId: target.thesisId ?? null,
+          companyId: target.companyId ?? null,
+          companyName: target.companyName ?? null,
+          dealId: target.dealId ?? null,
+          tab: target.tab ?? null,
+        });
+        return;
+      }
+      if (target.view === 'reader') {
+        onOpenThesis(target.thesisId || referenceCase.id);
+        return;
+      }
+      onNavigateView(target.view);
+    },
+    [onNavigateModule, onNavigateView, onOpenThesis, referenceCase.id]
+  );
+
   // Derived real Fund DNA & Health display values
   const effectiveParams = fundDna?.parameters ?? defaultDnaParams;
   const mandateStatusMeta = useMemo(() => {
@@ -695,37 +631,13 @@ export function HomeWorkspaceView({
     };
   }, [fundDna, fundDnaLoaded]);
 
-  const dbReadiness = useMemo(() => {
-    const engine = health?.databaseStatus?.engine ?? health?.storageMode;
-    if (!engine) return { label: 'Workspace Syncing', dotCls: 'bg-[#94A3B8]' };
-    if (engine === 'postgresql' && health?.databaseStatus?.durableProduction) {
-      return { label: 'Durable Workspace', dotCls: 'bg-[#0F766E]' };
-    }
-    if (engine === 'sqlite-local-dev') {
-      return { label: 'Local Workspace', dotCls: 'bg-[#0F766E]' };
-    }
-    return { label: 'Session Storage', dotCls: 'bg-[#B45309]' };
-  }, [health]);
-
-  const adaptersReadiness = useMemo(() => {
-    const list = health?.sourceAdapters;
-    if (!Array.isArray(list) || list.length === 0) {
-      return { label: 'Live Research Feeds', dotCls: 'bg-[#0F766E]' };
-    }
-    const okCount = list.filter((a) => a.status !== 'error').length;
-    return {
-      label: `${okCount} Live Research Feeds`,
-      dotCls: okCount > 0 ? 'bg-[#0F766E]' : 'bg-[#B45309]',
-    };
-  }, [health]);
-
   const gatewayReadiness = useMemo(() => {
-    if (!health) return { label: 'Connecting AI', dotCls: 'bg-[#A8A29E]' };
+    if (!health) return { label: 'Syncing Engine', dotCls: 'bg-[#A8A29E]' };
     if (health.geminiDirectConfigured) {
       return { label: 'Gemini Direct', dotCls: 'bg-[#0F766E]' };
     }
     if (health.openRouterConfigured) {
-      return { label: 'OpenRouter Google', dotCls: 'bg-[#0F766E]' };
+      return { label: 'OpenRouter', dotCls: 'bg-[#0F766E]' };
     }
     return { label: 'Deterministic Engine', dotCls: 'bg-[#78716C]' };
   }, [health]);
@@ -745,241 +657,200 @@ export function HomeWorkspaceView({
   }, [isStreaming, runStartedAtMs, nowTickMs, agentSteps]);
 
   const selectedAgent = SEVEN_AGENTS[selectedAgentIdx] ?? SEVEN_AGENTS[5];
-  const refVerdict = getVerdictStyle(
-    referenceCase.investabilityVerdict,
-    referenceCase.convictionLevel
-  );
 
   return (
-    <div className="max-w-[1060px] mx-auto pb-16 space-y-12">
-      {/* 1. SERENE EDITORIAL HERO & SCULPTURAL FLOATING COMPOSER */}
-      <section aria-label="Research command desk" className="pt-4 sm:pt-8 space-y-8">
-        <div className="max-w-[780px] mx-auto text-center space-y-5">
-          {/* Calm single-line Sauce.vc context strip (deduplicated from sidebar dark switcher) */}
-          {isSauceActive && (
-            <div className="inline-flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#2B0D2C]/[0.045] border border-[#2B0D2C]/15 text-[11px] text-[#3F3F46]">
-              <SauceBrandMark tone="dark" height={12} />
-              <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
-              <span className="font-mono text-[10.5px] text-[#52525B]">
-                India Consumer · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap
-              </span>
-              {onOpenSauceDesk && (
-                <>
-                  <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    onClick={onOpenSauceDesk}
-                    className="inline-flex items-center gap-1 font-medium text-[#2B0D2C] hover:underline"
-                  >
-                    <span>Open Desk</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                </>
+    <div className="max-w-[1260px] mx-auto pb-14 space-y-5">
+      {/* 1. COMPACT INLINE RESEARCH COMPOSER BAR (~85px footprint, preserves 100% 7-agent streaming) */}
+      <section aria-label="Research composer" className="space-y-3">
+        <form
+          onSubmit={handleFormSubmit}
+          className="rounded-xl bg-white border border-[#E2DFD7] shadow-[0_1px_3px_rgba(17,19,24,0.04)] focus-within:border-[#1D4ED8]/50 focus-within:ring-2 focus-within:ring-[#1D4ED8]/10 transition overflow-hidden"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2 px-3 py-2">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              <Search className="h-4 w-4 text-[#71717A] shrink-0" />
+              <input
+                ref={omnibarInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (emptyHint && e.target.value.trim()) setEmptyHint(false);
+                }}
+                disabled={isStreaming}
+                placeholder="Research a market or sector thesis — e.g. Indian Preventive Pet Nutrition..."
+                aria-label="Industry or investment thesis question"
+                className="w-full min-w-0 h-8 bg-transparent text-[13.5px] text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none disabled:opacity-60"
+              />
+              {query && !isStreaming && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="p-1 rounded-md text-[#71717A] hover:text-[#111318] hover:bg-[#F4F2EC] transition shrink-0"
+                  aria-label="Clear research query"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               )}
             </div>
-          )}
-          {/* Whisper-Quiet Live System Status Eyebrow (zero grey box) */}
-          <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#71717A]">
-            <button
-              type="button"
-              onClick={() => onNavigateView('providers')}
-              className="inline-flex items-center gap-1.5 hover:text-[#111318] transition"
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${dbReadiness.dotCls}`} />
-              <span>{dbReadiness.label}</span>
-            </button>
-            <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigateView('providers')}
-              className="inline-flex items-center gap-1.5 hover:text-[#111318] transition"
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${gatewayReadiness.dotCls}`} />
-              <span>{gatewayReadiness.label}</span>
-            </button>
-            <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigateView('sources')}
-              className="inline-flex items-center gap-1.5 hover:text-[#111318] transition tabular-nums"
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${adaptersReadiness.dotCls}`} />
-              <span>{adaptersReadiness.label}</span>
-            </button>
-          </div>
 
-          {/* Sculptural Newsreader Editorial Headline */}
-          <h1 className="editorial-heading text-[40px] sm:text-[56px] leading-[1.05] tracking-[-0.03em] text-[#111318] font-normal">
-            Research any market.
-            <br />
-            Invest with <span className="italic text-[#1E3A8A]">conviction.</span>
-          </h1>
-
-          <p className="text-[15px] sm:text-[16px] text-[#52525B] max-w-[580px] mx-auto leading-relaxed">
-            Multi-source VC research, deterministic financial models, and 7-point Devil&apos;s Advocate review — calibrated to your fund&apos;s mandate.
-          </p>
-        </div>
-
-        {/* Sculptural Floating Command Bar */}
-        <div className="max-w-[780px] mx-auto space-y-4">
-          <form
-            onSubmit={handleFormSubmit}
-            className="atelier-composer rounded-2xl overflow-hidden"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 px-4 sm:px-5 py-3.5 sm:py-4">
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <Search className="h-4.5 w-4.5 text-[#71717A] shrink-0" />
-                <input
-                  ref={omnibarInputRef}
-                  type="text"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    if (emptyHint && e.target.value.trim()) setEmptyHint(false);
-                  }}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <label className="inline-flex items-center gap-1 h-8 px-2 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] hover:border-[#D6D3CC] transition">
+                <Globe2 className="h-3.5 w-3.5 text-[#71717A] shrink-0" />
+                <span className="sr-only">Target geography</span>
+                <select
+                  value={geography}
                   disabled={isStreaming}
-                  placeholder="Ask a market question — e.g. Indian Preventive Pet Nutrition..."
-                  aria-label="Industry or investment thesis question"
-                  className="w-full min-w-0 bg-transparent text-[15px] text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none disabled:opacity-60"
-                />
-                {query && !isStreaming && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery('')}
-                    className="p-1.5 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#F4F2EC] transition shrink-0"
-                    aria-label="Clear research query"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {isStreaming ? (
-                  <button
-                    type="button"
-                    onClick={handleCancelInvestigation}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition interactive-press"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    <span>Cancel</span>
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl text-[13px] font-medium text-white transition interactive-press ${
-                      isSauceActive
-                        ? 'bg-[#240B26] hover:bg-[#311034]'
-                        : 'bg-[#111318] hover:bg-[#27272A]'
-                    }`}
-                  >
-                    <span>Investigate</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Quiet Integrated Controls Tray (Geography · Depth · Active Mandate · Custom Wizard) */}
-            <div className="px-4 sm:px-5 py-2.5 bg-[#FAF9F6]/80 border-t border-[#EEECE7] flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] transition">
-                  <Globe2 className="h-3.5 w-3.5 text-[#71717A] shrink-0" />
-                  <span className="sr-only">Target geography</span>
-                  <select
-                    value={geography}
-                    disabled={isStreaming}
-                    onChange={(e) => setGeography(e.target.value)}
-                    aria-label="Target geography"
-                    className="bg-transparent text-xs font-medium text-[#111318] focus:outline-none pr-1"
-                  >
-                    {GEOGRAPHY_OPTIONS.map((g) => (
-                      <option key={g.value} value={g.value}>
-                        {g.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div
-                  className="inline-flex items-center p-0.5 rounded-lg bg-[#F1EFE9] border border-[#E7E5E0]"
-                  role="group"
-                  aria-label="Research depth"
+                  onChange={(e) => setGeography(e.target.value)}
+                  aria-label="Target geography"
+                  className="bg-transparent text-xs font-medium text-[#111318] focus:outline-none"
                 >
-                  {DEPTH_OPTIONS.map((opt) => {
-                    const selected = depth === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        disabled={isStreaming}
-                        onClick={() => setDepth(opt.value)}
-                        aria-pressed={selected}
-                        className={`min-h-[30px] sm:min-h-[26px] px-2.5 py-1 rounded-md text-xs transition interactive-press ${
-                          selected
-                            ? 'bg-white text-[#111318] font-medium shadow-sm'
-                            : 'text-[#52525B] hover:text-[#111318]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  {GEOGRAPHY_OPTIONS.map((g) => (
+                    <option key={g.value} value={g.value}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div
+                className="inline-flex items-center h-8 p-0.5 rounded-lg bg-[#F1EFE9] border border-[#E6E4DE]"
+                role="group"
+                aria-label="Research depth"
+              >
+                {DEPTH_OPTIONS.map((opt) => {
+                  const selected = depth === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isStreaming}
+                      onClick={() => setDepth(opt.value)}
+                      aria-pressed={selected}
+                      title={opt.label}
+                      className={`h-7 px-2 rounded-md text-[11px] transition interactive-press ${
+                        selected
+                          ? 'bg-white text-[#111318] font-medium shadow-sm'
+                          : 'text-[#52525B] hover:text-[#111318]'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-xs">
+              {isStreaming ? (
                 <button
                   type="button"
-                  onClick={() => onNavigateView(isSauceActive ? 'sauce' : 'fund-dna')}
-                  className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition max-w-[230px]"
+                  onClick={handleCancelInvestigation}
+                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition interactive-press"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Cancel</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className={`inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium text-white transition interactive-press ${
+                    isSauceActive
+                      ? 'bg-[#2B0D2C] hover:bg-[#3F1441]'
+                      : 'bg-[#111318] hover:bg-[#1E3A8A]'
+                  }`}
+                >
+                  <span>Research</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onStartNewThesis}
+                title="Open 5-step Thesis Configurator Wizard"
+                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-medium text-[#52525B] hover:text-[#111318] hover:bg-[#F4F2EC] transition"
+              >
+                <Sliders className="h-3 w-3" />
+                <span className="hidden sm:inline">Wizard</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="px-3 py-1.5 bg-[#FAF9F6] border-t border-[#EFECE6] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#A1A1AA] mr-0.5">
+                Quick:
+              </span>
+              {(isSauceActive ? SAUCE_EXAMPLE_VERTICALS : EXAMPLE_VERTICALS).map((chip) => (
+                <button
+                  key={chip.query}
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() => applyExampleVertical(chip)}
+                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-white hover:bg-[#F1EFE9] border border-[#E6E4DE] text-[11px] text-[#3F3F46] hover:text-[#111318] transition interactive-press disabled:opacity-50"
+                >
+                  {chip.query}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {isSauceActive ? (
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2B0D2C]/[0.05] border border-[#2B0D2C]/15 text-[10.5px] text-[#3F3F46]">
+                  <SauceBrandMark tone="dark" height={10} />
+                  <span className="font-mono text-[10px] text-[#52525B] hidden sm:inline">
+                    ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr · &lt;₹
+                    {SAUCE_MANDATE.valuationCapCr} cr cap
+                  </span>
+                  {onOpenSauceDesk && (
+                    <button
+                      type="button"
+                      onClick={onOpenSauceDesk}
+                      className="inline-flex items-center gap-0.5 font-medium text-[#2B0D2C] hover:underline ml-0.5"
+                    >
+                      <span>Desk</span>
+                      <ArrowRight className="h-2.5 w-2.5" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigateView('fund-dna')}
+                  className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition max-w-[200px]"
                   title="Configure governing Fund DNA mandate"
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isSauceActive ? 'bg-[#240B26]' : mandateStatusMeta.dotCls}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${mandateStatusMeta.dotCls}`} />
                   <span className="truncate font-medium">
-                    {isSauceActive
-                      ? 'Sauce.vc Mandate'
-                      : effectiveParams
-                        ? (fundDna?.name || effectiveParams.fundName)
-                        : 'Configure Fund DNA'}
+                    {effectiveParams
+                      ? fundDna?.name || effectiveParams.fundName
+                      : 'Configure Fund DNA'}
                   </span>
                 </button>
-                <span className="text-[#D6D3CC]" aria-hidden="true">|</span>
-                <button
-                  type="button"
-                  onClick={onStartNewThesis}
-                  className="inline-flex items-center gap-1 text-[#71717A] hover:text-[#111318] transition shrink-0"
-                >
-                  <Sliders className="h-3 w-3" />
-                  <span>Wizard</span>
-                </button>
-              </div>
-            </div>
-          </form>
+              )}
 
-          {/* 3 Clean Editorial Prompt Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {(isSauceActive ? SAUCE_EXAMPLE_VERTICALS : EXAMPLE_VERTICALS).map((chip) => (
+              <span className="text-[#D6D3CC] hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+
               <button
-                key={chip.query}
                 type="button"
-                disabled={isStreaming}
-                onClick={() => applyExampleVertical(chip)}
-                className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs text-[#3F3F46] hover:text-[#111318] transition interactive-press"
+                onClick={() => onNavigateView('providers')}
+                className="hidden md:inline-flex items-center gap-1.5 font-mono text-[10px] text-[#71717A] hover:text-[#111318] transition"
               >
-                <span>{chip.query}</span>
+                <span className={`h-1.5 w-1.5 rounded-full ${gatewayReadiness.dotCls}`} />
+                <span>{gatewayReadiness.label}</span>
               </button>
-            ))}
+            </div>
           </div>
+        </form>
 
-          {emptyHint && (
-            <p className="text-center text-xs text-[#B45309] font-medium">
-              Enter an industry or click one of the examples above to begin research.
-            </p>
-          )}
-        </div>
+        {emptyHint && (
+          <p className="text-xs text-[#B45309] font-medium px-1">
+            Enter an industry or click one of the quick examples above to begin research.
+          </p>
+        )}
 
-        {/* Error Recovery Banner (Shown when ResearchProgressStage is dismissed/hidden so error copy is never duplicated or hidden) */}
+        {/* Error Recovery Banner (Shown when ResearchProgressStage is dismissed/hidden) */}
         {streamError && !isProgressStageVisible && (
           <div
             role="alert"
@@ -1057,335 +928,20 @@ export function HomeWorkspaceView({
         )}
       </section>
 
-      {/* 2. PARTNER DECISION TRIAGE: WHAT IS HAPPENING / WHAT NEEDS ATTENTION / WHAT TO DO NEXT */}
-      <section
-        ref={triageStripRef}
-        aria-label="Partner triage"
-        className="grid grid-cols-1 md:grid-cols-3 gap-4"
-      >
-        <div
-          data-motion-triage
-          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2"
-        >
-          <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-semibold">
-            1. What Is Happening
-          </div>
-          <div className="text-sm font-semibold text-[#111318]">
-            {activeRunsCount > 0
-              ? `${activeRunsCount} active research job${activeRunsCount === 1 ? '' : 's'} running`
-              : `${orgTheses.length} active workspace ${orgTheses.length === 1 ? 'thesis' : 'theses'}`}
-          </div>
-          <p className="text-xs text-[#52525B] leading-relaxed">
-            {savedProfilesCount} tracked startups indexed ·{' '}
-            {isSauceActive ? 'Sauce.vc mandate active' : fundDna?.name || 'Default VC rubric active'}
-          </p>
-        </div>
-
-        <div
-          data-motion-triage
-          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2 flex flex-col justify-between"
-        >
-          <div className="space-y-2">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309] font-semibold">
-              2. What Needs Attention
-            </div>
-            <div className="text-sm font-semibold text-[#111318]">
-              {(() => {
-                if (orgTheses.length === 0) {
-                  return 'No private theses yet — start research or inspect the benchmark';
-                }
-                const needsVerify = orgTheses.filter(
-                  (t) => t.qualityReadiness && t.qualityReadiness !== 'ic_ready'
-                ).length;
-                if (needsVerify > 0) {
-                  return `${needsVerify} ${needsVerify === 1 ? 'thesis needs' : 'theses need'} primary verification`;
-                }
-                if (diligenceQueueCount > 0) {
-                  return `${diligenceQueueCount} startup${diligenceQueueCount === 1 ? '' : 's'} in diligence / watchlist`;
-                }
-                return 'All active theses ready for review';
-              })()}
-            </div>
-            <p className="text-xs text-[#52525B] leading-relaxed">
-              {orgTheses.length === 0
-                ? 'Launch an autonomous market investigation above, or inspect the institutional Toys reference benchmark.'
-                : 'Inspect Research Quality audits, resolve open verification claims, or check falsification triggers.'}
-            </p>
-          </div>
-          {orgTheses.length === 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => omnibarInputRef.current?.focus()}
-                className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition interactive-press"
-              >
-                Start Research
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenThesis(referenceCase.id)}
-                className="px-2.5 py-1 rounded-lg text-[#1E3A8A] hover:bg-[#1E3A8A]/[0.06] text-[11px] font-medium transition interactive-press"
-              >
-                Inspect Benchmark →
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div
-          data-motion-triage
-          className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex flex-col justify-between"
-        >
-          <div>
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E] font-semibold">
-              3. What To Do Next
-            </div>
-            <div className="text-sm font-semibold text-[#111318] mt-1">
-              {orgTheses.length > 0 ? 'Continue active investment review' : 'Start your first sector thesis'}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {orgTheses.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => onOpenThesis(orgTheses[0].id)}
-                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition interactive-press"
-              >
-                Resume Latest Thesis
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onStartNewThesis}
-                className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-medium transition interactive-press"
-              >
-                New Sector Thesis
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onNavigateView('tracker')}
-              className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition interactive-press"
-            >
-              Thesis Tracker
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateView('company-profiles')}
-              className="px-2.5 py-1.5 rounded-lg text-[#52525B] hover:text-[#111318] text-[11px] font-medium transition"
-            >
-              Watchlist →
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. SERENE GALLERY RESEARCH DESK (Private Workspace Theses Promoted Above Benchmark When Present) */}
-      <section aria-label="Research desk" className="space-y-6 flex flex-col">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E7E5E0] pb-4">
-          <div className="space-y-1">
-            <h2 className="editorial-heading text-[26px] text-[#111318] font-normal leading-tight">
-              Research Desk
-            </h2>
-            <p className="text-xs text-[#71717A]">
-              {orgTheses.length} private workspace {orgTheses.length === 1 ? 'thesis' : 'theses'} · 1 institutional benchmark
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenCompare) onOpenCompare();
-                else onNavigateView('library');
-              }}
-              className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] text-xs font-medium text-[#111318] transition interactive-press"
-            >
-              <Scale className="h-3.5 w-3.5 text-[#1E3A8A]" />
-              <span>Compare</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateView('library')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] hover:text-[#1D4ED8] transition"
-            >
-              <span>Full Library</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Featured Editorial Benchmark Card (moves below private theses once workspace has active theses) */}
-        <article className={`gallery-card rounded-2xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6 ${orgTheses.length > 0 ? 'order-2' : 'order-1'}`}>
-          <div className="space-y-3 max-w-2xl min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A]">
-                Reference Benchmark · {referenceCase.geography}
-              </span>
-              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-medium ${refVerdict.cls}`}>
-                {refVerdict.label}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onOpenThesis(referenceCase.id)}
-              className="text-left group block"
-            >
-              <h3 className="editorial-heading text-[24px] sm:text-[28px] leading-[1.18] text-[#111318] group-hover:text-[#1E3A8A] transition font-normal">
-                {referenceCase.title}
-              </h3>
-            </button>
-
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs text-[#52525B] font-mono tabular-nums">
-              <span>
-                <strong className="text-[#111318] font-semibold">{referenceCase.companiesCount}</strong> startups screened
-              </span>
-              <span className="text-[#D6D3CC]">·</span>
-              <span>
-                <strong className="text-[#0F766E] font-semibold">
-                  {referenceCase.currencySymbol}
-                  {referenceCase.somBaseRevenue.toLocaleString()} {referenceCase.unitLabel}
-                </strong>{' '}
-                Base SOM
-              </span>
-              <span className="text-[#D6D3CC]">·</span>
-              <span>
-                <strong className="text-[#111318] font-semibold">{referenceCase.expectedMoic.toFixed(2)}x</strong> MOIC
-              </span>
-              <span className="text-[#D6D3CC]">·</span>
-              <span>7-Point Devil&apos;s Advocate</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onOpenThesis(referenceCase.id)}
-              className="inline-flex items-center gap-2 min-h-[42px] px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-[#1E3A8A] text-white text-xs font-medium transition interactive-press"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>Open Thesis</span>
-            </button>
-            <button
-              type="button"
-              disabled={isCloningRef}
-              onClick={onCloneReference}
-              title="Clone editable copy into your private workspace"
-              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2.5 rounded-xl bg-[#FAF9F6] hover:bg-[#F1EFE9] border border-[#E7E5E0] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition interactive-press disabled:opacity-60"
-            >
-              {isCloningRef ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1E3A8A]" />
-              ) : (
-                <Copy className="h-3.5 w-3.5 text-[#71717A]" />
-              )}
-              <span>{isCloningRef ? 'Cloning' : 'Clone'}</span>
-            </button>
-          </div>
-        </article>
-
-        {/* Airy 2-Column Workspace Thesis Cards (promoted above Reference Benchmark when private theses exist) */}
-        {orgTheses.length === 0 ? (
-          <div className="order-2 rounded-2xl border border-dashed border-[#D6D3CC] bg-white/60 px-6 py-10 text-center space-y-3">
-            <div className="mx-auto h-10 w-10 rounded-full bg-[#F4F2EC] flex items-center justify-center text-[#71717A]">
-              <FileSearch className="h-4.5 w-4.5" />
-            </div>
-            <div className="space-y-1 max-w-md mx-auto">
-              <div className="text-sm font-medium text-[#111318]">
-                Your private research workspace is clean
-              </div>
-              <p className="text-xs text-[#71717A] leading-relaxed">
-                Ask any market question above to compile your first thesis, or open the Toys reference benchmark.
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="order-1 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {orgTheses.slice(0, 4).map((th) => {
-                const verdict = getVerdictStyle(th.investabilityVerdict, th.convictionLevel);
-                return (
-                  <article
-                    key={th.id}
-                    onClick={() => onOpenThesis(th.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onOpenThesis(th.id);
-                      }
-                    }}
-                    className="gallery-card rounded-2xl p-5 cursor-pointer flex flex-col justify-between gap-4 group text-left"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] truncate">
-                          {th.geography} · v{th.version}
-                          {th.decisionStage ? ` · Stage ${th.decisionStage}/8` : ''}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium ${verdict.cls}`}>
-                            {verdict.label}
-                          </span>
-                          {typeof th.qualityScore === 'number' && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#E6E4DE] bg-[#FAF9F6] font-mono text-[10px] font-medium text-[#111318] tabular-nums">
-                              QA {Math.round(th.qualityScore)}
-                            </span>
-                          )}
-                          {typeof th.mandateFitScore === 'number' && (
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium tabular-nums ${getMandateFitStyle(th.mandateFitScore)}`}>
-                              Fit {Math.round(th.mandateFitScore)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <h3 className="editorial-heading text-[20px] leading-[1.25] text-[#111318] group-hover:text-[#1E3A8A] transition line-clamp-2 font-normal">
-                        {th.title}
-                      </h3>
-                      {(th.lastEditedByName || th.createdByName) && (
-                        <div className="text-[11px] text-[#71717A]">
-                          Updated by {th.lastEditedByName || th.createdByName}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#F1EFE9] text-xs">
-                      <span className="font-mono text-[11px] text-[#52525B] tabular-nums">
-                        {th.somBaseRevenue > 0
-                          ? `${th.currencySymbol}${th.somBaseRevenue.toLocaleString()} ${th.unitLabel} SOM · `
-                          : ''}
-                        {th.expectedMoic.toFixed(2)}x MOIC · {th.companiesCount} startups
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-medium text-[#111318] group-hover:text-[#1E3A8A] shrink-0 transition">
-                        <span>Open</span>
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            {orgTheses.length > 4 && (
-              <div className="text-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => onNavigateView('library')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#1E3A8A] transition"
-                >
-                  <span>View all {orgTheses.length} theses in Library</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+      {/* 2. INVESTMENT INTELLIGENCE DASHBOARD (5 KPIs + Thesis Trends + Attention + Signals + Portfolio) */}
+      <InvestmentIntelligenceDashboard
+        orgId={orgId}
+        isSauceActive={isSauceActive}
+        refreshSignal={orgTheses.length + streamCompleteTick}
+        onDrilldown={handleDashboardDrilldown}
+        onStartNewThesis={onStartNewThesis}
+        onOpenThesis={onOpenThesis}
+        onCloneReference={onCloneReference}
+        isCloningRef={isCloningRef}
+      />
 
       {/* 3. WHISPER-QUIET WORKFLOW RIBBON (ALL 6 PRODUCT MODULES) & OPTIONAL METHODOLOGY DRAWER */}
-      <footer className="border-t border-[#E7E5E0] pt-6 space-y-4">
+      <footer className="border-t border-[#E7E5E0] pt-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
             <button
@@ -1438,16 +994,30 @@ export function HomeWorkspaceView({
             </button>
           </div>
 
-          <button
-            type="button"
-            aria-expanded={archSpecOpen}
-            onClick={() => setArchSpecOpen((open) => !open)}
-            className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#111318] transition"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Methodology</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${archSpecOpen ? 'rotate-180' : ''}`} />
-          </button>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenCompare) onOpenCompare();
+                else onNavigateView('library');
+              }}
+              className="inline-flex items-center gap-1.5 text-xs text-[#52525B] hover:text-[#111318] transition"
+            >
+              <Scale className="h-3.5 w-3.5 text-[#1E3A8A]" />
+              <span>Compare Theses</span>
+            </button>
+
+            <button
+              type="button"
+              aria-expanded={archSpecOpen}
+              onClick={() => setArchSpecOpen((open) => !open)}
+              className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#111318] transition"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Methodology</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${archSpecOpen ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
         </div>
 
         {archSpecOpen && (
