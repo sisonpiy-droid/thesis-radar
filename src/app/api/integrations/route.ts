@@ -6,9 +6,10 @@ import {
   listOrgIntegrations,
 } from '@/lib/platform/integrations';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const integrations = await listOrgIntegrations(principal);
   return NextResponse.json({
@@ -18,14 +19,14 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json({ error: originCheck.reason }, { status: 403 });
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'partner');
     } catch (err) {
@@ -69,3 +70,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/integrations', 'member-read', handleGET);
+
+export const POST = withPolicy('POST /api/integrations', 'partner', handlePOST);

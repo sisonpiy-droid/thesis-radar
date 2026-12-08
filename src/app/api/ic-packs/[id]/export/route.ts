@@ -3,6 +3,7 @@ import { resolvePrincipal } from '@/lib/platform/auth';
 import { sanitizeExportFilename } from '@/lib/platform/uploadGuard';
 import { exportIcPackArtifact, type IcPackExportFormat } from '@/lib/modules/icPacks';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
@@ -12,7 +13,7 @@ const ALLOWED_EXPORT_FORMATS = new Set<IcPackExportFormat>([
   'model-xlsx',
 ]);
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -55,3 +56,5 @@ export async function GET(
     return NextResponse.json({ error: msg }, { status: msg.includes('not found') ? 404 : 400 });
   }
 }
+
+export const GET = withPolicy('GET /api/ic-packs/[id]/export', 'demo-read', handleGET);

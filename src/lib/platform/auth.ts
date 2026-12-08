@@ -46,10 +46,10 @@ async function getCachedGuestOrg(db: RelationalDb): Promise<CachedGuestOrg> {
   const existing = guestOrgCacheByDb.get(db);
   if (existing) return existing;
 
-  const guestOrgId = `org_guest_${APP_PLATFORM_CONFIG.appSlug}`;
+  const guestOrgId = APP_PLATFORM_CONFIG.defaultOrgId;
   const defaultInfo: CachedGuestOrg = {
     id: guestOrgId,
-    name: `${APP_PLATFORM_CONFIG.appName} — Getting Started`,
+    name: APP_PLATFORM_CONFIG.defaultOrgName,
     slug: `${APP_PLATFORM_CONFIG.appSlug}-onboarding`,
   };
 
@@ -84,8 +84,17 @@ export function isAuthSecretConfigured(): boolean {
 }
 
 function getSigningSecret(): string {
-  return process.env.AUTH_SECRET || EPHEMERAL_SECRET;
+  if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 16) return process.env.AUTH_SECRET;
+  // Fail closed: an ephemeral per-process secret would silently invalidate sessions across serverless instances.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_SECRET (>=16 chars) is required in production.');
+  }
+  return EPHEMERAL_SECRET;
 }
+
+export const VISITOR_EMAIL_DOMAIN = 'visitor.invalid';
+export const VISITOR_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 3;
+const principalByRequest = new WeakMap<object, Promise<RequestPrincipal>>();
 
 function signToken(rawToken: string): string {
   const sig = crypto
@@ -155,6 +164,16 @@ function extractSessionCookie(req?: NextRequest | Request): string | null {
 }
 
 export async function resolvePrincipal(req?: NextRequest | Request): Promise<RequestPrincipal> {
+  if (!req) return resolvePrincipalUncached(req);
+  const cached = principalByRequest.get(req);
+  if (cached) return cached;
+  const pending = resolvePrincipalUncached(req);
+  principalByRequest.set(req, pending);
+  pending.catch(() => principalByRequest.delete(req));
+  return pending;
+}
+
+async function resolvePrincipalUncached(req?: NextRequest | Request): Promise<RequestPrincipal> {
   const db = await getDb();
 
   if (req && isAuthorizedSchedulerRequest(req)) {
@@ -236,9 +255,11 @@ export async function resolvePrincipal(req?: NextRequest | Request): Promise<Req
           role: String(o.role) as OrgRole,
         }));
 
+        const isVisitor = String(row.email).endsWith(`@${VISITOR_EMAIL_DOMAIN}`);
         return {
           authenticated: true,
-          authMode: 'session-cookie',
+          authMode: isVisitor ? 'visitor-session' : 'session-cookie',
+          isVisitor,
           userId,
           email: String(row.email),
           displayName: String(row.display_name),
@@ -260,7 +281,7 @@ export async function resolvePrincipal(req?: NextRequest | Request): Promise<Req
     authMode: 'anonymous-guest',
     userId: 'usr_anonymous_guest',
     email: 'guest@unauthenticated.local',
-    displayName: 'Guest (Sign in to create a private workspace)',
+    displayName: 'Public demo (read-only)',
     orgId: guestOrg.id,
     orgName: guestOrg.name,
     orgSlug: guestOrg.slug,
@@ -760,4 +781,83 @@ export async function switchActiveOrg(
       availableOrgs,
     },
   };
+}
+
+
+/**
+ * Issues a server-validated anonymous visitor identity: a private, isolated, expiring organisation.
+ * The visitor has no password and cannot log in; the signed cookie is the only proof of ownership.
+ * The org id is generated here and never taken from the client.
+ */
+export async function createVisitorSession(): Promise<{ principal: RequestPrincipal; signedToken: string }> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const tag = crypto.randomBytes(8).toString('hex');
+  const userId = `usr_v_${tag}`;
+  const orgId = `org_v_${tag}`;
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const csrfToken = crypto.randomBytes(16).toString('hex');
+  const expiresAt = new Date(Date.now() + VISITOR_SESSION_TTL_MS).toISOString();
+  const email = `v-${tag}@${VISITOR_EMAIL_DOMAIN}`;
+  const slug = `visitor-${tag}`;
+  const name = 'Visitor workspace (temporary)';
+
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO organisations (id, slug, name, app_slug, retention_days, settings_json, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)`,
+      [orgId, slug, name, APP_PLATFORM_CONFIG.appSlug, 3, JSON.stringify({ anonymousVisitor: true, expiresAt }), now, now]
+    );
+    await tx.query(
+      `INSERT INTO users (id, email, display_name, password_hash, password_salt, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [userId, email, 'Visitor', '', '', now]
+    );
+    await tx.query(
+      `INSERT INTO memberships (org_id, user_id, role, restricted_room_ids_json, invited_by, joined_at)
+       VALUES ($1,$2,$3,$4::jsonb,$5,$6)`,
+      [orgId, userId, 'analyst', '[]', null, now]
+    );
+    await tx.query(
+      `INSERT INTO sessions (id, token_hash, user_id, org_id, csrf_token, expires_at, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [`ses_${tag}`, hashToken(rawToken), userId, orgId, csrfToken, expiresAt, now]
+    );
+  });
+
+  return {
+    signedToken: signToken(rawToken),
+    principal: {
+      authenticated: true,
+      authMode: 'visitor-session',
+      isVisitor: true,
+      userId,
+      email,
+      displayName: 'Visitor',
+      orgId,
+      orgName: name,
+      orgSlug: slug,
+      role: 'analyst',
+      restrictedRoomIds: [],
+      csrfToken,
+      availableOrgs: [{ id: orgId, name, slug, role: 'analyst' }],
+    },
+  };
+}
+
+/** Removes expired visitor sessions, users and orgs (FK cascade clears memberships/sessions). Best-effort, bounded. */
+export async function purgeExpiredVisitors(limit = 50): Promise<number> {
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  const res = await db.query<{ id: string }>(
+    `SELECT o.id FROM organisations o
+     WHERE o.id LIKE 'org_v_%' AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.org_id = o.id AND s.expires_at > $1)
+     LIMIT $2`,
+    [nowIso, limit]
+  );
+  for (const row of res.rows) {
+    const id = String(row.id);
+    await db.query('DELETE FROM users WHERE id = $1', [`usr_v_${id.slice('org_v_'.length)}`]);
+    await db.query('DELETE FROM organisations WHERE id = $1', [id]);
+  }
+  return res.rows.length;
 }

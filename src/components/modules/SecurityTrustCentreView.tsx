@@ -29,6 +29,7 @@ interface SecurityPosturePayload {
     orgId: string;
     orgName: string;
     authenticated: boolean;
+    isVisitor?: boolean;
     currentUserRole: string;
     restrictedRoomIds: string[];
   };
@@ -173,7 +174,7 @@ export function SecurityTrustCentreView() {
             <div data-motion-sec="summary" className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
               <div className="text-[10px] uppercase text-[#71717A]">Active Session Role</div>
               <div className="text-sm font-bold text-[#111318] mt-1 uppercase">
-                {data.organisation.currentUserRole} · {data.organisation.authenticated ? 'Signed In' : 'Guest'}
+                {data.organisation.currentUserRole} · {data.organisation.isVisitor ? 'Visitor session' : data.organisation.authenticated ? 'Signed In' : 'Public demo'}
               </div>
               <div className="text-[10px] text-[#71717A] truncate">{data.organisation.orgName}</div>
             </div>
@@ -344,9 +345,11 @@ export function SecurityTrustCentreView() {
               <span className="font-medium text-[#111318]">
                 Role-based access control active.
               </span>{' '}
-              {data.organisation.authenticated
+              {data.organisation.isVisitor
+                ? 'You are using an isolated, temporary visitor session (no login). Only this browser can see its saved work. Create a workspace account via the IC Copilot dock to keep private research across devices and to unlock member directory and audit history (Partner/Admin roles).'
+                : data.organisation.authenticated
                 ? `The organisation member directory and workspace audit history are restricted to Partner and Admin roles (current session role: ${data.organisation.currentUserRole}).`
-                : 'You are viewing the isolated guest preview session. Sign in with a Partner or Admin account via the bottom-right IC Copilot dock to inspect organisation members and persisted audit logs.'}
+                : 'You are viewing the read-only public demo. Sign in with a Partner or Admin account via the bottom-right IC Copilot dock to inspect organisation members and persisted audit logs.'}
             </div>
           ) : data.auditLogs.length === 0 ? (
             <p className="text-xs text-[#71717A]">No audit events recorded for this organisation yet.</p>

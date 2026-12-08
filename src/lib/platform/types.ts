@@ -144,7 +144,9 @@ export interface AuthSession {
 
 export interface RequestPrincipal {
   authenticated: boolean;
-  authMode: 'session-cookie' | 'anonymous-guest' | 'scheduler-token';
+  authMode: 'session-cookie' | 'visitor-session' | 'anonymous-guest' | 'scheduler-token';
+  /** True for server-issued anonymous visitor sessions (isolated private org, no password, expires). */
+  isVisitor?: boolean;
   userId: string;
   email: string;
   displayName: string;

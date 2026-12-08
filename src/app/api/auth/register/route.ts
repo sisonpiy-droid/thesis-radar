@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { registerUserAndOrg, setSessionCookie } from '@/lib/platform/auth';
 import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const clientKey = extractClientKey(req);
   const rl = checkRateLimit(`auth:register:${clientKey}`, {
     maxRequests: 20,
@@ -53,3 +54,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/auth/register', 'public', handlePOST);

@@ -355,7 +355,16 @@ test('12. Webhook payload formatters produce valid Slack Block Kit, Affinity & A
   assert.equal(airtable.records.length, STARTER_CANDIDATES.length);
 });
 
+const { createVisitorSession, registerUserAndOrg, getSessionCookieName } = await import('../src/lib/platform/auth.ts');
+const sessionHeaders = (token) => ({
+  'Content-Type': 'application/json',
+  cookie: `${getSessionCookieName()}=${token}`,
+  'sec-fetch-site': 'same-origin',
+});
+
 test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /test-model) execute cleanly', async () => {
+  const visitor = await createVisitorSession();
+  const acct = await registerUserAndOrg({ email: `wh-admin-${Date.now()}@t13.test`, password: 'StrongPassword#2026', displayName: 'T13 Admin', orgName: 'T13 Org' });
   const localCheck = await testModelConnectivity({ provider: 'local' });
   assert.equal(localCheck.ok, true);
   assert.equal(localCheck.mode, 'local-signal-engine');
@@ -369,7 +378,7 @@ test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /te
   const discoverRes = await discoverPost(
     new Request('http://localhost/api/discover', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(visitor.signedToken),
       body: JSON.stringify({
         mandate: DEFAULT_MANDATE,
         candidates: STARTER_CANDIDATES,
@@ -381,11 +390,19 @@ test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /te
   const discoverJson = await discoverRes.json();
   assert.equal(discoverJson.summary.totalScanned, STARTER_CANDIDATES.length);
 
+  // Anonymous (no session) calls to expensive/outbound routes are rejected before any handler logic
+  for (const [fn, url] of [[discoverPost, 'discover'], [scoutPost, 'scout'], [testModelPost, 'test-model'], [webhookPost, 'webhook']]) {
+    const anon = await fn(new Request(`http://localhost/api/${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
+    assert.equal(anon.status, 401, `Anonymous POST /api/${url} must be 401`);
+  }
+  const visitorWebhook = await webhookPost(new Request('http://localhost/api/webhook', { method: 'POST', headers: sessionHeaders(visitor.signedToken), body: '{}' }));
+  assert.equal(visitorWebhook.status, 403, 'Visitor sessions cannot use outbound webhooks (account required)');
+
   // Webhook SSRF block via API route
   const ssrfRes = await webhookPost(
     new Request('http://localhost/api/webhook', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(acct.signedToken),
       body: JSON.stringify({
         url: 'http://169.254.169.254/latest/meta-data/',
         format: 'slack',
@@ -401,7 +418,7 @@ test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /te
   const dryRes = await webhookPost(
     new Request('http://localhost/api/webhook', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(acct.signedToken),
       body: JSON.stringify({
         url: 'https://hooks.slack.com/services/T000/B000/DRYRUN',
         format: 'slack',
@@ -420,7 +437,7 @@ test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /te
   const modelRes = await testModelPost(
     new Request('http://localhost/api/test-model', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(visitor.signedToken),
       body: JSON.stringify({ provider: 'local' }),
     })
   );
@@ -430,11 +447,12 @@ test('13. Local LLM connectivity & API routes (/health, /discover, /webhook, /te
 });
 
 test('14. POST /api/scout runs live GitHub/HTML harvest or graceful fallback and returns scored dossier', async () => {
+  const visitor = await createVisitorSession();
   // Missing companyName returns 400
   const badRes = await scoutPost(
     new Request('http://localhost/api/scout', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(visitor.signedToken),
       body: JSON.stringify({ githubRepo: 'vercel/ai' }),
     })
   );
@@ -444,7 +462,7 @@ test('14. POST /api/scout runs live GitHub/HTML harvest or graceful fallback and
   const res = await scoutPost(
     new Request('http://localhost/api/scout', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders(visitor.signedToken),
       body: JSON.stringify({
         companyName: 'Vercel AI SDK',
         githubRepo: 'vercel/ai',

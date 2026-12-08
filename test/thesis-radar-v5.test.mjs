@@ -57,7 +57,7 @@ test.after(() => {
 
 function makeJsonReq(url, method, body, cookieHeader) {
   const headers = new Headers({ 'content-type': 'application/json' });
-  if (cookieHeader) headers.set('cookie', cookieHeader);
+  if (cookieHeader) headers.set('cookie', cookieHeader); headers.set('sec-fetch-site', 'same-origin');
   return new Request(url, {
     method,
     headers,
@@ -652,7 +652,7 @@ test('V5-5. Confidentiality & Google-Only OpenRouter Policy Audit across src/', 
   assert.ok(openrouterSrc.includes('allow_fallbacks: false'));
 });
 
-test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated Viewer RBAC Remains Strictly Enforced', async () => {
+test('V5-6. Visitor-Session Tab APIs Work Without Login, Anonymous Mutations Return 401, Authenticated Viewer RBAC Remains Strictly Enforced', async () => {
   const [
     fundDnaRoute,
     profilesRoute,
@@ -696,21 +696,41 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.deepEqual(emptyTrackerJson.tracked, []);
   assert.deepEqual(emptyTrackerJson.records, []);
 
-  // 2. Guest-sandbox POST calls succeed (no 401/403 lockouts) across all 15 interactive tab routes
+  const { createVisitorSession } = await import('../src/lib/platform/auth.ts');
+  const visitor = await createVisitorSession();
+  const visitorCookie = `${getSessionCookieName()}=${visitor.signedToken}`;
+  const makeVisitorReq = (url, method, body) => makeJsonReq(url, method, body, visitorCookie);
+
+  // 1b. Anonymous (no session) mutations are rejected with 401 before reaching handler logic
+  for (const [route, url] of [
+    [fundDnaRoute, 'fund-dna'], [profilesRoute, 'companies/profiles'], [assassinateRoute, 'assassinate'],
+    [infoValueRoute, 'info-value'], [researchPlanRoute, 'research/plan'], [evolutionRoute, 'monitoring/evolution'],
+    [evidenceGraphRoute, 'evidence-graph'], [sauceRoute, 'sauce'], [trackerRoute, 'thesis-tracker'],
+    [providersRoute, 'providers'], [harvestRoute, 'sources/harvest'], [critiqueRoute, 'thesis/critique'],
+    [overlapRoute, 'portfolio-overlap'], [feedbackRoute, 'handoff/feedback'], [integrationsRoute, 'integrations'],
+    [thesesRoute, 'theses'],
+  ]) {
+    const res = await route.POST(new Request(`http://localhost/api/${url}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    }));
+    assert.equal(res.status, 401, `Anonymous POST /api/${url} must be 401, got ${res.status}`);
+  }
+
+  // 2. A server-issued visitor session (no login) can use the interactive tab routes inside its own isolated org
   const guestSandboxRes = await fundDnaRoute.POST(
-    makeJsonReq('http://localhost/api/fund-dna', 'POST', { action: 'sandbox' })
+    makeVisitorReq('http://localhost/api/fund-dna', 'POST', { action: 'sandbox' })
   );
   assert.equal(guestSandboxRes.status, 200);
   const guestSandboxJson = await guestSandboxRes.json();
   assert.equal(guestSandboxJson.simulation.mutatedActiveMandate, false);
 
   const guestFundDnaSave = await fundDnaRoute.POST(
-    makeJsonReq('http://localhost/api/fund-dna', 'POST', { name: 'Guest Sandbox Fund DNA' })
+    makeVisitorReq('http://localhost/api/fund-dna', 'POST', { name: 'Guest Sandbox Fund DNA' })
   );
   assert.equal(guestFundDnaSave.status, 201);
 
   const guestProfilesRes = await profilesRoute.POST(
-    makeJsonReq('http://localhost/api/companies/profiles', 'POST', {
+    makeVisitorReq('http://localhost/api/companies/profiles', 'POST', {
       action: 'discover',
       industry: 'Specialty Pet Nutrition',
       enableLivePublicDiscovery: false,
@@ -719,17 +739,17 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestProfilesRes.status, 201);
 
   const guestAssassinateRes = await assassinateRoute.POST(
-    makeJsonReq('http://localhost/api/assassinate', 'POST', { industry: 'Specialty Pet Nutrition' })
+    makeVisitorReq('http://localhost/api/assassinate', 'POST', { industry: 'Specialty Pet Nutrition' })
   );
   assert.equal(guestAssassinateRes.status, 200);
 
   const guestInfoValRes = await infoValueRoute.POST(
-    makeJsonReq('http://localhost/api/info-value', 'POST', { industry: 'Specialty Pet Nutrition' })
+    makeVisitorReq('http://localhost/api/info-value', 'POST', { industry: 'Specialty Pet Nutrition' })
   );
   assert.equal(guestInfoValRes.status, 200);
 
   const guestPlanRes = await researchPlanRoute.POST(
-    makeJsonReq('http://localhost/api/research/plan', 'POST', {
+    makeVisitorReq('http://localhost/api/research/plan', 'POST', {
       industry: 'Specialty Pet Nutrition',
       execute: false,
     })
@@ -737,7 +757,7 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestPlanRes.status, 200);
 
   const guestEvoRes = await evolutionRoute.POST(
-    makeJsonReq('http://localhost/api/monitoring/evolution', 'POST', {
+    makeVisitorReq('http://localhost/api/monitoring/evolution', 'POST', {
       thesisId: 'th_guest_evo',
       signalTitle: 'Guest regulatory check',
       whatWeBelieved: 'Baseline cost assumption',
@@ -748,7 +768,7 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestEvoRes.status, 201);
 
   const guestGraphRes = await evidenceGraphRoute.POST(
-    makeJsonReq('http://localhost/api/evidence-graph', 'POST', {
+    makeVisitorReq('http://localhost/api/evidence-graph', 'POST', {
       action: 'upsert_node',
       entityScopeId: 'th_guest_evo',
       nodeType: 'claim',
@@ -760,22 +780,25 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestGraphRes.status, 201);
 
   const guestSaucePost = await sauceRoute.POST(
-    makeJsonReq('http://localhost/api/sauce', 'POST', { action: 'set_firm', firm: 'sauce' })
+    makeVisitorReq('http://localhost/api/sauce', 'POST', { action: 'set_firm', firm: 'sauce' })
   );
   assert.equal(guestSaucePost.status, 200);
-  const guestSauceGet = await sauceRoute.GET(new Request('http://localhost/api/sauce'));
+  const guestSauceGet = await sauceRoute.GET(new Request('http://localhost/api/sauce', { headers: { cookie: visitorCookie } }));
   assert.equal(guestSauceGet.status, 200);
   const guestSauceJson = await guestSauceGet.json();
-  assert.equal(guestSauceJson.authenticated, false);
   assert.equal(guestSauceJson.workspace.firm, 'sauce');
+  // Isolation: a cookieless reader (public demo org) must NOT see this visitor's saved workspace
+  const demoSauceJson = await (await sauceRoute.GET(new Request('http://localhost/api/sauce'))).json();
+  assert.equal(demoSauceJson.authenticated, false);
+  assert.notEqual(demoSauceJson.workspace.firm, 'sauce');
 
   const guestCloneRes = await thesesRoute.POST(
-    makeJsonReq('http://localhost/api/theses', 'POST', { action: 'clone_reference' })
+    makeVisitorReq('http://localhost/api/theses', 'POST', { action: 'clone_reference' })
   );
   assert.equal(guestCloneRes.status, 201);
   const guestCloneJson = await guestCloneRes.json();
   const guestTrackerPost = await trackerRoute.POST(
-    makeJsonReq('http://localhost/api/thesis-tracker', 'POST', {
+    makeVisitorReq('http://localhost/api/thesis-tracker', 'POST', {
       thesisId: guestCloneJson.thesis.id,
       action: 'mark_reviewed',
     })
@@ -783,12 +806,12 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestTrackerPost.status, 200);
 
   const guestProvidersRes = await providersRoute.POST(
-    makeJsonReq('http://localhost/api/providers', 'POST', { providerKey: 'openrouter_google' })
+    makeVisitorReq('http://localhost/api/providers', 'POST', { providerKey: 'openrouter_google' })
   );
   assert.equal(guestProvidersRes.status, 200);
 
   const guestHarvestRes = await harvestRoute.POST(
-    makeJsonReq('http://localhost/api/sources/harvest', 'POST', {
+    makeVisitorReq('http://localhost/api/sources/harvest', 'POST', {
       query: 'developer tools',
       sources: ['structured_intake'],
       structuredJson: [],
@@ -797,7 +820,7 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.ok(guestHarvestRes.status === 200 || guestHarvestRes.status === 201);
 
   const guestCritiqueRes = await critiqueRoute.POST(
-    makeJsonReq('http://localhost/api/thesis/critique', 'POST', {
+    makeVisitorReq('http://localhost/api/thesis/critique', 'POST', {
       title: 'Guest Sandbox Thesis',
       naturalLanguageThesis: 'Seed B2B compliance automation in India with verified pilot revenue.',
       confirmSave: true,
@@ -806,7 +829,7 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestCritiqueRes.status, 201);
 
   const guestOverlapImport = await overlapRoute.POST(
-    makeJsonReq('http://localhost/api/portfolio-overlap', 'POST', {
+    makeVisitorReq('http://localhost/api/portfolio-overlap', 'POST', {
       action: 'import_portfolio',
       portfolioCompanies: [{ companyName: 'GuestCo', sector: 'DevTools' }],
     })
@@ -814,7 +837,7 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestOverlapImport.status, 201);
 
   const guestFeedbackRes = await feedbackRoute.POST(
-    makeJsonReq('http://localhost/api/handoff/feedback', 'POST', {
+    makeVisitorReq('http://localhost/api/handoff/feedback', 'POST', {
       packetId: 'pkt_guest_1',
       companyName: 'GuestCo',
       status: 'progressed',
@@ -824,12 +847,13 @@ test('V5-6. Guest-Sandbox Tab APIs Unlocked Without 401/403 While Authenticated 
   assert.equal(guestFeedbackRes.status, 201);
 
   const guestIntegrationsRes = await integrationsRoute.POST(
-    makeJsonReq('http://localhost/api/integrations', 'POST', {
+    makeVisitorReq('http://localhost/api/integrations', 'POST', {
       provider: 'affinity',
       disconnect: true,
     })
   );
-  assert.equal(guestIntegrationsRes.status, 200);
+  // Integrations need a real account (partner role): visitor sessions are refused.
+  assert.equal(guestIntegrationsRes.status, 403);
 
   // 3. Authenticated viewer in registered org remains STRICTLY blocked (HTTP 403) across ALL 15 routes
   const viewerChecks = await Promise.all([

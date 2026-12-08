@@ -15,9 +15,10 @@ import {
 } from '@/lib/radar/rubricStudio';
 import type { InvestmentRubric } from '@/lib/radar/v3Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const rubrics = await listOrgRubrics(principal);
   return NextResponse.json({
@@ -27,9 +28,9 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot modify fund rubrics.' },
       { status: 403 }
@@ -117,3 +118,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/rubrics', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/rubrics', 'write', handlePOST);

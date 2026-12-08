@@ -465,7 +465,7 @@ test('F4. Dual-Mandate divergence (same industry, 2 distinct VC mandates) & /api
         disableLiveLlm: true,
         seed: 404,
       },
-      { cookie: sharedCookie, 'x-forwarded-for': '203.0.113.10' }
+      { cookie: sharedCookie, 'sec-fetch-site': 'same-origin', 'x-forwarded-for': '203.0.113.10' }
     )
   );
   assert.equal(resA.status, 201);
@@ -486,7 +486,7 @@ test('F4. Dual-Mandate divergence (same industry, 2 distinct VC mandates) & /api
         disableLiveLlm: true,
         seed: 404,
       },
-      { cookie: sharedCookie, 'x-forwarded-for': '203.0.113.10' }
+      { cookie: sharedCookie, 'sec-fetch-site': 'same-origin', 'x-forwarded-for': '203.0.113.10' }
     )
   );
   assert.equal(resB.status, 201);
@@ -887,7 +887,7 @@ test('F7. Rate limiter enforcement, bounded map pruning, secret redaction in str
   process.env.THESIS_RATE_LIMIT_MAX = '2';
   process.env.THESIS_RATE_LIMIT_WINDOW_MS = '60000';
   try {
-    const ipHeader = { cookie: sharedCookie, 'x-forwarded-for': '198.51.100.77' };
+    const ipHeader = { cookie: sharedCookie, 'sec-fetch-site': 'same-origin', 'x-forwarded-for': '198.51.100.77' };
     const req1 = await thesesPost(
       makeJsonReq('http://localhost/api/theses', 'POST', { action: 'clone_reference' }, ipHeader)
     );
@@ -921,12 +921,10 @@ test('F7. Rate limiter enforcement, bounded map pruning, secret redaction in str
   assert.equal(health.status, 'ok');
   assert.ok(typeof health.storageMode === 'string' && health.storageMode.length > 0);
   assert.equal(typeof health.durableProduction, 'boolean');
-  assert.equal(health.authSecretConfigured, true);
-  assert.equal(health.openRouterConfigured, false);
-  assert.equal(health.aiGatewayPolicy, 'openrouter_google_only');
-  assert.equal(health.directGoogleApiDisabled, true);
-  assert.ok(health.perfCacheStats && typeof health.perfCacheStats.hits === 'number');
-  assert.ok(health.gatewayUsage && typeof health.gatewayUsage.gatewayMode === 'string');
+  // Security remediation: secret-presence flags and gateway internals are admin/scheduler only, never public.
+  for (const hidden of ['authSecretConfigured', 'openRouterConfigured', 'geminiDirectConfigured', 'aiGatewayPolicy', 'perfCacheStats', 'gatewayUsage', 'registeredHandlers']) {
+    assert.equal(health[hidden], undefined, `Public /api/health must not expose ${hidden}`);
+  }
   assert.ok(health.providerReadiness?.summary && health.providerReadiness.summary.total > 0);
 });
 

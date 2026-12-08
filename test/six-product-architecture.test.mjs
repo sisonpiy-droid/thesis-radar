@@ -42,7 +42,7 @@ import { GET as securityGET } from '../src/app/api/security-posture/route.ts';
 
 function authReq(url, { method = 'GET', signedToken, body } = {}) {
   const headers = new Headers();
-  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`); headers.set('sec-fetch-site', 'same-origin');
   if (body !== undefined) headers.set('content-type', 'application/json');
   return new Request(url, {
     method,
@@ -240,7 +240,7 @@ test('M2–M5. End-to-end shared company lifecycle across Commercial Signals, De
   );
   const uploadReq = new Request('http://localhost/api/deal-intelligence', {
     method: 'POST',
-    headers: { cookie: `${getSessionCookieName()}=${orgA.signedToken}` },
+    headers: { cookie: `${getSessionCookieName()}=${orgA.signedToken}`, 'sec-fetch-site': 'same-origin' },
     body: form,
   });
   const misRes = await dealPOST(uploadReq);

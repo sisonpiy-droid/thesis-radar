@@ -16,6 +16,7 @@ import {
 import { validateExternalUrlWithDns } from '@/lib/radar/security';
 import { ensureThesisHandlersRegistered, getOrgThesis } from '@/lib/radar/thesisGenerator';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 function readOrgPackets(
@@ -28,7 +29,7 @@ function readOrgPackets(
     : [];
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const state = await loadPlatformState();
   const packets = readOrgPackets(state.domainData, principal.orgId);
@@ -40,10 +41,10 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot promote deals to MeridianVC.' },
       { status: 403 }
@@ -289,3 +290,7 @@ export async function POST(req: NextRequest) {
     { status: 201 }
   );
 }
+
+export const GET = withPolicy('GET /api/handoff/promote', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/handoff/promote', 'write', handlePOST);

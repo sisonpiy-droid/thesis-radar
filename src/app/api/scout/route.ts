@@ -4,6 +4,7 @@ import { harvestLiveSignals } from '@/lib/radar/harvester';
 import { buildCandidateFromScout, runDiscoveryPipeline } from '@/lib/radar/engine';
 import type { LlmConfig, SourcingMandate, SourcingStage } from '@/lib/radar/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 interface ScoutRequestBody {
@@ -20,7 +21,7 @@ interface ScoutRequestBody {
   llmConfig?: LlmConfig;
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as ScoutRequestBody;
     const companyName = body?.companyName?.trim();
@@ -96,3 +97,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/scout', 'ai', handlePOST);

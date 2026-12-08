@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { loginWithPassword, setSessionCookie } from '@/lib/platform/auth';
 import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   let body: { email?: string; password?: string; orgId?: string };
   try {
     body = (await req.json()) as { email?: string; password?: string; orgId?: string };
@@ -48,3 +49,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/auth/login', 'public', handlePOST);

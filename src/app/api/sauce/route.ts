@@ -4,9 +4,10 @@ import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import { applyWorkspaceAction, getWorkspace, saveWorkspace, type WorkspaceAction } from '@/lib/radar/sauce/workspace';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   return NextResponse.json({
     authenticated: principal.authenticated,
@@ -16,9 +17,9 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -59,3 +60,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg, code: msg.includes('VERSION_CONFLICT') ? 'VERSION_CONFLICT' : undefined }, { status });
   }
 }
+
+export const GET = withPolicy('GET /api/sauce', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/sauce', 'write', handlePOST);

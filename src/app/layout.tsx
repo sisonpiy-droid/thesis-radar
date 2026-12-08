@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { VisitorSessionBootstrap } from '@/components/VisitorSessionBootstrap';
 
 export const metadata: Metadata = {
   title: 'ThesisRadar — Institutional VC Research & Investment Thesis Platform',
@@ -36,6 +37,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#FAF9F6] text-[#111318] font-sans antialiased selection:bg-[#1D4ED8] selection:text-white">
+        <VisitorSessionBootstrap />
         {children}
       </body>
     </html>

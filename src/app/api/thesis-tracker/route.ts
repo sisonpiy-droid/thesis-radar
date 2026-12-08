@@ -28,6 +28,7 @@ import {
 } from '@/lib/radar/thesisTracker';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 async function snapshot(principal: Awaited<ReturnType<typeof resolvePrincipal>>, thesisId: string) {
@@ -63,7 +64,7 @@ async function snapshot(principal: Awaited<ReturnType<typeof resolvePrincipal>>,
   };
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const url = new URL(req.url);
   const thesisId = (url.searchParams.get('thesisId') || '').trim();
@@ -151,7 +152,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json(
@@ -161,7 +162,7 @@ export async function POST(req: NextRequest) {
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -233,3 +234,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: statusCode });
   }
 }
+
+export const GET = withPolicy('GET /api/thesis-tracker', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/thesis-tracker', 'write', handlePOST);

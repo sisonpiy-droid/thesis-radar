@@ -4,9 +4,9 @@ import type { PlatformAppConfig } from './types';
 export const APP_PLATFORM_CONFIG: PlatformAppConfig = {
   appSlug: 'thesis-radar',
   appName: 'ThesisRadar',
-  defaultOrgId: 'org_guest_thesis-radar',
+  defaultOrgId: 'org_demo_thesis-radar',
   defaultOrgSlug: 'thesis-radar-onboarding',
-  defaultOrgName: 'ThesisRadar — Getting Started',
+  defaultOrgName: 'ThesisRadar — Public Demo (read-only)',
   defaultAdminEmail: 'owner@workspace.local',
   defaultAdminName: 'Workspace Owner',
   defaultPartnerEmail: 'partner@workspace.local',

@@ -20,7 +20,7 @@ interface CachedEntry {
   savedAt: number;
 }
 
-let activeCacheOrgId = 'org_guest_thesis-radar';
+let activeCacheOrgId = 'org_demo_thesis-radar';
 let durableServerMode = false;
 const memoryCache = new Map<string, CachedEntry>();
 

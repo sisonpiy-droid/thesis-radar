@@ -8,13 +8,14 @@ import {
 } from '@/lib/modules/dashboardIntelligence';
 import { resolvePrincipal } from '@/lib/platform/auth';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 const PRIVATE_NO_STORE_HEADERS = {
   'Cache-Control': 'private, no-store',
 };
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const principal = await resolvePrincipal(req);
     const searchParams =
@@ -53,3 +54,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/dashboard/intelligence', 'demo-read', handleGET);

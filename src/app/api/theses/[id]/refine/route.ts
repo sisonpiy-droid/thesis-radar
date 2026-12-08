@@ -11,9 +11,10 @@ import {
   type RefineThesisSectionRequest,
 } from '@/lib/radar/thesisRefiner';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function POST(
+async function handlePOST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -98,3 +99,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = withPolicy('POST /api/theses/[id]/refine', 'ai-ask', handlePOST);

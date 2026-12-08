@@ -74,7 +74,7 @@ function daysAgoDate(days, base = new Date()) {
 function authReq(url, { signedToken, headers: extra } = {}) {
   const headers = new Headers(extra);
   if (signedToken) {
-    headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+    headers.set('cookie', `${getSessionCookieName()}=${signedToken}`); headers.set('sec-fetch-site', 'same-origin');
   }
   return new Request(url, { method: 'GET', headers });
 }

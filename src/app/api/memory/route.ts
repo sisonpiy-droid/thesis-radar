@@ -9,7 +9,8 @@ import {
 import { hasRoleAtLeast } from '@/lib/platform/store';
 import type { MemoryLayer } from '@/lib/platform/types';
 
-export async function GET(req: NextRequest) {
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const query = req.nextUrl.searchParams.get('q') || undefined;
   const layer = (req.nextUrl.searchParams.get('layer') || undefined) as MemoryLayer | undefined;
@@ -19,9 +20,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(data);
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot modify organisation memory.' },
       { status: 403 }
@@ -105,3 +106,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/memory', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/memory', 'write', handlePOST);

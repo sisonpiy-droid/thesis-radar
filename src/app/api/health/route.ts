@@ -13,9 +13,10 @@ import { ENGINE_VERSION } from '@/lib/radar/engine';
 import { getSourceAdaptersReadiness } from '@/lib/radar/sourceAdapters';
 import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   ensureThesisHandlersRegistered();
 
   const searchParams =
@@ -65,7 +66,6 @@ export async function GET(req: NextRequest) {
         schemaVersion: rawDatabaseStatus.schemaVersion,
         writeIntegrityMode: rawDatabaseStatus.writeIntegrityMode,
         connectionHost: null,
-        appliedMigrations: rawDatabaseStatus.appliedMigrations,
         ...(sanitizedWarning ? { warning: sanitizedWarning } : {}),
       };
 
@@ -91,7 +91,6 @@ export async function GET(req: NextRequest) {
           engine: rawDatabaseProbe.engine,
           latencyMs: rawDatabaseProbe.latencyMs,
           writeReadVerified: rawDatabaseProbe.writeReadVerified,
-          appliedMigrations: rawDatabaseProbe.appliedMigrations,
           errorCode: rawDatabaseProbe.ok ? null : 'DATABASE_UNAVAILABLE',
           error: rawDatabaseProbe.ok ? null : 'Database connectivity probe failed.',
         }
@@ -106,9 +105,9 @@ export async function GET(req: NextRequest) {
       status: p.status,
       essential: p.essential,
       officialApiAvailable: p.officialApiAvailable,
-      configuredEnvVars: p.configuredEnvVars,
-      missingEnvVars: p.missingEnvVars,
-      honestNote: p.honestNote,
+      ...(isAdmin
+        ? { configuredEnvVars: p.configuredEnvVars, missingEnvVars: p.missingEnvVars, honestNote: p.honestNote }
+        : {}),
     })),
   };
 
@@ -124,17 +123,22 @@ export async function GET(req: NextRequest) {
       ...(retryRequested ? { retryApplied: forceRetry } : {}),
       storageMode: getStorageMode(),
       durableProduction: databaseStatus.durableProduction,
-      authSecretConfigured: isAuthSecretConfigured(),
-      openRouterConfigured: isOpenRouterConfigured(),
-      geminiDirectConfigured: isGeminiDirectConfigured(),
-      openRouterDefaultModel: VERIFIED_GOOGLE_MODELS.default,
-      aiGatewayPolicy: 'openrouter_google_only' as const,
-      directGoogleApiDisabled: !isGeminiDirectConfigured(),
-      perfCacheStats,
-      gatewayUsage,
+      // Secret-presence flags, gateway counters and internals are admin/scheduler only.
+      ...(isAdmin
+        ? {
+            authSecretConfigured: isAuthSecretConfigured(),
+            openRouterConfigured: isOpenRouterConfigured(),
+            geminiDirectConfigured: isGeminiDirectConfigured(),
+            openRouterDefaultModel: VERIFIED_GOOGLE_MODELS.default,
+            aiGatewayPolicy: 'openrouter_google_only' as const,
+            directGoogleApiDisabled: !isGeminiDirectConfigured(),
+            perfCacheStats,
+            gatewayUsage,
+            registeredHandlers: listRegisteredStepHandlers(),
+            sourceAdapters: getSourceAdaptersReadiness(),
+          }
+        : {}),
       providerReadiness,
-      registeredHandlers: listRegisteredStepHandlers(),
-      sourceAdapters: getSourceAdaptersReadiness(),
       timestamp: new Date().toISOString(),
       capabilities: [
         'autonomous-25-section-thesis-engine',
@@ -158,3 +162,5 @@ export async function GET(req: NextRequest) {
     { status: 200 }
   );
 }
+
+export const GET = withPolicy('GET /api/health', 'public', handleGET);

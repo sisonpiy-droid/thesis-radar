@@ -18,6 +18,7 @@ import {
   type ThesisVersionRecord,
 } from '@/lib/radar/thesisStudio';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 function readOrgThesisVersions(
@@ -35,7 +36,7 @@ function readOrgThesisVersions(
   return [];
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const state = await loadPlatformState();
   const thesisKeyFilter = req.nextUrl.searchParams.get('thesisKey') || undefined;
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
 
   let body: {
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Explicit user confirmation required to persist a new thesis version
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot save thesis versions.' },
       { status: 403 }
@@ -209,3 +210,7 @@ export async function POST(req: NextRequest) {
     { status: 201 }
   );
 }
+
+export const GET = withPolicy('GET /api/thesis/critique', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/thesis/critique', 'write', handlePOST);

@@ -4,7 +4,8 @@ import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
 import { SHARED_V4_AGENT_CONTRACTS } from '@/lib/platform/agentContracts';
 import { getProviderReadinessMatrix, testProviderConnection } from '@/lib/platform/providerConfig';
 
-export async function GET(request: Request) {
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handleGET(request: Request) {
   const principal = await resolvePrincipal(request);
   const matrix = getProviderReadinessMatrix();
   return NextResponse.json({
@@ -15,9 +16,9 @@ export async function GET(request: Request) {
   });
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const principal = await resolvePrincipal(request);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -42,3 +43,7 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/providers', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/providers', 'write', handlePOST);

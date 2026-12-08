@@ -10,6 +10,7 @@ import {
   type IcPackSections,
 } from '@/lib/modules/icPacks';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 function sanitizeSectionsPatch(raw: unknown): Partial<IcPackSections> | undefined {
@@ -43,7 +44,7 @@ function sanitizeSectionsPatch(raw: unknown): Partial<IcPackSections> | undefine
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
   const packId = searchParams?.get('packId');
@@ -64,7 +65,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json(
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -145,3 +146,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const GET = withPolicy('GET /api/ic-packs', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/ic-packs', 'write', handlePOST);

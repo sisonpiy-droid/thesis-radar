@@ -314,3 +314,63 @@ export function logStructuredEvent(
 
   return entry;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Shared (database-backed) fixed-window limiter                              */
+/* -------------------------------------------------------------------------- */
+
+type SharedDb = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> };
+
+/**
+ * Cross-instance rate limit using the existing relational database (ascension_app_state, key prefix `rl:`).
+ * Atomic upsert-increment on Postgres. If the dialect or table does not support it (local SQLite/JSON
+ * fallback), it degrades to the in-process limiter, which is correct for a single process.
+ */
+export async function checkSharedRateLimit(
+  db: SharedDb,
+  key: string,
+  options: RateLimitOptions
+): Promise<RateLimitResult & { shared: boolean }> {
+  const safeKey = (key || 'anonymous').replace(/[^a-zA-Z0-9.:_-]/g, '').slice(0, 120) || 'anonymous';
+  const windowMs = Math.max(1000, Math.floor(options.windowMs));
+  const max = Math.max(1, Math.floor(options.maxRequests));
+  const now = typeof options.nowMs === 'number' ? options.nowMs : Date.now();
+  const windowIndex = Math.floor(now / windowMs);
+  const rowKey = `rl:${safeKey}:${windowIndex}`;
+  const resetAtMs = (windowIndex + 1) * windowMs;
+  try {
+    const res = await db.query(
+      `INSERT INTO ascension_app_state (app_slug, state_json, updated_at)
+       VALUES ($1, '{"n":1}'::jsonb, $2)
+       ON CONFLICT (app_slug) DO UPDATE
+         SET state_json = jsonb_build_object('n', COALESCE((ascension_app_state.state_json->>'n')::int, 0) + 1),
+             updated_at = $2
+       RETURNING state_json->>'n' AS n`,
+      [rowKey, new Date(now).toISOString()]
+    );
+    const current = Number(res.rows[0]?.n ?? 1);
+    const allowed = current <= max;
+    return {
+      allowed,
+      remaining: Math.max(0, max - current),
+      resetAtMs,
+      retryAfterSec: allowed ? 0 : Math.max(1, Math.ceil((resetAtMs - now) / 1000)),
+      limit: max,
+      current,
+      shared: true,
+    };
+  } catch {
+    return { ...checkRateLimit(`local:${safeKey}`, options), shared: false };
+  }
+}
+
+/** Deletes expired shared limiter rows. Safe to call opportunistically. */
+export async function purgeSharedRateLimitRows(db: SharedDb, olderThanMs = 2 * 60 * 60 * 1000): Promise<void> {
+  try {
+    await db.query(`DELETE FROM ascension_app_state WHERE app_slug LIKE 'rl:%' AND updated_at < $1`, [
+      new Date(Date.now() - olderThanMs).toISOString(),
+    ]);
+  } catch {
+    /* best effort */
+  }
+}

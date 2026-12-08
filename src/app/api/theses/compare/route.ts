@@ -4,9 +4,10 @@ import { compareTheses } from '@/lib/radar/thesisCompare';
 import { ensureThesisHandlersRegistered, getOrgThesis } from '@/lib/radar/thesisGenerator';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
 
@@ -87,3 +88,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/theses/compare', 'write', handlePOST);

@@ -127,7 +127,7 @@ test('A2. Strict cross-tenant isolation across memory, evidence & theses', async
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: `${getSessionCookieName()}=${orgA.signedToken}`,
+        Cookie: `${getSessionCookieName()}=${orgA.signedToken}`, 'sec-fetch-site': 'same-origin'
       },
       body: JSON.stringify({
         title: 'Fund A Exclusive Thesis',
@@ -378,7 +378,7 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: `${getSessionCookieName()}=${gp.signedToken}`,
+        Cookie: `${getSessionCookieName()}=${gp.signedToken}`, 'sec-fetch-site': 'same-origin'
       },
       body: JSON.stringify({
         companyName: 'VectorLoom Systems',
@@ -404,7 +404,7 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: `${getSessionCookieName()}=${gp.signedToken}`,
+        Cookie: `${getSessionCookieName()}=${gp.signedToken}`, 'sec-fetch-site': 'same-origin'
       },
       body: JSON.stringify({
         packetId: promoJson.packet.packetId,
@@ -418,7 +418,7 @@ test('A6. MeridianVC Handoff Promote, Feedback Ingestion & Health Route Metadata
 
   const listRes = await feedbackGet(
     new Request('http://localhost/api/handoff/feedback', {
-      headers: { Cookie: `${getSessionCookieName()}=${gp.signedToken}` },
+      headers: { Cookie: `${getSessionCookieName()}=${gp.signedToken}`, 'sec-fetch-site': 'same-origin' },
     })
   );
   assert.equal(listRes.status, 200);

@@ -4,13 +4,14 @@ import { claimAndExecutePendingRuns } from '@/lib/platform/controlPlane';
 import { isAuthorizedSchedulerRequest } from '@/lib/platform/crypto';
 import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 /**
  * Durable Background Job Worker Tick Endpoint.
  * Claims queued runs or expired-lease runs from PostgreSQL/SQLite and advances them from their persisted checkpoint.
  */
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const isCron = isAuthorizedSchedulerRequest(req);
   const principal = await resolvePrincipal(req);
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ workerId, ...result });
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   ensureThesisHandlersRegistered();
   if (!isAuthorizedSchedulerRequest(req)) {
     return NextResponse.json(
@@ -47,3 +48,7 @@ export async function GET(req: NextRequest) {
   const result = await claimAndExecutePendingRuns(workerId, 5);
   return NextResponse.json({ workerId, ...result });
 }
+
+export const POST = withPolicy('POST /api/worker/tick', 'write', handlePOST);
+
+export const GET = withPolicy('GET /api/worker/tick', 'write', handleGET);

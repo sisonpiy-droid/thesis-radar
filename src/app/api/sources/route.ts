@@ -8,6 +8,7 @@ import {
   type SourceAdapterKey,
 } from '@/lib/radar/sourceAdapters';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 export interface SourceConnectionCard {
@@ -21,7 +22,7 @@ export interface SourceConnectionCard {
   actionHint: string;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const liveAdapters = getSourceAdaptersReadiness();
   const orgIntegrations = principal.authenticated ? await listOrgIntegrations(principal) : [];
@@ -141,7 +142,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   let body: { query?: string; sources?: SourceAdapterKey[]; websiteUrls?: string[] };
   try {
     body = (await req.json()) as typeof body;
@@ -159,3 +160,7 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ report }, { status: 200 });
 }
+
+export const GET = withPolicy('GET /api/sources', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/sources', 'write', handlePOST);

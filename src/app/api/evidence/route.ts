@@ -4,7 +4,8 @@ import { listEvidenceForPrincipal, recordEvidence } from '@/lib/platform/evidenc
 import { hasRoleAtLeast } from '@/lib/platform/store';
 import type { EvidenceClassification, EvidenceRecord } from '@/lib/platform/types';
 
-export async function GET(req: NextRequest) {
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const entityId = req.nextUrl.searchParams.get('entityId') || undefined;
   const classification = (req.nextUrl.searchParams.get('classification') || undefined) as
@@ -20,9 +21,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(data);
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot record evidence.' },
       { status: 403 }
@@ -75,3 +76,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/evidence', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/evidence', 'write', handlePOST);

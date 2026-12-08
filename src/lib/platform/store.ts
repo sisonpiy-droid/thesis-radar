@@ -116,7 +116,7 @@ export async function ensureOrgExists(db: RelationalDb, orgId: string): Promise<
   }
 
   const cfg = APP_PLATFORM_CONFIG;
-  const guestOrgId = `org_guest_${cfg.appSlug}`;
+  const guestOrgId = cfg.defaultOrgId;
   const isGuest = cleanOrgId === guestOrgId;
   const now = new Date().toISOString();
   const safeBase =
@@ -127,9 +127,9 @@ export async function ensureOrgExists(db: RelationalDb, orgId: string): Promise<
       .slice(0, 48) || 'org';
   const slugSuffix = crypto.createHash('sha256').update(cleanOrgId).digest('hex').slice(0, 8);
   const slug = isGuest ? `${cfg.appSlug}-onboarding` : `${safeBase}-${slugSuffix}`;
-  const name = isGuest ? `${cfg.appName} — Getting Started` : `Workspace (${cleanOrgId})`;
+  const name = isGuest ? cfg.defaultOrgName : `Workspace (${cleanOrgId})`;
   const settingsJson = isGuest
-    ? JSON.stringify({ uxDefaultLayer: 'executive', strictEvidenceMode: true, emptyWorkspace: true })
+    ? JSON.stringify({ uxDefaultLayer: 'executive', strictEvidenceMode: true, emptyWorkspace: true, readOnlyDemo: true })
     : JSON.stringify({ autoProvisioned: true, emptyWorkspace: true });
 
   await db.query(
@@ -151,7 +151,7 @@ export async function ensureOrgExists(db: RelationalDb, orgId: string): Promise<
 
 async function ensureGuestOrgExists(db: RelationalDb): Promise<void> {
   if (ensuredGuestDbHandles.has(db)) return;
-  const guestOrgId = `org_guest_${APP_PLATFORM_CONFIG.appSlug}`;
+  const guestOrgId = APP_PLATFORM_CONFIG.defaultOrgId;
   await ensureOrgExists(db, guestOrgId);
   ensuredGuestDbHandles.add(db);
 }

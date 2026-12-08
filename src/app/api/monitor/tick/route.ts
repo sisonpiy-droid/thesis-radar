@@ -7,6 +7,7 @@ import {
   runContinuousMonitorTick,
 } from '@/lib/platform/monitor';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 /**
@@ -15,7 +16,7 @@ export const runtime = 'nodejs';
  * - When invoked by an authenticated user with `?execute=1`, runs due external polls.
  * - Otherwise returns monitors & snapshot history cleanly (without falsely claiming monitoring ran).
  */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const isCron = isAuthorizedSchedulerRequest(req);
   const wantExecute = req.nextUrl.searchParams.get('execute') === '1';
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ executed: false, ...data });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json({ error: originCheck.reason }, { status: 403 });
@@ -100,3 +101,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/monitor/tick', 'write', handleGET);
+
+export const POST = withPolicy('POST /api/monitor/tick', 'write', handlePOST);

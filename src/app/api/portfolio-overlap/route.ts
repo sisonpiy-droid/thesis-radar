@@ -27,6 +27,7 @@ import {
 import { canonicalizeStartupIdentity } from '@/lib/radar/sourceAdapters';
 import type { SourcingMandate, SourcingStage } from '@/lib/radar/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 const DEFAULT_STEALTH_BENCHMARK_CANDIDATE: OpportunityCandidateInput = {
@@ -130,7 +131,7 @@ function parsePortfolioCsv(
   return results;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const state = await loadPlatformState();
 
@@ -154,7 +155,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
 
   let body: {
@@ -181,7 +182,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 1. Import Fund Portfolio Companies ----
   if (action === 'import_portfolio') {
-    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+    if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Viewer role cannot import portfolio holdings.' },
         { status: 403 }
@@ -271,7 +272,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 2. Audited Manual Score Override (Partner/Admin Only + Mandatory Reason) ----
   if (action === 'override_score') {
-    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'partner')) {
+    if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'partner')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Only Partner or Admin roles may record manual conviction score overrides.' },
         { status: 403 }
@@ -346,7 +347,7 @@ export async function POST(req: NextRequest) {
 
   // ---- 3. Clear Override ----
   if (action === 'clear_override') {
-    if (principal.authenticated && !hasRoleAtLeast(principal.role, 'partner')) {
+    if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'partner')) {
       return NextResponse.json(
         { error: 'FORBIDDEN: Only Partner or Admin roles may clear score overrides.' },
         { status: 403 }
@@ -434,3 +435,7 @@ export async function POST(req: NextRequest) {
     scoreOverrides: overrides,
   });
 }
+
+export const GET = withPolicy('GET /api/portfolio-overlap', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/portfolio-overlap', 'write', handlePOST);

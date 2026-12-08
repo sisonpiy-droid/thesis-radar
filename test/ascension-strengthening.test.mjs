@@ -56,7 +56,7 @@ import { createControlPlaneRun } from '../src/lib/platform/controlPlane.ts';
 
 function authReq(url, { method = 'GET', signedToken, body, headers: extra } = {}) {
   const headers = new Headers(extra);
-  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`); headers.set('sec-fetch-site', 'same-origin');
   if (body !== undefined) headers.set('content-type', 'application/json');
   return new Request(url, {
     method,
@@ -315,7 +315,7 @@ test('AS-3. Deal Intelligence DOCX + Excel %/formula parsing, regex accuracy, sm
   const xlsReject = await dealPOST(
     new Request('http://localhost/api/deal-intelligence', {
       method: 'POST',
-      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}` },
+      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}`, 'sec-fetch-site': 'same-origin' },
       body: badForm,
     })
   );
@@ -346,7 +346,7 @@ test('AS-3. Deal Intelligence DOCX + Excel %/formula parsing, regex accuracy, sm
   const docxRes = await dealPOST(
     new Request('http://localhost/api/deal-intelligence', {
       method: 'POST',
-      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}` },
+      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}`, 'sec-fetch-site': 'same-origin' },
       body: docxForm,
     })
   );
@@ -400,7 +400,7 @@ test('AS-3. Deal Intelligence DOCX + Excel %/formula parsing, regex accuracy, sm
   const xlsxRes = await dealPOST(
     new Request('http://localhost/api/deal-intelligence', {
       method: 'POST',
-      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}` },
+      headers: { cookie: `${getSessionCookieName()}=${org.signedToken}`, 'sec-fetch-site': 'same-origin' },
       body: xlsxForm,
     })
   );

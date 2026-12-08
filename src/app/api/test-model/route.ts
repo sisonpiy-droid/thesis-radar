@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { testModelConnectivity } from '@/lib/radar/llm';
 import type { LlmConfig, LlmProvider } from '@/lib/radar/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 interface TestModelBody {
@@ -13,7 +14,7 @@ interface TestModelBody {
 
 const VALID_PROVIDERS = new Set<LlmProvider>(['local', 'gemini', 'openai', 'anthropic']);
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as TestModelBody;
     const cfg: LlmConfig = body.llmConfig ?? {
@@ -42,3 +43,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/test-model', 'ai', handlePOST);

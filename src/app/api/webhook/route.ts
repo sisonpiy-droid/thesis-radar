@@ -18,6 +18,7 @@ import type {
   WebhookDeliveryLog,
 } from '@/lib/radar/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 // Ephemeral per-process signing key strictly for non-delivering dryRun: true previews
@@ -36,7 +37,7 @@ interface WebhookRequestBody {
   result?: Partial<DiscoveryRunResult>;
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as WebhookRequestBody;
     const rawUrl = (body.url ?? body.config?.url ?? '').trim();
@@ -282,3 +283,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/webhook', 'partner', handlePOST);

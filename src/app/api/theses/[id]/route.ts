@@ -12,6 +12,7 @@ import {
 import { getToysReferenceCase, TOYS_REFERENCE_CASE_ID } from '@/lib/radar/toysReferenceCase';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 function normalizeThesisId(raw: string | undefined): string | null {
@@ -33,7 +34,7 @@ function preserveV5IntelligenceFields(
   };
 }
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -72,7 +73,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function handlePATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -84,7 +85,7 @@ export async function PATCH(
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot modify or re-evaluate theses.' },
       { status: 403 }
@@ -168,7 +169,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function handleDELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -180,7 +181,7 @@ export async function DELETE(
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot delete theses.' },
       { status: 403 }
@@ -215,3 +216,9 @@ export async function DELETE(
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const GET = withPolicy('GET /api/theses/[id]', 'demo-read', handleGET);
+
+export const PATCH = withPolicy('PATCH /api/theses/[id]', 'write', handlePATCH);
+
+export const DELETE = withPolicy('DELETE /api/theses/[id]', 'write', handleDELETE);

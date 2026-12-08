@@ -90,7 +90,7 @@ test.after(() => {
 
 function makeJsonRequest(url, method, body, cookieHeader) {
   const headers = new Headers({ 'content-type': 'application/json' });
-  if (cookieHeader) headers.set('cookie', cookieHeader);
+  if (cookieHeader) headers.set('cookie', cookieHeader); headers.set('sec-fetch-site', 'same-origin');
   return new Request(url, {
     method,
     headers,

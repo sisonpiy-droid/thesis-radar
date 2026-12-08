@@ -8,6 +8,7 @@ import type {
   StartupCandidateInput,
 } from '@/lib/radar/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 interface DiscoverRequestBody {
@@ -18,7 +19,7 @@ interface DiscoverRequestBody {
   llmConfig?: LlmConfig;
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const body = (await request.json()) as DiscoverRequestBody;
     if (!body || typeof body !== 'object') {
@@ -67,3 +68,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/discover', 'ai', handlePOST);

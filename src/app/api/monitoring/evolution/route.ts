@@ -15,6 +15,7 @@ import {
 import { getOrgThesis, THESIS_RECORD_TYPE } from '@/lib/radar/thesisGenerator';
 import type { ThesisEvolutionEventV4 } from '@/lib/radar/v4Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
@@ -56,7 +57,7 @@ async function listForbiddenRestrictedThesisIds(principal: RequestPrincipal): Pr
   return forbidden;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const url = new URL(req.url);
   const thesisId = url.searchParams.get('thesisId')?.trim() || undefined;
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json(
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
   }
 
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -182,3 +183,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/monitoring/evolution', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/monitoring/evolution', 'write', handlePOST);

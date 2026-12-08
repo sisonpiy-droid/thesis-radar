@@ -14,6 +14,7 @@ import {
 import { ensureThesisHandlersRegistered, getOrgThesis } from '@/lib/radar/thesisGenerator';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 function escapeMdCell(raw: string): string {
@@ -502,7 +503,7 @@ async function renderExportResponse(
   }
 }
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -526,7 +527,7 @@ export async function GET(
   return renderExportResponse(principal, thesis, format);
 }
 
-export async function POST(
+async function handlePOST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -573,3 +574,7 @@ export async function POST(
 
   return renderExportResponse(principal, thesis, format);
 }
+
+export const GET = withPolicy('GET /api/theses/[id]/export', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/theses/[id]/export', 'write', handlePOST);

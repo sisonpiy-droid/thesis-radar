@@ -26,9 +26,10 @@ import {
 } from '@/lib/platform/store';
 import type { OrgRole } from '@/lib/platform/types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
   const wantExport = searchParams?.get('export') === '1';
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json({ error: originCheck.reason }, { status: 403 });
@@ -204,3 +205,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const GET = withPolicy('GET /api/org', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/org', 'write', handlePOST);

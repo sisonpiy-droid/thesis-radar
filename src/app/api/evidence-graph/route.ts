@@ -12,6 +12,7 @@ import {
   type EvidenceGraphNodeType,
 } from '@/lib/platform/evidenceGraph';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 function isSameOriginMutation(req: Request): boolean {
   const origin = req.headers.get('origin');
   if (!origin) return true;
@@ -24,7 +25,7 @@ function isSameOriginMutation(req: Request): boolean {
   }
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const principal = await resolvePrincipal(request);
   const url = new URL(request.url);
   const entityScopeId = url.searchParams.get('entityScopeId') || undefined;
@@ -43,12 +44,12 @@ export async function GET(request: Request) {
   });
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   if (!isSameOriginMutation(request)) {
     return NextResponse.json({ error: 'Cross-origin mutation rejected.' }, { status: 403 });
   }
   const principal = await resolvePrincipal(request);
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -117,3 +118,7 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/evidence-graph', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/evidence-graph', 'write', handlePOST);

@@ -16,9 +16,10 @@ import {
   type SourceAdapterKey,
 } from '@/lib/radar/sourceAdapters';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const state = await loadPlatformState();
 
@@ -43,9 +44,9 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot trigger source harvests.' },
       { status: 403 }
@@ -290,3 +291,7 @@ export async function POST(req: NextRequest) {
     evidenceCreatedCount: persistence.evidenceCreatedCount,
   });
 }
+
+export const GET = withPolicy('GET /api/sources/harvest', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/sources/harvest', 'ai', handlePOST);

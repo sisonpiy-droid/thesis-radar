@@ -3,12 +3,13 @@ import { resolvePrincipal } from '@/lib/platform/auth';
 import { controlRunLifecycle } from '@/lib/platform/controlPlane';
 import { hasRoleAtLeast } from '@/lib/platform/store';
 
-export async function PATCH(
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handlePATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot modify research run lifecycle.' },
       { status: 403 }
@@ -38,3 +39,5 @@ export async function PATCH(
     return NextResponse.json({ error: msg }, { status: msg.startsWith('FORBIDDEN') ? 403 : 400 });
   }
 }
+
+export const PATCH = withPolicy('PATCH /api/control-plane/runs/[id]', 'write', handlePATCH);

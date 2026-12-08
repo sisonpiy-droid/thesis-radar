@@ -9,21 +9,42 @@ import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import type { AgentRunRecord, LoopType, RunTrigger } from '@/lib/platform/types';
 import { ensureThesisHandlersRegistered } from '@/lib/radar/thesisGenerator';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(req: NextRequest) {
+const DEFAULT_RUNS_PAGE = 25;
+const MAX_RUNS_PAGE = 50;
+const MAX_STRING = 600;
+const MAX_ARRAY = 30;
+
+/** Truncates oversized strings/arrays/depth so one list response cannot reach megabytes. */
+function boundDeep(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…[truncated]` : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= 6) return '[truncated]';
+  if (Array.isArray(value)) return value.slice(0, MAX_ARRAY).map((v) => boundDeep(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = boundDeep(v, depth + 1);
+  return out;
+}
+
+async function handleGET(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
   const stateParam = req.nextUrl.searchParams.get('state') as AgentRunRecord['state'] | null;
   const loopParam = req.nextUrl.searchParams.get('loopType') as LoopType | null;
+  const rawLimit = Number(req.nextUrl.searchParams.get('limit'));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), MAX_RUNS_PAGE) : DEFAULT_RUNS_PAGE;
   const data = await listControlPlaneRuns(principal, {
     state: stateParam || undefined,
     loopType: loopParam || undefined,
+    limit,
   });
-  return NextResponse.json(data);
+  // Bound the response: run records can carry multi-hundred-KB step outputs.
+  return NextResponse.json({ ...data, runs: data.runs.map((r) => boundDeep(r) as typeof r), limit });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
@@ -83,3 +104,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/control-plane/runs', 'member-read', handleGET);
+
+export const POST = withPolicy('POST /api/control-plane/runs', 'write', handlePOST);

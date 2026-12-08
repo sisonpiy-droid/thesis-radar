@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runWorkspaceAssistant } from '@/lib/platform/assistant';
 import { resolvePrincipal } from '@/lib/platform/auth';
 
-export async function POST(req: NextRequest) {
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   let body: {
     query?: string;
@@ -35,3 +36,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withPolicy('POST /api/assistant', 'ai', handlePOST);

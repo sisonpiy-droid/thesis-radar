@@ -9,7 +9,8 @@ import {
 import { hasRoleAtLeast } from '@/lib/platform/store';
 import type { MetricBasis } from '@/lib/platform/types';
 
-export async function GET(req: NextRequest) {
+import { withPolicy } from '@/lib/platform/routePolicy';
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const { outcomes, summary } = await listOutcomesForOrg(principal);
   const wantReport = req.nextUrl.searchParams.get('format') === 'markdown';
@@ -31,9 +32,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ outcomes, summary });
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot record outcomes.' },
       { status: 403 }
@@ -83,3 +84,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withPolicy('GET /api/outcomes', 'demo-read', handleGET);
+
+export const POST = withPolicy('POST /api/outcomes', 'write', handlePOST);

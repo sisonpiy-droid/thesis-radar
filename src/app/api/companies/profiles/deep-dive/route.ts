@@ -4,10 +4,11 @@ import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
 import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import { runCompanyDeepDiveV5 } from '@/lib/radar/companyDeepDiveV5';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   const originCheck = verifySameOriginRequest(req);
   if (!originCheck.ok) {
     return NextResponse.json(
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
 
   const principal = await resolvePrincipal(req);
   // Preserve guest-sandbox access while strictly enforcing analyst+ RBAC for authenticated org users
-  if (principal.authenticated) {
+  {
     try {
       assertRole(principal, 'analyst');
     } catch (err) {
@@ -62,3 +63,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message.replace(/^NOT_FOUND:\s*/, '') }, { status });
   }
 }
+
+export const POST = withPolicy('POST /api/companies/profiles/deep-dive', 'ai', handlePOST);

@@ -44,7 +44,7 @@ import { getToysReferenceCase } from '../src/lib/radar/toysReferenceCase.ts';
 
 function makeAuthReq(url, { method = 'GET', signedToken, body } = {}) {
   const headers = new Headers();
-  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+  if (signedToken) headers.set('cookie', `${getSessionCookieName()}=${signedToken}`); headers.set('sec-fetch-site', 'same-origin');
   if (body !== undefined) headers.set('content-type', 'application/json');
   return new Request(url, {
     method,

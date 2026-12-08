@@ -14,6 +14,7 @@ import {
 } from '@/lib/radar/thesisGenerator';
 import type { PipelineTelemetryV5 } from '@/lib/radar/v4Types';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -77,10 +78,10 @@ type StreamWireEvent =
       timestamp: string;
     };
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   ensureThesisHandlersRegistered();
   const principal = await resolvePrincipal(req);
-  if (principal.authenticated && !hasRoleAtLeast(principal.role, 'analyst')) {
+  if (!principal.authenticated || !hasRoleAtLeast(principal.role, 'analyst')) {
     return NextResponse.json(
       { error: 'FORBIDDEN: Viewer role cannot generate theses.' },
       { status: 403 }
@@ -428,3 +429,5 @@ export async function POST(req: NextRequest) {
     },
   });
 }
+
+export const POST = withPolicy('POST /api/theses/stream', 'ai', handlePOST);

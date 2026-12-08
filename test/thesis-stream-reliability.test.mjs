@@ -58,7 +58,7 @@ function authPostReq(url, { signedToken, body, headers: extra } = {}) {
   const headers = new Headers(extra);
   headers.set('content-type', 'application/json');
   if (signedToken) {
-    headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+    headers.set('cookie', `${getSessionCookieName()}=${signedToken}`); headers.set('sec-fetch-site', 'same-origin');
   }
   return new Request(url, {
     method: 'POST',

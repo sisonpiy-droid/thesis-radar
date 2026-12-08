@@ -8,9 +8,10 @@ import {
   getFinancialModel,
 } from '@/lib/modules/financialModelling';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
-export async function GET(
+async function handleGET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -54,3 +55,5 @@ export async function GET(
     },
   });
 }
+
+export const GET = withPolicy('GET /api/financial-models/[id]/export', 'demo-read', handleGET);

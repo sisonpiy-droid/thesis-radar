@@ -15,6 +15,7 @@ import {
   listOrgMembers,
 } from '@/lib/platform/store';
 
+import { withPolicy } from '@/lib/platform/routePolicy';
 export const runtime = 'nodejs';
 
 export type SecurityControlStatus = 'implemented' | 'partial' | 'unconfigured';
@@ -28,7 +29,7 @@ export interface SecurityControlItem {
   verificationBasis: string;
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
   const rawDbStatus = getDbStatusSummary();
   const rawStorageDurability = getStorageDurabilityMeta();
@@ -66,7 +67,6 @@ export async function GET(req: NextRequest) {
         schemaVersion: rawDbStatus.schemaVersion,
         writeIntegrityMode: rawDbStatus.writeIntegrityMode,
         connectionHost: null,
-        appliedMigrations: rawDbStatus.appliedMigrations,
         ...(sanitizedWarning ? { warning: sanitizedWarning } : {}),
       };
 
@@ -95,13 +95,59 @@ export async function GET(req: NextRequest) {
       verificationBasis: 'Live runtime getDatabaseStatus() & /api/health?probe=1',
     },
     {
-      id: 'ctrl_tenant_isolation',
-      area: 'Fund-Level Isolation',
-      title: 'Strict Organisation & Fund Tenant Isolation',
+      id: 'ctrl_public_demo_access',
+      area: 'Access Model',
+      title: 'Public Demo Access (no login required)',
       status: 'implemented',
       summary:
-        'All relational queries across theses, company profiles, commercial signals, deal rooms, financial models, IC packs, worker ticks, memory and audit logs scope strictly by org_id. Session thesis cache partitions by orgId and clears on org switch/logout.',
-      verificationBasis: 'Verified by automated cross-tenant isolation tests (A2, 3.0, P7-3, P7-4)',
+        'Anyone can open the product and read the public, read-only demo organisation without signing in. The demo organisation cannot be written to: every mutation route requires a server-validated session and is rejected with 401 before any handler logic runs.',
+      verificationBasis: 'test/security-remediation.test.mjs: anonymous GET succeeds; anonymous POST/PATCH/DELETE return 401',
+    },
+    {
+      id: 'ctrl_visitor_session_isolation',
+      area: 'Access Model',
+      title: 'Isolated Anonymous Visitor Sessions',
+      status: 'implemented',
+      summary:
+        'Each browser can start a server-issued visitor session: a private, expiring (3 days) organisation with no password. The organisation id is generated on the server and bound to a signed cookie; a client-supplied organisation id is never accepted as proof of ownership. One visitor cannot read or modify another visitor\'s records.',
+      verificationBasis: 'test/security-remediation.test.mjs: two visitors cannot read each other\'s data; manipulated ids return not found',
+    },
+    {
+      id: 'ctrl_route_policy',
+      area: 'Access Control',
+      title: 'Explicit Policy On Every API Route',
+      status: 'implemented',
+      summary:
+        'Every API route handler is wrapped with an explicit policy (public, demo-read, member-read, write, ai, partner, system). Authorization, CSRF and quota checks run before the handler. A test fails if any route handler is added without a policy.',
+      verificationBasis: 'test/security-remediation.test.mjs: route coverage test enumerates all route files',
+    },
+    {
+      id: 'ctrl_csrf',
+      area: 'Request Integrity',
+      title: 'CSRF Protection For Cookie-Authenticated Mutations',
+      status: 'implemented',
+      summary:
+        'State-changing requests with a session cookie must carry a same-origin proof (Origin host equals request host, or Sec-Fetch-Site same-origin) or the per-session x-csrf-token. Foreign origins are rejected. Cookies are also HttpOnly and SameSite=Lax.',
+      verificationBasis: 'test/security-remediation.test.mjs: cross-origin mutation returns 403 CSRF_REJECTED',
+    },
+    {
+      id: 'ctrl_rate_limit',
+      area: 'Abuse Control',
+      title: 'Rate Limits And Quotas On Writes And AI Endpoints',
+      status: rawDbStatus.durableProduction ? 'implemented' : 'partial',
+      summary: rawDbStatus.durableProduction
+        ? 'Per-IP and per-session hourly limits are counted in the shared PostgreSQL database (atomic upsert), so they hold across serverless instances. AI and outbound-search routes have a stricter quota. New visitor sessions are limited per IP.'
+        : 'The shared database limiter is not active in this runtime (no durable PostgreSQL); limits fall back to in-process counters, which do not hold across serverless instances.',
+      verificationBasis: 'test/security-remediation.test.mjs: policy limits enforced; shared counter requires PostgreSQL (not exercised by unit tests)',
+    },
+    {
+      id: 'ctrl_tenant_isolation',
+      area: 'Fund-Level Isolation',
+      title: 'Organisation Tenant Isolation (application level)',
+      status: 'partial',
+      summary:
+        'Queries scope by org_id taken from the server-side session. There is no PostgreSQL row-level security as a second line of defence, so a missed org_id filter in new code would not be caught by the database.',
+      verificationBasis: 'Automated cross-tenant tests (A2, 3.0, P7-3, P7-4, security-remediation); no RLS in migrations',
     },
     {
       id: 'ctrl_rbac',
@@ -109,8 +155,8 @@ export async function GET(req: NextRequest) {
       title: 'Role-Based Access Control (Admin / Partner / Analyst / Viewer)',
       status: 'implemented',
       summary:
-        'Authenticated workspaces enforce server-side assertRole() across API routes (blocking Viewer mutations, Partner-to-Admin privilege escalation, and unheld restricted-room grants). Unauthenticated visitors operate strictly inside the isolated guest onboarding sandbox (org_guest_thesis-radar) with zero access to private fund workspaces.',
-      verificationBasis: 'Verified by automated RBAC & guest-sandbox isolation tests (A1, V5-6, P7-2)',
+        'Writes need at least the analyst role; integrations, org and webhook changes need a real account with the partner role (visitor sessions are refused); scheduler and admin routes need an admin account or the scheduler token. Enforced in the route policy layer and inside handlers.',
+      verificationBasis: 'test/security-remediation.test.mjs: decidePolicy matrix and route-level checks',
     },
     {
       id: 'ctrl_restricted_rooms',
@@ -145,10 +191,10 @@ export async function GET(req: NextRequest) {
       id: 'ctrl_audit_logging',
       area: 'Governance',
       title: 'Persisted Audit Log & Optimistic Concurrency',
-      status: 'implemented',
+      status: 'partial',
       summary:
-        'Mutations and sensitive exports across auth (including failed password attempts), org invites/exports, theses, commercial scans, deal rooms, financial models, and IC packs write rows to audit_logs; shared edits enforce atomic expectedVersion checks (HTTP 409 on conflict).',
-      verificationBasis: 'Verified against PostgreSQL audit_logs table & P7-3 concurrency tests',
+        'Selected routes (auth, org administration, thesis changes and others) write rows to audit_logs and shared edits use expectedVersion checks. Audit coverage is not complete across all mutation routes and the log is not tamper-evident.',
+      verificationBasis: 'P7-3 concurrency tests; audit coverage not exhaustively tested',
     },
     {
       id: 'ctrl_backup_recovery',
@@ -165,7 +211,7 @@ export async function GET(req: NextRequest) {
       title: 'Enterprise SSO (SAML/OIDC) & Automated Retention Purging',
       status: 'unconfigured',
       summary:
-        'Email/password authentication is implemented. SAML/OIDC SSO and automated scheduled data-retention purge policies are not yet configured.',
+        'Email/password accounts are implemented. SAML/OIDC SSO is not configured. Expired visitor sessions, users and organisations are purged opportunistically; stored research records of expired visitors and retention purging for registered accounts are not yet automated.',
       verificationBasis: 'Honest configuration disclosure',
     },
   ];
@@ -199,6 +245,7 @@ export async function GET(req: NextRequest) {
       orgId: principal.orgId,
       orgName: principal.orgName,
       authenticated: principal.authenticated,
+      isVisitor: Boolean(principal.isVisitor),
       currentUserRole: principal.role,
       restrictedRoomIds: canViewDirectory ? principal.restrictedRoomIds : [],
     },
@@ -217,3 +264,5 @@ export async function GET(req: NextRequest) {
     checkedAt: new Date().toISOString(),
   });
 }
+
+export const GET = withPolicy('GET /api/security-posture', 'public', handleGET);
