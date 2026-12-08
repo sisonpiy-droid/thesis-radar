@@ -5,6 +5,7 @@
 // revenue projections, margin assumptions, exit scenarios, MOIC, IRR, required exit revenue,
 // 2D sensitivity matrices & live formula-driven XLSX export.
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -131,6 +132,8 @@ export function IcFinancialModellingView({
   const [chartMetric, setChartMetric] = useState<'revenue' | 'ebitda'>('revenue');
 
   const kpiGridRef = useRef<HTMLDivElement | null>(null);
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const scenarioBadgeRef = useRef<HTMLSpanElement | null>(null);
 
   const effectiveCompanyId = useMemo(() => {
@@ -489,7 +492,7 @@ export function IcFinancialModellingView({
   useAnimeStateConfirm(scenarioBadgeRef, `${activeCase}:${activeSc.clearsTargetMoic}`);
 
   return (
-    <div className="space-y-6">
+    <div ref={gsapRootRef} className="space-y-6">
       {/* Header */}
       <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">

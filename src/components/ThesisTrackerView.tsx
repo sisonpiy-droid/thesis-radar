@@ -6,6 +6,7 @@
 // 1-click Approve/Dismiss on Revision Proposals, catalyst calendar, and conviction log.
 // Only thesis text, retrieved cited sources, logged monitoring events, and analyst entries are shown. Nothing is fabricated.
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -656,6 +657,7 @@ export function ThesisTrackerView({
 
   // Centralized Anime.js v4 motion hooks for Hero Thesis Tracker
   const trackerContainerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(trackerContainerRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const heroStatusRef = useRef<HTMLElement | null>(null);
 
   const latestTrackerUpdatedAt = useMemo(() => {

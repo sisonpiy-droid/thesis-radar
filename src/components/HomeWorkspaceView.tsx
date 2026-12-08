@@ -1,5 +1,6 @@
 'use client';
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -320,6 +321,8 @@ export function HomeWorkspaceView({
 
   // Research Command Bar & Live Streaming state
   const omnibarInputRef = useRef<HTMLInputElement | null>(null);
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const abortRef = useRef<AbortController | null>(null);
   const stepRailRef = useRef<HTMLDivElement | null>(null);
   const lastRunParamsRef = useRef<{
@@ -935,7 +938,7 @@ export function HomeWorkspaceView({
   const selectedAgent = SEVEN_AGENTS[selectedAgentIdx] ?? SEVEN_AGENTS[5];
 
   return (
-    <div className="max-w-[1260px] mx-auto pb-14 space-y-5">
+    <div ref={gsapRootRef} className="max-w-[1260px] mx-auto pb-14 space-y-5">
       {/* 1. COMPACT INLINE RESEARCH COMPOSER BAR (~85px footprint, preserves 100% 7-agent streaming) */}
       <section aria-label="Research composer" className="space-y-3">
         <form

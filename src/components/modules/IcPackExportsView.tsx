@@ -8,6 +8,7 @@
 // Assembles from persisted Thesis + Commercial Signals + Deal Intelligence + Financial Models
 // OR standalone manual authoring, with persisted Export History.
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -74,6 +75,8 @@ export function IcPackExportsView({
   } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const loadedDraftKeyRef = useRef<string | null>(null);
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const packWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const confirmPillRef = useRef<HTMLSpanElement | null>(null);
   const exportHistoryPillRef = useRef<HTMLSpanElement | null>(null);
@@ -392,7 +395,7 @@ export function IcPackExportsView({
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={gsapRootRef} className="space-y-6">
       {/* Header + Assemble Bar */}
       <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">

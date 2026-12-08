@@ -4,7 +4,8 @@
 // Toys opens the full researched Sauce thesis. Every other industry runs the ThesisRadar research engine
 // with Sauce's filters, then shows the result beside the same interactive tools.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { animateStaggerEntrance } from '@/lib/gsap';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
 import {
   buildSauceFundDnaMandate,
@@ -126,6 +127,8 @@ export function SauceDeskView({
   onStateChange?: (industry: string, tab: string) => void;
 }) {
   const { ws, authed, status, save } = useWorkspace();
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const [industry, setIndustryState] = useState<string>(initialIndustry || TOYS);
   const [custom, setCustom] = useState('');
   const [tab, setTabState] = useState<string>(
@@ -280,7 +283,7 @@ export function SauceDeskView({
   })();
 
   return (
-    <div className="space-y-6">
+    <div ref={gsapRootRef} className="space-y-6">
       {/* Authentic Institutional Sauce.vc Workspace Masthead */}
       <section className="rounded-2xl bg-[#240B26] text-white px-6 py-5 border border-[#3B153E] shadow-[0_14px_38px_-22px_rgba(36,11,38,0.55)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

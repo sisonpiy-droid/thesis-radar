@@ -5,6 +5,7 @@
 // Brand Activity, Distribution & Regulatory/Corporate registries.
 // Every observation shows source, observation date, confidence & explicit limitations.
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -274,6 +275,8 @@ export function CommercialSignalRadarView({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const channelGridRef = useRef<HTMLElement | null>(null);
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -795,7 +798,7 @@ export function CommercialSignalRadarView({
   );
 
   return (
-    <div className="space-y-6">
+    <div ref={gsapRootRef} className="space-y-6">
       {/* Module Identity Header */}
       <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">

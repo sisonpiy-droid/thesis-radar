@@ -5,6 +5,7 @@
 // attaches exact page/slide/sheet/row/cell citations, detects cross-document contradictions,
 // evaluates Sauce.vc mandate gates, generates VOI diligence questions & editable Partner Pre-Read.
 
+import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -161,6 +162,8 @@ export function DealIntelligenceView({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const syncedRoomKeyRef = useRef<string | null>(null);
+  const gsapRootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const dealWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const preReadConfirmRef = useRef<HTMLSpanElement | null>(null);
 
@@ -651,7 +654,7 @@ export function DealIntelligenceView({
   useAnimeStateConfirm(preReadConfirmRef, preReadSavedTick > 0 ? preReadSavedTick : null);
 
   return (
-    <div className="space-y-6">
+    <div ref={gsapRootRef} className="space-y-6">
       {/* Module Header & New Standalone / Linked Deal Room Creator */}
       <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
