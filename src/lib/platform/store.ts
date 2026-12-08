@@ -1168,6 +1168,64 @@ export async function upsertSingleAgentRun(
   });
 }
 
+export async function insertEvidenceRowsBatch(rows: EvidenceRecord[]): Promise<void> {
+  if (rows.length === 0) return;
+  const db = await getDb();
+  const orgIds = Array.from(new Set(rows.map((r) => r.orgId)));
+  for (const orgId of orgIds) {
+    await ensureOrgExists(db, orgId);
+  }
+  const CHUNK_SIZE = 40; // 40 * 20 = 800 params (safe for both PostgreSQL & SQLite)
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+      const chunk = rows.slice(i, i + CHUNK_SIZE);
+      const values: unknown[] = [];
+      const tuples: string[] = [];
+      for (let r = 0; r < chunk.length; r++) {
+        const ev = chunk[r];
+        const b = r * 20;
+        tuples.push(
+          `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11},$${b + 12},$${b + 13},$${b + 14},$${b + 15},$${b + 16},$${b + 17}::jsonb,$${b + 18}::jsonb,$${b + 19},$${b + 20})`
+        );
+        values.push(
+          ev.id,
+          ev.orgId,
+          ev.entityId ?? null,
+          ev.restrictedRoomId ?? null,
+          ev.claim,
+          ev.classification,
+          ev.sourceUrl ?? null,
+          ev.documentRef,
+          ev.excerpt,
+          ev.sourceType,
+          ev.sourceReliability,
+          ev.sectionRef ?? null,
+          ev.extractionMethod,
+          ev.evidenceVersion,
+          ev.publishedAt ?? null,
+          ev.retrievedAt,
+          JSON.stringify(ev.citedEvidenceIds ?? []),
+          JSON.stringify(ev.contradictsEvidenceIds ?? []),
+          ev.reviewStatus ?? 'unreviewed',
+          ev.contentHash
+        );
+      }
+      await tx.query(
+        `INSERT INTO evidence_ledger (
+          id, org_id, entity_id, restricted_room_id, claim, classification, source_url, document_ref,
+          excerpt, source_type, source_reliability, section_ref, extraction_method, evidence_version,
+          published_at, retrieved_at, cited_evidence_ids_json, contradicts_evidence_ids_json, review_status, content_hash
+        ) VALUES ${tuples.join(',')}
+        ON CONFLICT (id) DO UPDATE SET
+          classification=EXCLUDED.classification,
+          contradicts_evidence_ids_json=EXCLUDED.contradicts_evidence_ids_json,
+          review_status=EXCLUDED.review_status`,
+        values
+      );
+    }
+  });
+}
+
 export async function insertSingleEvidenceRow(ev: EvidenceRecord): Promise<void> {
   const db = await getDb();
   await ensureOrgExists(db, ev.orgId);

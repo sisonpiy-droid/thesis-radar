@@ -654,8 +654,104 @@ function normalizePgRow<T>(row: T): T {
   return out as T;
 }
 
+/**
+ * Sanitizes string parameters before sending to PostgreSQL:
+ * 1. Strips raw NUL bytes (\u0000) which PostgreSQL UTF-8 rejects.
+ * 2. Repairs raw lone UTF-16 surrogates (e.g. from JS .slice() splitting an emoji) via toWellFormed().
+ * 3. Repairs JSON-escaped NULs (\u0000) and JSON-escaped lone surrogates (\ud800-\udfff without pair)
+ *    which PostgreSQL jsonb strictly rejects with "invalid input syntax for type json".
+ */
+export function sanitizePgString(raw: string): string {
+  let s = raw.includes('\u0000') ? raw.replace(/\u0000/g, '') : raw;
+  if (typeof s.toWellFormed === 'function') {
+    s = s.toWellFormed();
+  }
+  // Fast exit if there are no \uXXXX escape sequences at all
+  if (!s.includes('\\u') && !s.includes('\\U')) return s;
+
+  // Walk JSON \uXXXX escapes carefully, respecting even vs odd backslash runs
+  let out = '';
+  let i = 0;
+  const len = s.length;
+  const isHex4 = (idx: number): boolean => {
+    if (idx + 4 > len) return false;
+    for (let k = 0; k < 4; k++) {
+      const c = s.charCodeAt(idx + k);
+      const ok =
+        (c >= 48 && c <= 57) ||
+        (c >= 65 && c <= 70) ||
+        (c >= 97 && c <= 102);
+      if (!ok) return false;
+    }
+    return true;
+  };
+
+  while (i < len) {
+    if (s.charCodeAt(i) === 92 /* '\\' */) {
+      let slashEnd = i;
+      while (slashEnd < len && s.charCodeAt(slashEnd) === 92) slashEnd++;
+      const slashCount = slashEnd - i;
+
+      if (slashCount % 2 === 1 && slashEnd < len && s.charCodeAt(slashEnd) === 117 /* 'u' */ && isHex4(slashEnd + 1)) {
+        const hex = s.slice(slashEnd + 1, slashEnd + 5);
+        const code = parseInt(hex, 16);
+        const prefixSlashes = s.slice(i, slashEnd - 1);
+
+        if (code === 0) {
+          // Strip \u0000 (invalid in PostgreSQL jsonb) while keeping any preceding literal backslash pairs
+          out += prefixSlashes;
+          i = slashEnd + 5;
+          continue;
+        }
+        if (code >= 0xd800 && code <= 0xdbff) {
+          // High surrogate: valid ONLY if immediately followed by a \uDC00-\uDFFF low surrogate
+          const nextPos = slashEnd + 5;
+          if (
+            nextPos + 6 <= len &&
+            s.charCodeAt(nextPos) === 92 &&
+            s.charCodeAt(nextPos + 1) === 117 &&
+            isHex4(nextPos + 2)
+          ) {
+            const nextCode = parseInt(s.slice(nextPos + 2, nextPos + 6), 16);
+            if (nextCode >= 0xdc00 && nextCode <= 0xdfff) {
+              out += s.slice(i, nextPos + 6);
+              i = nextPos + 6;
+              continue;
+            }
+          }
+          // Lone high surrogate -> replace with Unicode replacement character
+          out += `${prefixSlashes}\\ufffd`;
+          i = slashEnd + 5;
+          continue;
+        }
+        if (code >= 0xdc00 && code <= 0xdfff) {
+          // Unpaired low surrogate -> replace with Unicode replacement character
+          out += `${prefixSlashes}\\ufffd`;
+          i = slashEnd + 5;
+          continue;
+        }
+      }
+      out += s.slice(i, slashEnd);
+      i = slashEnd;
+    } else {
+      const nextSlash = s.indexOf('\\', i);
+      if (nextSlash === -1) {
+        out += s.slice(i);
+        break;
+      }
+      out += s.slice(i, nextSlash);
+      i = nextSlash;
+    }
+  }
+  return out;
+}
+
 function normalizePgParams(params: unknown[] = []): unknown[] {
-  return params.map((p) => (p instanceof Date ? p.toISOString() : p));
+  return params.map((p) => {
+    if (p instanceof Date) return p.toISOString();
+    if (typeof p === 'string') return sanitizePgString(p);
+    return p;
+  });
 }
 
 function preparePgPoolOptions(connectionString: string): {

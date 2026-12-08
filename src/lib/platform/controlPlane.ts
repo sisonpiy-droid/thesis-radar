@@ -12,6 +12,7 @@ import {
   findRunByIdempotencyKey,
   hasRoleAtLeast,
   insertSingleAuditLogRow,
+  insertEvidenceRowsBatch,
   insertSingleEvidenceRow,
   insertSingleMemoryRow,
   loadOrgMemoriesAndEvidence,
@@ -50,6 +51,18 @@ export interface StepExecutionContext {
     sourceReliability: number;
     extractionMethod: string;
   }) => Promise<EvidenceRecord>;
+  recordEvidenceBatch?: (
+    inputs: Array<{
+      claim: string;
+      classification: EvidenceRecord['classification'];
+      sourceUrl?: string;
+      documentRef: string;
+      excerpt: string;
+      sourceType: EvidenceRecord['sourceType'];
+      sourceReliability: number;
+      extractionMethod: string;
+    }>
+  ) => Promise<EvidenceRecord[]>;
   recordMemory: (input: {
     layer: MemoryRecord['layer'];
     title: string;
@@ -1100,6 +1113,43 @@ async function executeRunWithLeaseInternal(
         newlyRecordedEvidenceIds.push(rec.id);
         scopedEvidence.unshift(rec);
         return rec;
+      },
+      async recordEvidenceBatch(evInputs) {
+        if (!evInputs || evInputs.length === 0) return [];
+        const now = new Date().toISOString();
+        const recs: EvidenceRecord[] = evInputs.map((evInput) => {
+          const contentHash = crypto
+            .createHash('sha256')
+            .update(`${evInput.claim}|${evInput.documentRef}|${evInput.excerpt.slice(0, 200)}`)
+            .digest('hex')
+            .slice(0, 16);
+          return {
+            id: `ev_${crypto.randomBytes(5).toString('hex')}`,
+            orgId: run.orgId,
+            entityId: run.entityId,
+            restrictedRoomId: run.restrictedRoomId,
+            claim: evInput.claim,
+            classification: evInput.classification,
+            sourceUrl: evInput.sourceUrl,
+            documentRef: evInput.documentRef,
+            excerpt: evInput.excerpt,
+            sourceType: evInput.sourceType,
+            sourceReliability: evInput.sourceReliability,
+            extractionMethod: evInput.extractionMethod,
+            evidenceVersion: 1,
+            retrievedAt: now,
+            citedEvidenceIds: [],
+            contradictsEvidenceIds: [],
+            reviewStatus: 'unreviewed',
+            contentHash,
+          };
+        });
+        await insertEvidenceRowsBatch(recs);
+        for (const rec of recs) {
+          newlyRecordedEvidenceIds.push(rec.id);
+          scopedEvidence.unshift(rec);
+        }
+        return recs;
       },
       async recordMemory(memInput) {
         const rec: MemoryRecord = {

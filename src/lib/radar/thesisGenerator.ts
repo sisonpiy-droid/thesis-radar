@@ -1218,8 +1218,9 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
   const evidenceItems: EvidenceRegisterItem[] = [];
   const recordedIds: string[] = [];
 
-  for (const item of execution.deduplication.canonicalItems) {
-    const legacyClass =
+  const canonicalItems = execution.deduplication.canonicalItems;
+  const evPayloads = canonicalItems.map((item) => {
+    const legacyClass: 'verified_fact' | 'reported_claim' | 'user_provided' | 'secondary_estimate' =
       item.epistemicClass === 'independently_verified_fact' ||
       item.epistemicClass === 'primary_source_statement'
         ? 'verified_fact'
@@ -1229,24 +1230,32 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
           : item.epistemicClass === 'user_provided_assumption'
             ? 'user_provided'
             : 'secondary_estimate';
-
-    const ev = await ctx.recordEvidence({
+    return {
       claim: `${item.title}: ${item.excerpt}`.slice(0, 420),
       classification: legacyClass,
       sourceUrl: item.url,
       documentRef: item.publisher,
       excerpt: item.excerpt.slice(0, 500),
-      sourceType:
-        item.category === 'developer_code_ecosystems'
-          ? 'github_api'
-          : item.category === 'tech_launch_communities'
-            ? 'hn_api'
-            : item.category === 'primary_fieldwork_uploads'
-              ? 'user_input'
-              : 'live_web',
+      sourceType: (item.category === 'developer_code_ecosystems'
+        ? 'github_api'
+        : item.category === 'tech_launch_communities'
+          ? 'hn_api'
+          : item.category === 'primary_fieldwork_uploads'
+            ? 'user_input'
+            : 'live_web') as 'github_api' | 'hn_api' | 'user_input' | 'live_web',
       sourceReliability: item.reliabilityScore,
       extractionMethod: item.adapterKey,
-    });
+    };
+  });
+
+  const savedEvRecords = ctx.recordEvidenceBatch
+    ? await ctx.recordEvidenceBatch(evPayloads)
+    : await Promise.all(evPayloads.map((p) => ctx.recordEvidence(p)));
+
+  for (let i = 0; i < canonicalItems.length; i += 1) {
+    const item = canonicalItems[i];
+    const ev = savedEvRecords[i];
+    if (!ev) continue;
     recordedIds.push(ev.id);
     evidenceItems.push({
       id: ev.id,

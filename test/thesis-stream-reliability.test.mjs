@@ -495,3 +495,30 @@ test('R5. Tight Wall-Clock Deadline Safety (deadlineAtMs: Date.now() + 3_000)', 
   assert.ok(persisted, 'Tight-deadline thesis must be durably persisted');
   assertTwentyFiveSections(persisted);
 });
+
+test('R6. PostgreSQL JSONB Sanitizer Repairs Sliced Emoji Lone Surrogates & NUL Bytes', async () => {
+  const { sanitizePgString } = await import('../src/lib/platform/db.ts');
+
+  // Simulate String.prototype.slice() cutting a 4-byte emoji ('🏃') right in half -> lone high surrogate \uD83C
+  const slicedEmoji = 'Indian Sports Wear 🏃'.slice(0, 20);
+  const rawJson = JSON.stringify({
+    claim: slicedEmoji,
+    nulField: 'Revenue\u0000Report',
+    validEmoji: 'Growth 🚀 2026',
+    loneLow: '\uDFC3 trailing',
+    literalBackslash: 'path\\\\ud83c',
+  });
+
+  const cleaned = sanitizePgString(rawJson);
+  assert.ok(!cleaned.includes('\\u0000'), 'Must strip JSON-escaped NUL byte');
+  assert.ok(!cleaned.includes('\u0000'), 'Must strip raw NUL byte');
+  assert.ok(!cleaned.toLowerCase().includes('\\ud83c') || cleaned.toLowerCase().includes('\\\\ud83c'), 'Must repair lone high surrogate while preserving literal double-backslash');
+  assert.ok(!cleaned.toLowerCase().includes('\\udfc3'), 'Must repair lone low surrogate');
+
+  const parsed = JSON.parse(cleaned);
+  assert.equal(parsed.nulField, 'RevenueReport');
+  assert.equal(parsed.validEmoji, 'Growth 🚀 2026', 'Valid surrogate pairs must remain intact');
+  assert.equal(parsed.literalBackslash, 'path\\\\ud83c', 'Escaped literal backslashes must not be corrupted');
+  assert.ok(parsed.claim.includes('\uFFFD'), 'Lone high surrogate replaced with U+FFFD');
+  assert.ok(parsed.loneLow.includes('\uFFFD'), 'Lone low surrogate replaced with U+FFFD');
+});
