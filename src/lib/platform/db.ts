@@ -344,6 +344,10 @@ CREATE INDEX IF NOT EXISTS idx_evidence_org ON evidence_ledger(org_id, entity_id
 CREATE INDEX IF NOT EXISTS idx_memory_org ON memory_items(org_id, layer);
 CREATE INDEX IF NOT EXISTS idx_domain_lookup ON domain_records(org_id, record_type, entity_key);
 CREATE INDEX IF NOT EXISTS idx_snapshots_mon ON monitor_snapshots(monitor_id, fetched_at);
+CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_logs(org_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_org ON notifications(org_id, created_at DESC);
 INSERT OR IGNORE INTO ascension_schema_migrations (version) VALUES ('0002_ascension_v3_normalized');
 `;
 
@@ -552,12 +556,12 @@ function getSqlitePath(): string {
 }
 
 function pgSqlToSqlite(sql: string): string {
-  // Convert PostgreSQL $1, $2 positional placeholders and ::jsonb casts to SQLite ? syntax
+  // Convert PostgreSQL $1, $2 positional placeholders (preserving index for repeated params) and ::jsonb casts to SQLite ?N syntax
   return sql
     .replace(/::jsonb/gi, '')
     .replace(/::timestamptz/gi, '')
     .replace(/NOW\(\)/gi, "datetime('now')")
-    .replace(/\$\d+/g, '?');
+    .replace(/\$(\d+)/g, '?$1');
 }
 
 function normalizeSqliteParams(params: unknown[] = []): Array<string | number | Uint8Array | null> {
@@ -660,12 +664,17 @@ function preparePgPoolOptions(connectionString: string): {
 } {
   let cleanUrl = connectionString;
   let hostname = '';
+  let isSupabase = false;
   try {
     const u = new URL(connectionString);
     hostname = u.hostname.toLowerCase();
-    const isSupabase = hostname.includes('.supabase.com') || hostname.includes('.supabase.co');
+    isSupabase =
+      hostname.endsWith('.supabase.com') ||
+      hostname.endsWith('.supabase.co') ||
+      hostname === 'supabase.com' ||
+      hostname === 'supabase.co';
     if (isSupabase) {
-      // Strip sslmode/supa params so pg v8 does not override ssl.rejectUnauthorized=false on Supavisor pooler certs
+      // Strip sslmode/supa params so pg v8 does not override our ssl.rejectUnauthorized setting on Supavisor pooler certs
       u.searchParams.delete('sslmode');
       u.searchParams.delete('supa');
       cleanUrl = u.toString();
@@ -673,11 +682,21 @@ function preparePgPoolOptions(connectionString: string): {
   } catch {
     // Keep original connectionString if URL parsing fails
   }
-  const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
-  const isNeon = hostname.includes('.neon.tech') || connectionString.includes('.neon.tech');
+  const isLocal =
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    (!hostname && (connectionString.includes('localhost') || connectionString.includes('127.0.0.1')));
+  if (isLocal) {
+    return { connectionString: cleanUrl, ssl: undefined };
+  }
+  const skipVerifyEnv = process.env.PG_TLS_INSECURE_SKIP_VERIFY?.trim();
+  const rejectUnauthorized = isSupabase
+    ? skipVerifyEnv === '0'
+    : skipVerifyEnv !== '1';
   return {
     connectionString: cleanUrl,
-    ssl: isLocal ? undefined : { rejectUnauthorized: isNeon },
+    ssl: { rejectUnauthorized },
   };
 }
 
@@ -693,6 +712,14 @@ async function createPostgresAdapter(connectionString: string): Promise<Relation
     connectionTimeoutMillis: 12_000,
     allowExitOnIdle: true,
     ssl: pgOpts.ssl,
+  });
+
+  // Prevent unhandled EventEmitter errors from crashing Node when idle pooled clients disconnect
+  pool.on('error', (err) => {
+    lastPgError = err instanceof Error ? err.message : 'PostgreSQL idle pool client error';
+    lastPgErrorCode = String((err as { code?: string } | null)?.code ?? '') || null;
+    lastPgErrorAt = new Date().toISOString();
+    pgConsecutiveFailures += 1;
   });
 
   // Fast-path Neon/Postgres cold start: check already-applied migrations in a single query
@@ -868,6 +895,10 @@ export async function getDb(opts?: { forceRetry?: boolean }): Promise<Relational
         activePgHost = null;
         // Back off 60s on quota/permanent errors, 15s on transient network errors
         pgRetryAfterMs = Date.now() + (isPermanentPgError(err) ? 60_000 : 15_000);
+        // Fail closed when ASCENSION_STRICT_DB=1: NEVER fall back to ephemeral SQLite
+        if (process.env.ASCENSION_STRICT_DB === '1') {
+          throw err;
+        }
         // Graceful runtime degradation when external Postgres hits quota/outage while keeping
         // /api/health and write durability telemetry strictly honest (durableProduction: false).
         const targetPath = getSqlitePath();
@@ -885,10 +916,15 @@ export async function getDb(opts?: { forceRetry?: boolean }): Promise<Relational
     return init;
   }
 
-  // Fail closed when strict production DB mode is explicitly requested and no Postgres URL is configured
-  if (!primaryUrl && process.env.ASCENSION_STRICT_DB === '1') {
+  // Fail closed when strict production DB mode is explicitly requested (whether unconfigured or PG unavailable in backoff)
+  if (process.env.ASCENSION_STRICT_DB === '1') {
+    if (!primaryUrl) {
+      throw new Error(
+        'DATABASE_NOT_CONFIGURED: PostgreSQL DATABASE_URL is required when ASCENSION_STRICT_DB=1.'
+      );
+    }
     throw new Error(
-      'DATABASE_NOT_CONFIGURED: PostgreSQL DATABASE_URL is required when ASCENSION_STRICT_DB=1.'
+      `DATABASE_UNAVAILABLE: PostgreSQL connection failed while ASCENSION_STRICT_DB=1 (${lastPgError ?? 'retry backoff active'}).`
     );
   }
 

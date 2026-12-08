@@ -578,9 +578,13 @@ export async function createControlPlaneRun(
     }
 
     const db = await getDb();
+    const nowIso = new Date().toISOString();
     const activeRes = await db.query<{ cnt: number }>(
-      "SELECT COUNT(*) AS cnt FROM agent_runs WHERE org_id = $1 AND state = 'running'",
-      [principal.orgId]
+      `SELECT COUNT(*) AS cnt FROM agent_runs
+       WHERE org_id = $1
+         AND state = 'running'
+         AND (lease_expires_at IS NULL OR lease_expires_at > $2)`,
+      [principal.orgId, nowIso]
     );
     const activeCount = Number(activeRes.rows[0]?.cnt ?? 0);
     if (activeCount >= MAX_CONCURRENT_RUNS_PER_ORG) {
@@ -591,6 +595,9 @@ export async function createControlPlaneRun(
 
     const now = new Date().toISOString();
     const plan = buildLoopPlan(input.loopType, input.customSteps);
+    if (!Array.isArray(plan) || plan.length === 0) {
+      throw new Error(`Unsupported loopType "${String(input.loopType)}" with no steps.`);
+    }
     const boundedSteps: WorkflowStepRecord[] = plan
       .slice(0, budget.maxIterations)
       .map((step, i) => ({
@@ -733,45 +740,53 @@ export async function executeRunWithLease(
   workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
   options?: { maxStepsPerTick?: number; onStepEvent?: StepLifecycleCallback }
 ): Promise<AgentRunRecord | null> {
+  const { run } = await executeRunWithLeaseInternal(runId, workerId, options);
+  return run;
+}
+
+async function executeRunWithLeaseInternal(
+  runId: string,
+  workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
+  options?: { maxStepsPerTick?: number; onStepEvent?: StepLifecycleCallback }
+): Promise<{ run: AgentRunRecord | null; claimed: boolean }> {
   const startWall = performance.now();
+  const nowIso = new Date().toISOString();
   const leaseExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
+  const db = await getDb();
+
+  // Atomic lease claim in SQL — guarantees only one worker claims a queued or expired-lease run
+  const claimRes = await db.query(
+    `UPDATE agent_runs
+     SET state = 'running',
+         lease_owner = $1,
+         lease_expires_at = $2,
+         updated_at = $3
+     WHERE id = $4
+       AND (
+         state = 'queued'
+         OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < $3))
+       )`,
+    [workerId, leaseExpiry, nowIso, runId]
+  );
 
   const initialRun = await loadSingleAgentRun(runId);
-  if (!initialRun) return null;
-  if (
-    initialRun.state === 'cancelled' ||
-    initialRun.state === 'paused' ||
-    initialRun.state === 'completed' ||
-    initialRun.state === 'dead_letter' ||
-    initialRun.state === 'failed'
-  ) {
-    return structuredClone(initialRun);
-  }
-  const nowMs = Date.now();
-  const existingLeaseActive =
-    initialRun.leaseOwner &&
-    initialRun.leaseOwner !== workerId &&
-    initialRun.leaseExpiresAt &&
-    new Date(initialRun.leaseExpiresAt).getTime() > nowMs;
-  if (existingLeaseActive) {
-    return structuredClone(initialRun);
+  if (!initialRun) return { run: null, claimed: false };
+  if (claimRes.rowCount !== 1) {
+    return { run: structuredClone(initialRun), claimed: false };
   }
 
   const run: AgentRunRecord = structuredClone(initialRun);
   run.state = 'running';
   run.leaseOwner = workerId;
   run.leaseExpiresAt = leaseExpiry;
-  run.updatedAt = new Date().toISOString();
+  run.updatedAt = nowIso;
 
   const principalScope = {
     orgId: run.orgId,
     role: 'analyst' as const,
     restrictedRoomIds: run.restrictedRoomId ? [run.restrictedRoomId] : [],
   };
-  const [, orgContext] = await Promise.all([
-    upsertSingleAgentRun(run, -1),
-    loadOrgMemoriesAndEvidence(run.orgId),
-  ]);
+  const orgContext = await loadOrgMemoriesAndEvidence(run.orgId);
   const scopedMemories = orgContext.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
   const scopedEvidence = orgContext.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
 
@@ -779,7 +794,7 @@ export async function executeRunWithLease(
   const maxSteps = options?.maxStepsPerTick ?? 100;
 
   while (stepsExecutedThisTick < maxSteps) {
-    if (run.state !== 'running') return structuredClone(run);
+    if (run.state !== 'running') return { run: structuredClone(run), claimed: true };
 
     const nextIdx = run.steps.findIndex((s) => s.status === 'pending' || s.status === 'running');
     if (nextIdx === -1) break;
@@ -811,7 +826,7 @@ export async function executeRunWithLease(
       run.leaseExpiresAt = null;
       run.updatedAt = new Date().toISOString();
       await upsertSingleAgentRun(run, nextIdx);
-      return structuredClone(run);
+      return { run: structuredClone(run), claimed: true };
     }
 
     const dependencyOutputs: Record<string, Record<string, unknown>> = {};
@@ -839,7 +854,7 @@ export async function executeRunWithLease(
       run.leaseExpiresAt = null;
       run.updatedAt = new Date().toISOString();
       await upsertSingleAgentRun(run, nextIdx);
-      return structuredClone(run);
+      return { run: structuredClone(run), claimed: true };
     }
 
     const handler = stepHandlerRegistry.get(step.handlerKey);
@@ -858,16 +873,29 @@ export async function executeRunWithLease(
       run.leaseExpiresAt = null;
       run.updatedAt = new Date().toISOString();
       await upsertSingleAgentRun(run, nextIdx);
-      return structuredClone(run);
+      return { run: structuredClone(run), claimed: true };
     }
 
     const stepStartedAt = new Date().toISOString();
     const stepT0 = performance.now();
+    const renewedExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
     run.steps[nextIdx].status = 'running';
     run.steps[nextIdx].startedAt = stepStartedAt;
     run.steps[nextIdx].durationMs = 0;
-    run.leaseExpiresAt = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
+    run.leaseExpiresAt = renewedExpiry;
     run.updatedAt = stepStartedAt;
+
+    // Persist lease renewal to DB before executing the step so long-running steps do not expire mid-flight
+    const renewRes = await db.query(
+      `UPDATE agent_runs
+       SET lease_expires_at = $1, updated_at = $2
+       WHERE id = $3 AND lease_owner = $4 AND state = 'running'`,
+      [renewedExpiry, stepStartedAt, runId, workerId]
+    );
+    if (renewRes.rowCount !== 1) {
+      const latest = await loadSingleAgentRun(runId);
+      return { run: structuredClone(latest ?? run), claimed: true };
+    }
 
     if (options?.onStepEvent) {
       try {
@@ -1032,7 +1060,7 @@ export async function executeRunWithLease(
           // Streaming observer failure must never abort control-plane execution
         }
       }
-      return structuredClone(run);
+      return { run: structuredClone(run), claimed: true };
     }
 
     run.checkpointStepIndex = nextIdx + 1;
@@ -1110,23 +1138,36 @@ export async function executeRunWithLease(
     run.updatedAt = new Date().toISOString();
   }
   await upsertSingleAgentRun(run, -1);
-  return structuredClone(run);
+  return { run: structuredClone(run), claimed: true };
 }
 
 export async function claimAndExecutePendingRuns(
   workerId = `worker_${process.pid}`,
-  maxRuns = 5
+  maxRuns = 5,
+  orgId?: string
 ): Promise<{ claimedRunIds: string[]; completedRunIds: string[]; failedRunIds: string[] }> {
   const db = await getDb();
   const nowIso = new Date().toISOString();
-  const candidates = await db.query<{ id: string }>(
-    `SELECT id FROM agent_runs
-     WHERE state = 'queued'
-        OR (state = 'running' AND lease_expires_at IS NOT NULL AND lease_expires_at < $1)
-     ORDER BY created_at ASC
-     LIMIT $2`,
-    [nowIso, maxRuns]
-  );
+  const candidates = orgId
+    ? await db.query<{ id: string }>(
+        `SELECT id FROM agent_runs
+         WHERE org_id = $1
+           AND (
+             state = 'queued'
+             OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < $2))
+           )
+         ORDER BY created_at ASC
+         LIMIT $3`,
+        [orgId, nowIso, maxRuns]
+      )
+    : await db.query<{ id: string }>(
+        `SELECT id FROM agent_runs
+         WHERE state = 'queued'
+            OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < $1))
+         ORDER BY created_at ASC
+         LIMIT $2`,
+        [nowIso, maxRuns]
+      );
 
   const claimedRunIds: string[] = [];
   const completedRunIds: string[] = [];
@@ -1134,10 +1175,14 @@ export async function claimAndExecutePendingRuns(
 
   for (const row of candidates.rows) {
     const id = String(row.id);
+    const { run: finalRun, claimed } = await executeRunWithLeaseInternal(id, workerId);
+    if (!claimed) continue;
     claimedRunIds.push(id);
-    const finalRun = await executeRunWithLease(id, workerId);
     if (finalRun?.state === 'completed') completedRunIds.push(id);
-    else if (finalRun && (finalRun.state === 'failed' || finalRun.state === 'dead_letter' || finalRun.state === 'blocked')) {
+    else if (
+      finalRun &&
+      (finalRun.state === 'failed' || finalRun.state === 'dead_letter' || finalRun.state === 'blocked')
+    ) {
       failedRunIds.push(id);
     }
   }

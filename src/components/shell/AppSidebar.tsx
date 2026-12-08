@@ -120,9 +120,8 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const coreNavGroups: SidebarNavGroup[] = [
     {
-      label: '1 · Hero Product — Thesis Tracker',
+      label: 'Flagship',
       items: [
-        { id: 'overview', view: 'home', label: 'Overview', icon: Home },
         {
           id: 'tracker',
           view: 'tracker',
@@ -131,6 +130,7 @@ export function AppSidebar({
           badge: 'HERO',
           heroProduct: true,
         },
+        { id: 'overview', view: 'home', label: 'Overview', icon: Home },
         {
           id: 'library',
           view: 'library',
@@ -155,7 +155,7 @@ export function AppSidebar({
       ],
     },
     {
-      label: '2–5 · Specialised Product Modules',
+      label: 'Investment Suite',
       items: [
         {
           id: 'commercial-signals',
@@ -184,7 +184,7 @@ export function AppSidebar({
       ],
     },
     {
-      label: '6 · Administration & Trust',
+      label: 'Governance & Settings',
       items: [
         {
           id: 'security',
@@ -218,6 +218,17 @@ export function AppSidebar({
   useEffect(() => {
     if (isToolRouteActive) setToolsExpanded(true);
   }, [isToolRouteActive]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !wsDropdownOpen) {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen, wsDropdownOpen, onCloseMobile]);
 
   const isItemActive = (item: SidebarNavItem): boolean => {
     if (item.view === 'library') {
@@ -273,7 +284,8 @@ export function AppSidebar({
 
       {/* Fund / Organization Switcher (First-Class Sauce.vc Selector) */}
       <div
-        ref={!isMobile ? wsDropdownRef : undefined}
+        ref={mobileOpen ? (isMobile ? wsDropdownRef : undefined) : !isMobile ? wsDropdownRef : undefined}
+        data-ws-dropdown-container="true"
         className={`relative shrink-0 border-b border-[#E6E4DE] ${
           isCollapsed ? 'p-2 flex justify-center' : 'p-2.5'
         }`}
@@ -653,6 +665,8 @@ export function AppSidebar({
           onClick={onCloseMobile}
         >
           <aside
+            role="dialog"
+            aria-modal="true"
             aria-label="Mobile navigation"
             className="w-[272px] max-w-[85vw] h-full bg-[#F5F4EF] border-r border-[#E6E4DE] shadow-2xl"
             onClick={(e) => e.stopPropagation()}

@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   History,
@@ -18,7 +19,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { DatabaseAndTeamAdminPanel } from '@/components/DatabaseAndTeamAdminPanel';
+import { SkeletonBlock } from '@/components/ui/DesignPrimitives';
 import type { SecurityControlItem, SecurityControlStatus } from '@/app/api/security-posture/route';
+import type { DatabaseStatus } from '@/lib/platform/types';
 
 interface SecurityPosturePayload {
   organisation: {
@@ -28,6 +31,8 @@ interface SecurityPosturePayload {
     currentUserRole: string;
     restrictedRoomIds: string[];
   };
+  directoryRestricted?: boolean;
+  databaseStatus?: DatabaseStatus;
   controls: SecurityControlItem[];
   summaryCounts: { implemented: number; partial: number; unconfigured: number };
   aiProviderDisclosures: Array<{
@@ -74,14 +79,27 @@ const CONTROL_STYLE: Record<SecurityControlStatus, { label: string; cls: string 
 export function SecurityTrustCentreView() {
   const [data, setData] = useState<SecurityPosturePayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadPosture = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/security-posture', { cache: 'no-store' });
-      if (res.ok) {
-        setData((await res.json()) as SecurityPosturePayload);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(
+          errBody?.error || `Failed to verify security posture (HTTP ${res.status}).`
+        );
       }
+      const json = (await res.json()) as SecurityPosturePayload;
+      setData(json);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Network error verifying runtime security posture.'
+      );
     } finally {
       setLoading(false);
     }
@@ -118,7 +136,14 @@ export function SecurityTrustCentreView() {
           </button>
         </div>
 
-        {data && (
+        {loading && !data ? (
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F0EEE8]">
+            <SkeletonBlock className="h-[66px] w-full" />
+            <SkeletonBlock className="h-[66px] w-full" />
+            <SkeletonBlock className="h-[66px] w-full" />
+            <SkeletonBlock className="h-[66px] w-full" />
+          </div>
+        ) : data ? (
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F0EEE8] font-mono">
             <div className="rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] p-3">
               <div className="text-[10px] uppercase text-[#0F766E]">Implemented Controls</div>
@@ -140,8 +165,67 @@ export function SecurityTrustCentreView() {
               <div className="text-[10px] text-[#71717A] truncate">{data.organisation.orgName}</div>
             </div>
           </div>
-        )}
+        ) : null}
       </header>
+
+      {/* Error Recovery State */}
+      {error && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 flex flex-wrap items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="h-4 w-4 text-[#B91C1C] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-[#991B1B]">
+                Unable to verify runtime security posture
+              </div>
+              <p className="text-xs text-[#7F1D1D]">{error}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPosture()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Retry Verification
+          </button>
+        </div>
+      )}
+
+      {/* Clean Skeleton Loading Layout */}
+      {loading && !data && (
+        <div className="space-y-6" aria-busy="true" aria-label="Loading security posture">
+          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
+            <SkeletonBlock className="h-4 w-56" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <SkeletonBlock className="h-32 w-full" />
+              <SkeletonBlock className="h-32 w-full" />
+              <SkeletonBlock className="h-32 w-full" />
+              <SkeletonBlock className="h-32 w-full" />
+            </div>
+          </section>
+          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+            <SkeletonBlock className="h-4 w-48" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-24 w-full" />
+            </div>
+          </section>
+          <section className="rounded-xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+            <SkeletonBlock className="h-5 w-64" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <SkeletonBlock className="h-16 w-full" />
+              <SkeletonBlock className="h-16 w-full" />
+              <SkeletonBlock className="h-16 w-full" />
+              <SkeletonBlock className="h-16 w-full" />
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Verified Security Control Matrix */}
       {data && (
@@ -211,23 +295,46 @@ export function SecurityTrustCentreView() {
         </section>
       )}
 
-      {/* Live Database Health, Backup/Recovery & Team Governance */}
-      <DatabaseAndTeamAdminPanel />
+      {/* Live Database Health & Write-Integrity Probe (reuses posture databaseStatus; org/audit rendered once below) */}
+      {data && (
+        <DatabaseAndTeamAdminPanel
+          initialDatabaseStatus={data.databaseStatus ?? null}
+          hideOrgSection={true}
+        />
+      )}
 
       {/* Persisted Audit & Access History */}
       {data && (
         <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
               <History className="h-3.5 w-3.5" />
-              Organisation Audit &amp; Access History ({data.auditLogs.length})
+              {data.directoryRestricted
+                ? 'Organisation Audit & Access History'
+                : `Organisation Audit & Access History (${data.auditLogs.length})`}
             </div>
-            <div className="inline-flex items-center gap-1.5 text-xs text-[#71717A]">
-              <Users className="h-3.5 w-3.5" />
-              <span>{data.members.length} team member(s)</span>
-            </div>
+            {data.directoryRestricted ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E6E4DE] font-mono text-[10px] text-[#52525B]">
+                <Lock className="h-3 w-3" />
+                Partner / Admin Only
+              </span>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 text-xs text-[#71717A]">
+                <Users className="h-3.5 w-3.5" />
+                <span>{data.members.length} team member(s)</span>
+              </div>
+            )}
           </div>
-          {data.auditLogs.length === 0 ? (
+          {data.directoryRestricted ? (
+            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-4 py-3 text-xs text-[#52525B] leading-relaxed">
+              <span className="font-medium text-[#111318]">
+                Role-based access control active.
+              </span>{' '}
+              {data.organisation.authenticated
+                ? `The organisation member directory and workspace audit history are restricted to Partner and Admin roles (current session role: ${data.organisation.currentUserRole}).`
+                : 'You are viewing the isolated guest preview session. Sign in with a Partner or Admin account via the bottom-right IC Copilot dock to inspect organisation members and persisted audit logs.'}
+            </div>
+          ) : data.auditLogs.length === 0 ? (
             <p className="text-xs text-[#71717A]">No audit events recorded for this organisation yet.</p>
           ) : (
             <div className="overflow-x-auto max-h-72 overflow-y-auto">

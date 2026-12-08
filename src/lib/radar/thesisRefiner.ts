@@ -19,8 +19,13 @@ import {
 } from '../platform/openrouter';
 import { buildResearchDepthBriefV5 } from './researchDepthV5';
 import { evaluateResearchQualityGateV5 } from './researchQualityGateV5';
+import { getDomainRecord } from '../platform/store';
 import type { RequestPrincipal } from '../platform/types';
-import { runThesisAssassination } from './assassinationEngine';
+import {
+  applyMandateAndDevilsAdvocateVerdictGate,
+  buildDevilsAdvocateReviewV5,
+  runThesisAssassination,
+} from './assassinationEngine';
 import {
   computeMarketSizingModel,
   computeUnitEconomicsModel,
@@ -29,33 +34,28 @@ import {
 } from './financialLab';
 import { getActiveFundDnaMandate } from './fundDnaStore';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
+import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
 import { normalizeRubricCriteria, rerankCompaniesWithRubric } from './rubricStudio';
-import { getOrgThesis, saveOrgThesis } from './thesisGenerator';
+import { classifyIndustryVerticalV4 } from './sourceRouterV4';
+import { getOrgThesis, saveOrgThesis, THESIS_RECORD_TYPE } from './thesisGenerator';
 import { TOYS_REFERENCE_CASE_ID } from './toysReferenceCase';
 import type {
   EvidenceRegisterItem,
   EvidenceTag,
-  InvestmentRubric,
   MarketSizingInput,
   MarketSizingModel,
   RefinableSectionKey,
   RubricCriterion,
-  ScoredCompanyRecord,
   SectionRefinementLogEntry,
   ThesisDocument,
   UnitEconomicsInput,
   UnitEconomicsModel,
   VentureReturnInput,
-  VentureReturnModel,
 } from './v3Types';
 import type {
-  DevilsAdvocateQuestionV5,
-  DevilsAdvocateReviewV5,
+  CompiledFinancialModelBundleV4,
   EpistemicFourClassV5,
-  FundDnaMandateV4,
   IndustryVerticalV4,
-  MandateAlignmentReportV5,
-  MandateDimensionCheckV5,
   NonObviousInsightV5,
   ResearchDepthBriefV5,
   ThesisAssassinationReportV4,
@@ -175,17 +175,17 @@ const STOP_WORDS = new Set([
 function tagToEpistemicLabel(tag: EvidenceTag): string {
   switch (tag) {
     case 'V':
-      return 'verified';
+      return 'verified_fact';
     case 'F':
-      return 'company_claim';
+      return 'company_reported';
     case 'S':
-      return 'secondary';
+      return 'third_party_reported';
     case 'I':
-      return 'inference';
+      return 'model_inference';
     case 'A':
-      return 'assumption';
+      return 'user_assumption';
     case 'H':
-      return 'hypothesis';
+      return 'user_assumption';
     case 'U':
     default:
       return 'unknown';
@@ -254,7 +254,9 @@ function isMarketSizingPopulated(thesis: ThesisDocument): boolean {
 }
 
 function isUnitEconomicsPopulated(thesis: ThesisDocument): boolean {
-  if (thesis.unitEconomics.input.netOrderValue > 0) return true;
+  if (thesis.unitEconomics.input.netOrderValue > 0 && thesis.unitEconomics.input.grossMarginPct > 0) {
+    return true;
+  }
   return Boolean(thesis.v4CompiledModel?.sectionReadiness.unitEconomics.computable);
 }
 
@@ -877,385 +879,134 @@ async function generateGroundedFollowUpAnswer(
 }
 
 function evidenceTagToV5Class(tag: EvidenceTag): EpistemicFourClassV5 {
-  if (tag === 'V' || tag === 'F') return 'verified_fact';
-  if (tag === 'S') return 'estimate';
+  // STRICT EPISTEMIC INTEGRITY: ONLY tag === 'V' maps to 'verified_fact'.
+  // Company/founder-reported 'F' (tagToEpistemicLabel -> 'company_reported') MUST NEVER be 'verified_fact'!
+  if (tag === 'V') return 'verified_fact';
+  if (tag === 'F' || tag === 'S') return 'estimate';
   if (tag === 'A' || tag === 'H') return 'assumption';
   return 'investment_opinion';
 }
 
-function buildRegeneratedDevilsAdvocateV5(params: {
-  thesis: ThesisDocument;
-  assassination: ThesisAssassinationReportV4 | undefined;
-  marketSizing: MarketSizingModel;
-  unitEconomics: UnitEconomicsModel;
-  ventureReturns: VentureReturnModel;
-  companies: ScoredCompanyRecord[];
-  noteText: string;
+function syncCompiledModelAfterRefinementPatch(params: {
+  existingBundle?: CompiledFinancialModelBundleV4;
+  patch: RefineAssumptionPatch;
+  nextMarketSizing: MarketSizingModel;
+  nextUnitEconomics: UnitEconomicsModel;
+  nextVentureReturns: ThesisDocument['ventureReturns'];
+  actorEmail: string;
   now: string;
-}): DevilsAdvocateReviewV5 {
-  const { thesis, assassination, marketSizing, unitEconomics, ventureReturns, companies, noteText, now } = params;
-  const sym = thesis.rubric.fundParameters.currencySymbol;
-  const unit = thesis.rubric.fundParameters.unitLabel;
-  const msPop = marketSizing.input.baseMarketRetailValue > 0;
-  const uePop = unitEconomics.input.netOrderValue > 0;
-  const baseScen = marketSizing.scenarios[1];
-  const topEvidenceIds = thesis.evidenceRegister.slice(0, 4).map((e) => e.id);
-  const fatalCount = assassination?.fatalFlaws.length ?? 0;
-  const severeCount = assassination?.challenges.filter((c) => c.severity === 'severe').length ?? 0;
-  const unknownVarsCount = thesis.v4CompiledModel?.unknownVariablesCount ?? 0;
-  const unresolvedCount = thesis.unresolvedContradictions.length;
+}): CompiledFinancialModelBundleV4 | undefined {
+  if (!params.existingBundle) return undefined;
+  const bundle = structuredClone(params.existingBundle);
 
-  const verdict = assassination?.investabilityVerdict ?? thesis.investabilityVerdict ?? 'investable_conditional';
-  const verdictImpact: DevilsAdvocateReviewV5['verdictImpact'] =
-    verdict === 'not_investable'
-      ? 'downgraded_to_not_investable'
-      : verdict === 'monitor_only'
-        ? 'capped_at_monitor_only'
-        : verdict === 'investable_high_conviction'
-          ? 'survived_challenge'
-          : 'conditional_with_gates';
-
-  const overallSkepticismScore = Math.min(
-    100,
-    Math.max(
-      15,
-      25 + fatalCount * 28 + severeCount * 12 + Math.min(20, unknownVarsCount * 2) + Math.min(15, unresolvedCount * 5)
-    )
-  );
-
-  const strongestChallenge = assassination?.challenges[0];
-  const topVoi = thesis.v4InformationValue?.prioritizedQuestions[0];
-  const topCompany = companies[0];
-
-  const sevenPointChallenge: DevilsAdvocateQuestionV5[] = [
-    {
-      id: 'why_not_invest',
-      question: `Why should our Investment Committee NOT invest in ${thesis.industry} (${thesis.geography}) right now?`,
-      severity: fatalCount > 0 ? 'fatal' : severeCount >= 2 ? 'severe' : 'moderate',
-      answer:
-        strongestChallenge?.strongestCounterargument ||
-        assassination?.verdictRationale ||
-        `Expected MOIC (${ventureReturns.expectedMoic.toFixed(2)}x at ${sym}${ventureReturns.input.entryPostMoney} ${unit} post) and ${unknownVarsCount} unverified model variables leave thin margin of safety.${noteText ? ` Partner stress focus: ${noteText}` : ''}`,
-      epistemicClass: fatalCount > 0 ? 'verified_fact' : 'investment_opinion',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger:
-        strongestChallenge?.falsificationCondition ||
-        thesis.centralThesis.falsificationConditions[0] ||
-        'Audited cohort contribution fails to sustain positive unit payback.',
-      mitigationOrDiligenceAction:
-        strongestChallenge?.nextResearch ||
-        topVoi?.founderQuestion ||
-        'Require audited cohort contribution and channel margin proof before term sheet.',
-    },
-    {
-      id: 'assumptions_wrong',
-      question: 'Which core model assumptions are most likely wrong and flip the verdict?',
-      severity: !uePop || !msPop ? 'severe' : unitEconomics.ltvToPaidCac < 2.5 ? 'severe' : 'moderate',
-      answer: uePop
-        ? `Unit model depends on ${unitEconomics.input.grossMarginPct}% GM, ${unitEconomics.contributionMarginPct}% pre-marketing CM, ${unitEconomics.input.organicSharePct}% organic share, and ${unitEconomics.input.ordersPerCustomer12m}x 12m repeat (LTV:Paid CAC ${unitEconomics.ltvToPaidCac.toFixed(2)}x). Stressed MOIC is ${assassination?.financialDownsideStress.stressedExpectedMoic ?? 'unknown'}x.`
-        : `Core unit economics inputs (AOV, gross margin, paid CAC, repeat cadence) remain explicitly unknown (${unknownVarsCount} unverified variables); relying on unverified founder projections risks mispricing.`,
-      epistemicClass: uePop ? 'assumption' : 'investment_opinion',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'Audited blended CAC payback exceeds 12 months or channel fees compress CM below 25%.',
-      mitigationOrDiligenceAction: 'Verify 12-month cohort retention & full channel fee waterfall from audited accounting exports.',
-    },
-    {
-      id: 'attractive_vs_large',
-      question: 'Is this sector genuinely venture-attractive, or merely a large low-margin profit pool?',
-      severity: msPop && baseScen.shareSamLikeForLikePct > 25 ? 'severe' : 'moderate',
-      answer: msPop
-        ? `Reaching ${sym}${marketSizing.input.targetBrandNetRevenue.toLocaleString()} ${unit} net revenue requires ${baseScen.shareSamLikeForLikePct}% like-for-like share of horizon SAM (${sym}${baseScen.samHorizonRetail.toLocaleString()} ${unit} retail); value accrual concentrates in ${thesis.centralThesis.valueAccrualTable[0]?.layer || 'distribution channels'}.`
-        : `Headline category TAM/SAM remains unknown; distribution channel take-rates (${thesis.distribution.channelConclusion.slice(0, 140)}) can absorb brand gross margin even in a large category.`,
-      epistemicClass: msPop ? 'estimate' : 'investment_opinion',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'Platform take-rates + ad taxes consume >40% of net realisation across top channels.',
-      mitigationOrDiligenceAction: 'Audit brand net realisation vs MRP across direct, marketplace, and offline channels.',
-    },
-    {
-      id: 'venture_scale_startups',
-      question: 'Do investable, venture-scale startups actually exist in the screened universe at disciplined entry prices?',
-      severity: companies.length === 0 ? 'severe' : ventureReturns.expectedMoic < 2.0 ? 'severe' : 'moderate',
-      answer:
-        companies.length > 0 && topCompany
-          ? `${companies.length} companies indexed; #1 ${topCompany.companyName} scores ${topCompany.centreScore} (band ${topCompany.minScore}–${topCompany.maxScore}, ${topCompany.knownWeightPct}% known). At ${sym}${ventureReturns.input.entryPostMoney} ${unit} post, expected MOIC is ${ventureReturns.expectedMoic.toFixed(2)}x.`
-          : `Zero verified startups currently indexed in this thesis universe; venture-scale investability cannot be assumed without primary pipeline sourcing.`,
-      epistemicClass: companies.length > 0 ? 'estimate' : 'verified_fact',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'No discoverable startup clears mandatory entry valuation and repeat retention gates.',
-      mitigationOrDiligenceAction: 'Run founder pipeline checks and enforce entry valuation ceiling tied to >=2.5x expected MOIC.',
-    },
-    {
-      id: 'contradicting_evidence',
-      question: 'What contradicting evidence or trade-channel conflicts remain unresolved?',
-      severity: unresolvedCount >= 3 ? 'severe' : unresolvedCount > 0 ? 'moderate' : 'watch',
-      answer:
-        unresolvedCount > 0
-          ? `${unresolvedCount} unresolved contradiction(s): ${thesis.unresolvedContradictions.slice(0, 2).join(' | ')}`
-          : 'No explicit source contradictions logged yet; absence of contradictions reflects limited primary fieldwork rather than confirmed consensus.',
-      epistemicClass: unresolvedCount > 0 ? 'verified_fact' : 'investment_opinion',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'Independent regulatory/filing checks confirm the bear-case interpretation of conflicting figures.',
-      mitigationOrDiligenceAction: 'Reconcile conflicting claims directly against statutory filings and channel buyer interviews.',
-    },
-    {
-      id: 'ic_grilling_questions',
-      question: 'What are the hardest Investment Committee grilling questions the deal team must answer cold?',
-      severity: 'moderate',
-      answer:
-        thesis.redTeamReview.questions.length > 0
-          ? thesis.redTeamReview.questions
-              .slice(0, 2)
-              .map((q) => `[${q.area}] ${q.question}`)
-              .join(' | ')
-          : `Defend why ${thesis.industry} avoids channel commoditization and how ${sym}${ventureReturns.input.entryPostMoney} ${unit} entry valuation clears fund-return hurdles.`,
-      epistemicClass: 'investment_opinion',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'Deal team cannot substantiate unit payback or defensibility with non-founder primary proof.',
-      mitigationOrDiligenceAction: 'Complete Analyst IC Prep Pack number-defence drills prior to partner vote.',
-    },
-    {
-      id: 'missing_information',
-      question: 'What highest-VOI missing information must be obtained before committing capital?',
-      severity: unknownVarsCount >= 6 ? 'severe' : 'moderate',
-      answer: topVoi
-        ? `Top VOI bottleneck (score ${topVoi.voiScore}): ${topVoi.question} — obtain via ${topVoi.recommendedChannel} (${topVoi.requiredDocument}).`
-        : thesis.primaryResearchPlan.outstandingItems.slice(0, 2).join(' | ') ||
-          'Primary customer cohort retention, audited P&L, and channel margin waterfalls remain unverified.',
-      epistemicClass: 'verified_fact',
-      supportingEvidenceIds: topEvidenceIds.slice(0, 2),
-      disconfirmationTrigger: 'Founder refuses data-room disclosure of cohort retention or audited channel economics.',
-      mitigationOrDiligenceAction:
-        topVoi?.interviewPrompt || 'Execute Week 1–2 primary fieldwork checklist before issuing term sheet.',
-    },
-  ];
-
-  const bearCore =
-    assassination?.verdictRationale ||
-    `Devil's Advocate review (${verdict}) flags ${fatalCount} fatal flaw(s), ${severeCount} severe risk(s), and ${unknownVarsCount} unknown model input(s).`;
-
-  return {
-    generatedAt: now,
-    industry: thesis.industry,
-    geography: thesis.geography,
-    overallSkepticismScore,
-    verdictImpact,
-    sevenPointChallenge,
-    fatalFlawsCount: fatalCount,
-    unresolvedContradictionsCount: unresolvedCount,
-    executiveBearSummary: noteText
-      ? `${bearCore} Partner Devil's Advocate focus: ${noteText}`
-      : bearCore,
+  const applyVar = (varName: string, val: number | undefined, allowZero = false) => {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return;
+    if (!allowZero && val <= 0) return;
+    const target = bundle.inputs.find((i) => i.variableName === varName);
+    if (target) {
+      target.numericValue = val;
+      target.epistemicClass = 'user_provided_assumption';
+      target.source = `Section refinement input by ${params.actorEmail || 'analyst'}`;
+      target.assumptionStatus = 'user_provided';
+      target.confidence = 70;
+      target.lastUpdated = params.now;
+      target.validationWarnings = [];
+    }
   };
-}
 
-function buildRegeneratedMandateAlignmentV5(params: {
-  thesis: ThesisDocument;
-  rubric: InvestmentRubric;
-  unitEconomics: UnitEconomicsModel;
-  ventureReturns: VentureReturnModel;
-  activeMandate: FundDnaMandateV4 | null;
-  noteText: string;
-  now: string;
-}): MandateAlignmentReportV5 {
-  const { thesis, rubric, unitEconomics, ventureReturns, activeMandate, noteText, now } = params;
-  const fp = rubric.fundParameters;
-  const fundName = activeMandate?.parameters.fundName || fp.fundName;
-  const currency = activeMandate?.parameters.currency || (fp.currency === 'INR_CR' ? 'INR' : 'USD');
-  const sym = fp.currencySymbol;
-  const unit = fp.unitLabel;
+  if (params.patch.marketSizingInput) {
+    applyVar('base_market_retail_value', params.patch.marketSizingInput.baseMarketRetailValue);
+    applyVar('target_revenue_scale', params.patch.marketSizingInput.targetBrandNetRevenue);
+    if (params.patch.marketSizingInput.scenarios?.[1]?.cagrPct) {
+      applyVar('market_cagr_pct', params.patch.marketSizingInput.scenarios[1].cagrPct);
+    }
+  }
+  if (params.patch.unitEconomicsInput) {
+    applyVar('net_order_value', params.patch.unitEconomicsInput.netOrderValue);
+    applyVar('gross_margin_pct', params.patch.unitEconomicsInput.grossMarginPct);
+    applyVar('paid_cac', params.patch.unitEconomicsInput.paidCac);
+    applyVar('organic_share_pct', params.patch.unitEconomicsInput.organicSharePct, true);
+    applyVar('orders_per_customer_12m', params.patch.unitEconomicsInput.ordersPerCustomer12m);
+  }
+  if (params.patch.ventureReturnsInput) {
+    applyVar('entry_post_money', params.patch.ventureReturnsInput.entryPostMoney);
+    applyVar('check_size', params.patch.ventureReturnsInput.checkSize);
+  }
 
-  const industryBlob = `${thesis.industry} ${thesis.subSector} ${thesis.title}`.toLowerCase();
-  const geoBlob = thesis.geography.toLowerCase();
+  bundle.compiledAt = params.now;
+  bundle.unknownVariables = bundle.inputs
+    .filter((i) => i.numericValue === null || i.assumptionStatus === 'unknown')
+    .map((i) => i.variableName);
+  bundle.unknownVariablesCount = bundle.unknownVariables.length;
+  bundle.researchedVariablesCount = bundle.inputs.filter(
+    (i) => i.assumptionStatus === 'researched'
+  ).length;
+  bundle.userProvidedVariablesCount = bundle.inputs.filter(
+    (i) => i.assumptionStatus === 'user_provided'
+  ).length;
+  bundle.explicitScenarioVariablesCount = bundle.inputs.filter(
+    (i) => i.assumptionStatus === 'explicit_scenario_assumption'
+  ).length;
 
-  // 1. Exclusions check
-  const exclusionRules = [
-    ...(activeMandate?.parameters.esgAndEthicalExclusions ?? []),
-    ...(activeMandate?.exclusions.map((e) => e.label) ?? []),
-    ...rubric.exclusions.map((e) => `${e.label} ${e.expression}`),
-  ];
-  const triggeredExclusions = exclusionRules.filter((rule) => {
-    const tokens = rule
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((t) => t.length >= 4 && !STOP_WORDS.has(t));
-    return tokens.some((tok) => industryBlob.includes(tok));
-  });
-  const excludedByMandate = triggeredExclusions.length > 0;
+  const missingInSection = (sec: 'market_sizing' | 'unit_economics' | 'venture_returns') =>
+    bundle.inputs
+      .filter((i) => i.modelSection === sec && (i.numericValue === null || i.assumptionStatus === 'unknown'))
+      .map((i) => i.variableName);
 
-  // 2. Sector check
-  const sectorMandates = activeMandate?.parameters.sectorMandates ?? [];
-  const sectorMatched =
-    sectorMandates.length === 0 ||
-    sectorMandates.some((s) =>
-      s
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((t) => t.length >= 3)
-        .some((tok) => industryBlob.includes(tok))
-    );
-  const sectorScore = excludedByMandate ? 0 : sectorMatched ? 85 : 55;
+  const msMissing = missingInSection('market_sizing');
+  const ueMissing = missingInSection('unit_economics');
+  const vrMissing = missingInSection('venture_returns');
+  const msValid = params.nextMarketSizing.input.baseMarketRetailValue > 0;
+  const ueValid =
+    params.nextUnitEconomics.input.netOrderValue > 0 &&
+    params.nextUnitEconomics.input.grossMarginPct > 0;
 
-  // 3. Geography check
-  const mandateGeos = activeMandate?.parameters.geographyFocus ?? [fp.geographyFocus];
-  const geoMatched = mandateGeos.some((g) => {
-    const gl = g.toLowerCase();
-    return gl.includes('global') || geoBlob.includes(gl) || gl.includes(geoBlob.split('(')[0].trim());
-  });
-  const geoScore = geoMatched ? 90 : 45;
-
-  // 4. Stage check
-  const mandateStages = activeMandate?.parameters.stageFocus ?? [fp.stageFocus];
-  const companyStages = thesis.companies.map((c) => c.stage.toLowerCase());
-  const stageMatched =
-    companyStages.length === 0 ||
-    mandateStages.some((st) => companyStages.some((cs) => cs.includes(st.toLowerCase().split('/')[0].trim())));
-  const stageScore = companyStages.length === 0 ? 65 : stageMatched ? 85 : 50;
-
-  // 5. Check & Valuation cap check
-  const entryCap = activeMandate?.parameters.entryValuationCap ?? fp.entryPostMoney;
-  const checkMin = activeMandate?.parameters.targetCheckMin ?? fp.checkSize * 0.5;
-  const checkMax = activeMandate?.parameters.targetCheckMax ?? fp.checkSize * 1.5;
-  const entryValOk = ventureReturns.input.entryPostMoney <= entryCap;
-  const checkOk =
-    ventureReturns.input.checkSize >= checkMin && ventureReturns.input.checkSize <= checkMax;
-  const valScore = entryValOk && checkOk ? 90 : entryValOk || checkOk ? 65 : 35;
-
-  // 6. Business model & gross margin floor check
-  const gmFloor = activeMandate?.parameters.grossMarginFloorPct ?? 50;
-  const uePop = unitEconomics.input.netOrderValue > 0;
-  const gmOk = uePop && unitEconomics.input.grossMarginPct >= gmFloor;
-  const bmScore = !uePop ? 55 : gmOk ? 85 : 35;
-
-  const dimensionChecks: MandateDimensionCheckV5[] = [
-    {
-      dimension: 'sector',
-      label: 'Sector Mandate Fit',
-      status: excludedByMandate ? 'excluded' : sectorMatched ? 'aligned' : 'partial',
-      score: sectorScore,
-      weightPct: 25,
-      mandateRule: sectorMandates.length > 0 ? sectorMandates.join(', ') : `Open to ${thesis.industry}`,
-      industryObserved: `${thesis.industry} (${thesis.subSector})`,
-      impactOnVerdict: sectorMatched
-        ? 'Within fund sector focus.'
-        : 'Outside primary sector focus — requires partner exception.',
+  bundle.sectionReadiness = {
+    marketSizing: {
+      computable: msValid,
+      missingVariables: msMissing,
+      warning: msMissing.length > 0 ? `${msMissing.length} market variable(s) still unverified.` : undefined,
     },
-    {
-      dimension: 'geography',
-      label: 'Geography Focus',
-      status: geoMatched ? 'aligned' : 'misaligned',
-      score: geoScore,
-      weightPct: 15,
-      mandateRule: mandateGeos.join(', '),
-      industryObserved: thesis.geography,
-      impactOnVerdict: geoMatched ? 'Matches fund geography.' : 'Geography mismatch against active mandate.',
+    unitEconomics: {
+      computable: ueValid,
+      missingVariables: ueMissing,
+      warning: ueMissing.length > 0 ? `${ueMissing.length} unit-economics variable(s) still unverified.` : undefined,
     },
-    {
-      dimension: 'stage',
-      label: 'Stage Discipline',
-      status: companyStages.length === 0 ? 'partial' : stageMatched ? 'aligned' : 'partial',
-      score: stageScore,
-      weightPct: 15,
-      mandateRule: mandateStages.join(', '),
-      industryObserved:
-        companyStages.length > 0 ? Array.from(new Set(thesis.companies.map((c) => c.stage))).join(', ') : 'Unverified (0 companies)',
-      impactOnVerdict: stageMatched ? 'Stage profile aligns with fund strategy.' : 'Stage drift detected in target universe.',
+    ventureReturns: {
+      computable: params.nextVentureReturns.input.entryPostMoney > 0,
+      missingVariables: vrMissing,
     },
-    {
-      dimension: 'check_and_valuation',
-      label: 'Cheque Size & Entry Valuation Cap',
-      status: entryValOk && checkOk ? 'aligned' : entryValOk || checkOk ? 'partial' : 'misaligned',
-      score: valScore,
-      weightPct: 20,
-      mandateRule: `Cheque ${sym}${checkMin}–${checkMax} ${unit}, Entry Cap <= ${sym}${entryCap} ${unit}`,
-      industryObserved: `Modelled ${sym}${ventureReturns.input.checkSize} ${unit} @ ${sym}${ventureReturns.input.entryPostMoney} ${unit} post (${ventureReturns.expectedMoic.toFixed(2)}x MOIC)`,
-      impactOnVerdict: entryValOk
-        ? 'Entry post-money respects fund valuation cap.'
-        : `Entry valuation (${sym}${ventureReturns.input.entryPostMoney} ${unit}) breaches cap (${sym}${entryCap} ${unit}).`,
-    },
-    {
-      dimension: 'business_model',
-      label: 'Business Model & Gross Margin Floor',
-      status: !uePop ? 'partial' : gmOk ? 'aligned' : 'misaligned',
-      score: bmScore,
-      weightPct: 15,
-      mandateRule: `Gross Margin >= ${gmFloor}% (${thesis.businessModelArchetype})`,
-      industryObserved: uePop
-        ? `${unitEconomics.input.grossMarginPct}% GM · ${unitEconomics.contributionMarginPct}% CM`
-        : 'UNKNOWN (unit economics unverified)',
-      impactOnVerdict: !uePop
-        ? 'Cannot confirm gross margin floor until audited unit economics are provided.'
-        : gmOk
-          ? 'Clears fund gross margin floor.'
-          : `Gross margin (${unitEconomics.input.grossMarginPct}%) falls below ${gmFloor}% floor.`,
-    },
-    {
-      dimension: 'exclusions',
-      label: 'Hard Mandate & ESG Exclusions',
-      status: excludedByMandate ? 'excluded' : 'aligned',
-      score: excludedByMandate ? 0 : 100,
-      weightPct: 10,
-      mandateRule: exclusionRules.length > 0 ? exclusionRules.slice(0, 3).join('; ') : 'Standard institutional exclusions',
-      industryObserved: excludedByMandate ? `Triggered: ${triggeredExclusions.join('; ')}` : 'No exclusions triggered',
-      impactOnVerdict: excludedByMandate ? 'Hard pass triggered by mandate exclusion.' : 'Clears all exclusion filters.',
-    },
-  ];
-
-  const overallFitScore = excludedByMandate
-    ? 0
-    : Math.round(
-        dimensionChecks.reduce((acc, d) => acc + (d.score * d.weightPct) / 100, 0)
-      );
-
-  const alignmentVerdict: MandateAlignmentReportV5['alignmentVerdict'] = excludedByMandate
-    ? 'outside_mandate'
-    : overallFitScore >= 78
-      ? 'strong_mandate_fit'
-      : overallFitScore >= 58
-        ? 'conditional_mandate_fit'
-        : 'weak_mandate_fit';
-
-  const recommendedAction: MandateAlignmentReportV5['recommendedAction'] = excludedByMandate
-    ? 'pass_outside_mandate'
-    : alignmentVerdict === 'strong_mandate_fit' && thesis.investabilityVerdict !== 'not_investable'
-      ? 'lead_deep_diligence'
-      : alignmentVerdict === 'conditional_mandate_fit'
-        ? 'conditional_pilot_diligence'
-        : 'monitor_for_inflection';
-
-  const tailoredIcFocusPoints = dedupeStringList(
-    [
-      ...(noteText ? [`Partner Mandate Focus: ${noteText}`] : []),
-      !entryValOk
-        ? `Negotiate entry post-money at or below ${sym}${entryCap} ${unit} cap.`
-        : `Verify ${ventureReturns.expectedMoic.toFixed(2)}x expected MOIC holds under realistic follow-on dilution.`,
-      !uePop
-        ? `Validate gross margin >= ${gmFloor}% floor with audited COGS before IC vote.`
-        : `Stress-test ${unitEconomics.contributionMarginPct}% contribution margin across marketplace & offline channels.`,
-      `Confirm ${thesis.geography} distribution moat aligns with ${fundName} horizon (${fp.horizonYears}y).`,
-    ],
-    5
-  );
-
-  return {
-    evaluatedAt: now,
-    fundName,
-    currency,
-    overallFitScore,
-    alignmentVerdict,
-    excludedByMandate,
-    exclusionReasons: triggeredExclusions,
-    recommendedAction,
-    partnerHeadline: excludedByMandate
-      ? `Outside ${fundName} mandate due to hard exclusion (${triggeredExclusions[0]}).`
-      : `${fundName} Mandate Fit: ${overallFitScore}/100 (${alignmentVerdict.replace(/_/g, ' ')}) for ${thesis.industry}.`,
-    dimensionChecks,
-    tailoredIcFocusPoints,
-    verdictOverrideReason: excludedByMandate
-      ? `Hard mandate exclusion overrides sector attractiveness (${triggeredExclusions.join('; ')}).`
-      : thesis.investabilityVerdict === 'not_investable'
-        ? 'Assassination verdict (not_investable) caps capital deployment regardless of mandate fit.'
-        : undefined,
   };
+
+  const baseScen = params.nextMarketSizing.scenarios[1];
+  bundle.deterministicOutputs = {
+    marketSizingSummary: {
+      baseTamRetail: msValid ? params.nextMarketSizing.input.baseMarketRetailValue : null,
+      horizonTamRetail: msValid ? baseScen.tamHorizonRetail : null,
+      horizonSamRetail: msValid ? baseScen.samHorizonRetail : null,
+      baseLeaderSomNetRevenue: msValid ? baseScen.somBrandNetRevenue : null,
+      shareSamLikeForLikePct: msValid ? baseScen.shareSamLikeForLikePct : null,
+    },
+    unitEconomicsSummary: {
+      contributionBeforeMarketing: ueValid ? params.nextUnitEconomics.contributionBeforeMarketing : null,
+      contributionMarginPct: ueValid ? params.nextUnitEconomics.contributionMarginPct : null,
+      blendedCac: ueValid ? params.nextUnitEconomics.blendedCac : null,
+      ltv12m: ueValid ? params.nextUnitEconomics.ltv12m : null,
+      ltvToPaidCac: ueValid ? params.nextUnitEconomics.ltvToPaidCac : null,
+      ltvToBlendedCac: ueValid ? params.nextUnitEconomics.ltvToBlendedCac : null,
+      breakEvenOrdersPaid: ueValid ? params.nextUnitEconomics.breakEvenOrdersPaid : null,
+      paybackMonthsBlended: ueValid ? params.nextUnitEconomics.paybackMonthsBlended : null,
+    },
+    ventureReturnsSummary: {
+      initialOwnershipPct: params.nextVentureReturns.initialOwnershipPct,
+      expectedMoic: params.nextVentureReturns.expectedMoic,
+      expectedProceeds: params.nextVentureReturns.expectedProceeds,
+      probabilitySumPct: params.nextVentureReturns.probabilitySumPct,
+      probabilityValid: params.nextVentureReturns.probabilityValid,
+    },
+  };
+
+  return bundle;
 }
 
 function buildRegeneratedResearchDepthV5(params: {
@@ -1491,7 +1242,12 @@ export async function refineThesisSection(
   }
 
   const mode = inferRefineMode(request);
-  let existing = await getOrgThesis(principal, thesisId);
+  const existingRow =
+    thesisId === TOYS_REFERENCE_CASE_ID
+      ? null
+      : await getDomainRecord<ThesisDocument>(principal, THESIS_RECORD_TYPE, thesisId);
+  const dbRowVersion = existingRow?.version;
+  let existing = existingRow?.payload ?? (await getOrgThesis(principal, thesisId));
   if (
     !existing &&
     !principal.authenticated &&
@@ -1588,89 +1344,31 @@ export async function refineThesisSection(
     needRobustnessRecompute = true;
     needAssassinationRecompute = true;
     changes.push(
-      `Market Sizing updated (Base SOM ${existing.marketSizing.scenarios[1].somBrandNetRevenue} -> ${nextMarketSizing.scenarios[1].somBrandNetRevenue})`
+      nextMarketSizing.input.baseMarketRetailValue > 0
+        ? `Market Sizing updated (Base SOM ${existing.marketSizing.scenarios[1].somBrandNetRevenue} -> ${nextMarketSizing.scenarios[1].somBrandNetRevenue})`
+        : 'Market Sizing inputs updated (base TAM remains unknown)'
     );
-    if (nextCompiledModel) {
-      nextCompiledModel = {
-        ...nextCompiledModel,
-        sectionReadiness: {
-          ...nextCompiledModel.sectionReadiness,
-          marketSizing: {
-            computable: nextMarketSizing.input.baseMarketRetailValue > 0,
-            missingVariables:
-              nextMarketSizing.input.baseMarketRetailValue > 0
-                ? []
-                : nextCompiledModel.sectionReadiness.marketSizing.missingVariables,
-          },
-        },
-        deterministicOutputs: {
-          ...nextCompiledModel.deterministicOutputs,
-          marketSizingSummary: {
-            baseTamRetail: nextMarketSizing.input.baseMarketRetailValue || null,
-            horizonTamRetail: nextMarketSizing.scenarios[1].tamHorizonRetail || null,
-            horizonSamRetail: nextMarketSizing.scenarios[1].samHorizonRetail || null,
-            baseLeaderSomNetRevenue: nextMarketSizing.scenarios[1].somBrandNetRevenue || null,
-            shareSamLikeForLikePct: nextMarketSizing.scenarios[1].shareSamLikeForLikePct || null,
-          },
-        },
-      };
-    }
   }
 
   if (patch.unitEconomicsInput) {
-    const wasUnpopulatedUe =
-      existing.unitEconomics.input.netOrderValue === 0 &&
-      existing.unitEconomics.input.grossMarginPct === 0;
-    const partialUserUeWithoutGm =
-      wasUnpopulatedUe &&
-      (patch.unitEconomicsInput.netOrderValue ?? 0) > 0 &&
-      patch.unitEconomicsInput.grossMarginPct === undefined;
-
+    // NEVER fabricate grossMarginPct: 100 if COGS/GM is missing — leave UE uncomputed/unknown until supplied!
     const nextUeInput: UnitEconomicsInput = {
       ...existing.unitEconomics.input,
       ...patch.unitEconomicsInput,
-      ...(partialUserUeWithoutGm
-        ? {
-            grossMarginPct: 100,
-            assumptionDisclosure:
-              'User entered order value / repeat before supplying COGS — showing unadjusted gross revenue basis (0% COGS deducted) until audited grossMarginPct is provided.',
-          }
-        : {}),
     };
+    const ueHasGm = nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct > 0;
+    if (nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct <= 0) {
+      nextUeInput.assumptionDisclosure =
+        'Gross margin % / COGS has not been supplied — grossMarginPct remains 0 (unknown) and unit contribution stays uncomputed until audited COGS is provided.';
+    }
     nextUnitEconomics = computeUnitEconomicsModel(nextUeInput);
     needRobustnessRecompute = true;
     needAssassinationRecompute = true;
     changes.push(
-      `Unit Economics updated (CM ${nextUnitEconomics.contributionMarginPct}%, LTV:Paid CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(2)}x)`
+      ueHasGm
+        ? `Unit Economics updated (CM ${nextUnitEconomics.contributionMarginPct}%, LTV:Paid CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(2)}x)`
+        : `Unit Economics partial inputs updated (grossMarginPct remains unknown — awaiting COGS)`
     );
-    if (nextCompiledModel) {
-      nextCompiledModel = {
-        ...nextCompiledModel,
-        sectionReadiness: {
-          ...nextCompiledModel.sectionReadiness,
-          unitEconomics: {
-            computable: nextUnitEconomics.input.netOrderValue > 0,
-            missingVariables:
-              nextUnitEconomics.input.netOrderValue > 0
-                ? []
-                : nextCompiledModel.sectionReadiness.unitEconomics.missingVariables,
-          },
-        },
-        deterministicOutputs: {
-          ...nextCompiledModel.deterministicOutputs,
-          unitEconomicsSummary: {
-            contributionBeforeMarketing: nextUnitEconomics.contributionBeforeMarketing,
-            contributionMarginPct: nextUnitEconomics.contributionMarginPct,
-            blendedCac: nextUnitEconomics.blendedCac,
-            ltv12m: nextUnitEconomics.ltv12m,
-            ltvToPaidCac: nextUnitEconomics.ltvToPaidCac,
-            ltvToBlendedCac: nextUnitEconomics.ltvToBlendedCac,
-            breakEvenOrdersPaid: nextUnitEconomics.breakEvenOrdersPaid,
-            paybackMonthsBlended: nextUnitEconomics.paybackMonthsBlended,
-          },
-        },
-      };
-    }
   }
 
   if (patch.ventureReturnsInput) {
@@ -1685,21 +1383,18 @@ export async function refineThesisSection(
     changes.push(
       `Venture Returns updated (Expected MOIC ${existing.ventureReturns.expectedMoic.toFixed(2)}x -> ${nextVentureReturns.expectedMoic.toFixed(2)}x @ ${existing.rubric.fundParameters.currencySymbol}${nextVentureReturns.input.entryPostMoney} ${existing.rubric.fundParameters.unitLabel} post)`
     );
-    if (nextCompiledModel) {
-      nextCompiledModel = {
-        ...nextCompiledModel,
-        deterministicOutputs: {
-          ...nextCompiledModel.deterministicOutputs,
-          ventureReturnsSummary: {
-            initialOwnershipPct: nextVentureReturns.initialOwnershipPct,
-            expectedMoic: nextVentureReturns.expectedMoic,
-            expectedProceeds: nextVentureReturns.expectedProceeds,
-            probabilitySumPct: nextVentureReturns.probabilitySumPct,
-            probabilityValid: nextVentureReturns.probabilityValid,
-          },
-        },
-      };
-    }
+  }
+
+  if (patch.marketSizingInput || patch.unitEconomicsInput || patch.ventureReturnsInput) {
+    nextCompiledModel = syncCompiledModelAfterRefinementPatch({
+      existingBundle: nextCompiledModel,
+      patch,
+      nextMarketSizing,
+      nextUnitEconomics,
+      nextVentureReturns,
+      actorEmail: principal.email,
+      now,
+    });
   }
 
   if (Array.isArray(patch.rubricCriteria) && patch.rubricCriteria.length > 0) {
@@ -1732,31 +1427,114 @@ export async function refineThesisSection(
     });
   }
 
-  if (
+  const msComputable = nextMarketSizing.input.baseMarketRetailValue > 0;
+  const ueComputable =
+    nextUnitEconomics.input.netOrderValue > 0 && nextUnitEconomics.input.grossMarginPct > 0;
+  const vertical: IndustryVerticalV4 =
+    existing.v4ResearchPlan?.vertical ??
+    existing.v5ResearchDepth?.vertical ??
+    classifyIndustryVerticalV4(existing.industry, existing.subSector);
+
+  const shouldRefreshMandateOrAdversarial =
     needAssassinationRecompute ||
     section === 'risks_and_bear_case' ||
     section === 'go_no_go_decision' ||
-    section === 'v5DevilsAdvocate'
-  ) {
-    const assas = await runThesisAssassination({
+    section === 'v5DevilsAdvocate' ||
+    section === 'v5MandateAlignment';
+
+  if (shouldRefreshMandateOrAdversarial) {
+    // 1. Canonical Mandate Alignment (delegates directly to evaluateMandateAlignmentV5 — zero duplicate logic!)
+    const activeMandate = await getActiveFundDnaMandate(principal).catch(() => null);
+    const canonicalMandate = evaluateMandateAlignmentV5({
+      industry: existing.industry,
+      geography: existing.geography,
+      vertical,
+      archetype: existing.businessModelArchetype,
+      fundParameters: nextRubric.fundParameters,
+      fundDnaMandate: activeMandate,
+      rubric: nextRubric,
+      unitEconomics: ueComputable ? nextUnitEconomics : null,
+      ventureReturns: nextVentureReturns,
+      companies: nextCompanies,
+    });
+
+    const effectiveMandate =
+      section === 'v5MandateAlignment' && noteText
+        ? {
+            ...canonicalMandate,
+            tailoredIcFocusPoints: dedupeStringList(
+              [`Partner Mandate Focus: ${noteText}`, ...canonicalMandate.tailoredIcFocusPoints],
+              5
+            ),
+          }
+        : canonicalMandate;
+
+    if (section === 'v5MandateAlignment' || existing.v5MandateAlignment) {
+      nextV5MandateAlignment = effectiveMandate;
+    }
+
+    // 2. Canonical Adversarial Assassination
+    const rawAssas = await runThesisAssassination({
       industry: existing.industry,
       geography: existing.geography,
       researchMode: existing.researchMode ?? 'deep_research',
+      priorConviction: existing.executiveSummary.convictionLevel,
       researchPlan: existing.v4ResearchPlan,
       compiledModel: nextCompiledModel,
-      marketSizing: nextMarketSizing.input.baseMarketRetailValue > 0 ? nextMarketSizing : null,
-      unitEconomics: nextUnitEconomics.input.netOrderValue > 0 ? nextUnitEconomics : null,
+      marketSizing: msComputable ? nextMarketSizing : null,
+      unitEconomics: ueComputable ? nextUnitEconomics : null,
       ventureReturns: nextVentureReturns,
       fundParameters: nextRubric.fundParameters,
       retrievedSources: existing.v4ResearchExecution?.deduplication.canonicalItems ?? [],
       enableLiveCounterSearch: false,
       disableLiveLlm: request.disableLiveLlm ?? true,
     });
-    nextAssassination = assas;
-    nextInvestabilityVerdict = assas.investabilityVerdict;
-    changes.push(
-      `Assassination stress refreshed (verdict=${assas.investabilityVerdict}, stressed MOIC=${assas.financialDownsideStress.stressedExpectedMoic ?? 'n/a'}x)`
-    );
+
+    // 3. Canonical 7-Point Devil's Advocate Review (delegates directly to buildDevilsAdvocateReviewV5!)
+    const canonicalDa = buildDevilsAdvocateReviewV5({
+      industry: existing.industry,
+      geography: existing.geography,
+      researchMode: existing.researchMode ?? 'deep_research',
+      priorConviction: existing.executiveSummary.convictionLevel,
+      researchPlan: existing.v4ResearchPlan,
+      compiledModel: nextCompiledModel,
+      marketSizing: msComputable ? nextMarketSizing : null,
+      unitEconomics: ueComputable ? nextUnitEconomics : null,
+      ventureReturns: nextVentureReturns,
+      fundParameters: nextRubric.fundParameters,
+      retrievedSources: existing.v4ResearchExecution?.deduplication.canonicalItems ?? [],
+      assassination: rawAssas,
+      voiPlan: existing.v4InformationValue,
+      companies: nextCompanies,
+      mandateAlignment: nextV5MandateAlignment ?? existing.v5MandateAlignment ?? effectiveMandate,
+    });
+
+    const effectiveDa =
+      section === 'v5DevilsAdvocate' && noteText
+        ? {
+            ...canonicalDa,
+            executiveBearSummary: `${canonicalDa.executiveBearSummary} Partner Devil's Advocate focus: ${noteText}`,
+          }
+        : canonicalDa;
+
+    if (section === 'v5DevilsAdvocate' || existing.v5DevilsAdvocate) {
+      nextV5DevilsAdvocate = effectiveDa;
+    }
+
+    // 4. Canonical Mandate + Devil's Advocate Verdict Gate (NEVER bypasses mandate exclusions/caps!)
+    const verdictGate = applyMandateAndDevilsAdvocateVerdictGate({
+      assassination: rawAssas,
+      mandateAlignment: nextV5MandateAlignment ?? existing.v5MandateAlignment ?? effectiveMandate,
+      devilsAdvocate: effectiveDa,
+    });
+    nextAssassination = verdictGate.effectiveAssassination;
+    nextInvestabilityVerdict = verdictGate.effectiveVerdict;
+
+    if (section !== 'v5MandateAlignment' && section !== 'v5DevilsAdvocate') {
+      changes.push(
+        `Assassination stress refreshed (verdict=${nextInvestabilityVerdict}, stressed MOIC=${nextAssassination.financialDownsideStress.stressedExpectedMoic ?? 'n/a'}x)`
+      );
+    }
   }
 
   // 2. Targeted Prose / Commentary / Gate / V5 Section Refresh ONLY on the requested section!
@@ -1767,7 +1545,8 @@ export async function refineThesisSection(
   switch (section) {
     case 'executive_summary': {
       const msPop = nextMarketSizing.input.baseMarketRetailValue > 0;
-      const uePop = nextUnitEconomics.input.netOrderValue > 0;
+      const uePop =
+        nextUnitEconomics.input.netOrderValue > 0 && nextUnitEconomics.input.grossMarginPct > 0;
       const baseScen = nextMarketSizing.scenarios[1];
       const syncedConviction =
         nextAssassination?.revisedConviction || existing.executiveSummary.convictionLevel;
@@ -2032,36 +1811,22 @@ export async function refineThesisSection(
     }
 
     case 'v5DevilsAdvocate': {
-      nextV5DevilsAdvocate = buildRegeneratedDevilsAdvocateV5({
-        thesis: existing,
-        assassination: nextAssassination,
-        marketSizing: nextMarketSizing,
-        unitEconomics: nextUnitEconomics,
-        ventureReturns: nextVentureReturns,
-        companies: nextCompanies,
-        noteText,
-        now,
-      });
-      changes.push(
-        `Regenerated V5 Devil's Advocate 7-Point Review (skepticism ${nextV5DevilsAdvocate.overallSkepticismScore}/100, impact=${nextV5DevilsAdvocate.verdictImpact})`
-      );
+      // Already regenerated via canonical buildDevilsAdvocateReviewV5 + applyMandateAndDevilsAdvocateVerdictGate above!
+      if (nextV5DevilsAdvocate) {
+        changes.push(
+          `Regenerated V5 Devil's Advocate 7-Point Review (skepticism ${nextV5DevilsAdvocate.overallSkepticismScore}/100, impact=${nextV5DevilsAdvocate.verdictImpact}, verdict=${nextInvestabilityVerdict ?? 'investable_conditional'})`
+        );
+      }
       break;
     }
 
     case 'v5MandateAlignment': {
-      const activeMandate = await getActiveFundDnaMandate(principal).catch(() => null);
-      nextV5MandateAlignment = buildRegeneratedMandateAlignmentV5({
-        thesis: existing,
-        rubric: nextRubric,
-        unitEconomics: nextUnitEconomics,
-        ventureReturns: nextVentureReturns,
-        activeMandate,
-        noteText,
-        now,
-      });
-      changes.push(
-        `Regenerated V5 Mandate Alignment (${nextV5MandateAlignment.fundName}: ${nextV5MandateAlignment.overallFitScore}/100, ${nextV5MandateAlignment.alignmentVerdict})`
-      );
+      // Already regenerated via canonical evaluateMandateAlignmentV5 + applyMandateAndDevilsAdvocateVerdictGate above!
+      if (nextV5MandateAlignment) {
+        changes.push(
+          `Regenerated V5 Mandate Alignment (${nextV5MandateAlignment.fundName}: ${nextV5MandateAlignment.overallFitScore}/100, ${nextV5MandateAlignment.alignmentVerdict}, verdict=${nextInvestabilityVerdict ?? 'investable_conditional'})`
+        );
+      }
       break;
     }
 
@@ -2176,7 +1941,16 @@ export async function refineThesisSection(
     }
   }
 
-  await saveOrgThesis(principal, finalThesis);
+  // Atomic optimistic concurrency persistence (passes DB row version when caller requested expectedVersion)
+  await saveOrgThesis(
+    principal,
+    finalThesis,
+    typeof request.expectedVersion === 'number' &&
+      Number.isFinite(request.expectedVersion) &&
+      typeof dbRowVersion === 'number'
+      ? { expectedVersion: dbRowVersion }
+      : undefined
+  );
 
   return {
     mode: 'regenerate',

@@ -454,6 +454,8 @@ CREATE INDEX IF NOT EXISTS idx_dil_req_room ON diligence_requests(org_id, deal_r
 CREATE INDEX IF NOT EXISTS idx_founder_inv_room ON founder_portal_invites(org_id, deal_room_id);
 CREATE INDEX IF NOT EXISTS idx_port_met_co ON portfolio_metrics(org_id, portfolio_company_id);
 CREATE INDEX IF NOT EXISTS idx_mon_ev_thesis ON thesis_monitoring_events(org_id, thesis_id);
+CREATE INDEX IF NOT EXISTS idx_company_profiles_org_updated ON company_profiles(org_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_company_profiles_org_watchlist ON company_profiles(org_id, watchlist_status);
 
 INSERT INTO ascension_schema_migrations (version)
 VALUES ('0003_ascension_v4_intelligence')

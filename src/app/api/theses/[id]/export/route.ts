@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
+import { insertSingleAuditLogRow } from '@/lib/platform/store';
+import type { RequestPrincipal } from '@/lib/platform/types';
+import { sanitizeExportFilename } from '@/lib/platform/uploadGuard';
 import {
   exportThesisToDocx,
   exportThesisToPdf,
@@ -342,62 +346,98 @@ function buildThesisMarkdownExport(
   return lines.join('\n');
 }
 
-async function renderExportResponse(thesis: ThesisDocument, format: string): Promise<NextResponse> {
-  const safeSlug = (thesis.slug || thesis.id).replace(/[^a-z0-9_-]/gi, '-');
+async function logThesisExportAudit(
+  principal: RequestPrincipal,
+  thesis: ThesisDocument,
+  format: string,
+  fileName: string
+): Promise<void> {
+  await insertSingleAuditLogRow({
+    orgId: principal.orgId,
+    actorId: principal.userId,
+    actorRole: principal.role,
+    action: 'thesis.exported',
+    resourceType: 'investment_thesis',
+    resourceId: thesis.id,
+    details: {
+      format,
+      fileName,
+      version: thesis.version,
+      title: thesis.title,
+    },
+  });
+}
+
+async function renderExportResponse(
+  principal: RequestPrincipal,
+  thesis: ThesisDocument,
+  format: string
+): Promise<NextResponse> {
+  const safeSlug = sanitizeExportFilename(thesis.slug || thesis.id, 'thesis').toLowerCase();
 
   try {
     switch (format) {
       case 'pdf': {
         const buf = await exportThesisToPdf(thesis);
+        const fileName = `${safeSlug}-v${thesis.version}.pdf`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(new Uint8Array(buf), {
           status: 200,
           headers: {
             'Content-Type': 'application/pdf',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}.pdf"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
       }
       case 'docx': {
         const buf = await exportThesisToDocx(thesis);
+        const fileName = `${safeSlug}-v${thesis.version}.docx`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(new Uint8Array(buf), {
           status: 200,
           headers: {
             'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}.docx"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
       }
       case 'pptx': {
         const buf = await exportThesisToPptx(thesis);
+        const fileName = `${safeSlug}-v${thesis.version}.pptx`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(new Uint8Array(buf), {
           status: 200,
           headers: {
             'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}.pptx"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
       }
       case 'xlsx': {
         const buf = await exportThesisToXlsx(thesis);
+        const fileName = `${safeSlug}-v${thesis.version}-model.xlsx`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(new Uint8Array(buf), {
           status: 200,
           headers: {
             'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}-model.xlsx"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
       }
       case 'csv': {
         const csv = exportThesisUniverseCsv(thesis);
+        const fileName = `${safeSlug}-v${thesis.version}-universe.csv`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(csv, {
           status: 200,
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}-universe.csv"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
@@ -405,11 +445,13 @@ async function renderExportResponse(thesis: ThesisDocument, format: string): Pro
       case 'md':
       case 'markdown': {
         const md = buildThesisMarkdownExport(thesis, 'full');
+        const fileName = `${safeSlug}-v${thesis.version}.md`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(md, {
           status: 200,
           headers: {
             'Content-Type': 'text/markdown; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}.md"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
@@ -417,11 +459,13 @@ async function renderExportResponse(thesis: ThesisDocument, format: string): Pro
       case 'summary':
       case 'executive': {
         const md = buildThesisMarkdownExport(thesis, 'executive');
+        const fileName = `${safeSlug}-v${thesis.version}-executive-brief.md`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(md, {
           status: 200,
           headers: {
             'Content-Type': 'text/markdown; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}-executive-brief.md"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
@@ -431,11 +475,13 @@ async function renderExportResponse(thesis: ThesisDocument, format: string): Pro
           ...thesis,
           executiveExportSummary: buildExecutiveExportSummary(thesis),
         };
+        const fileName = `${safeSlug}-v${thesis.version}.json`;
+        await logThesisExportAudit(principal, thesis, format, fileName);
         return new NextResponse(JSON.stringify(payload, null, 2), {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${safeSlug}-v${thesis.version}.json"`,
+            'Content-Disposition': `attachment; filename="${fileName}"`,
             'Cache-Control': 'no-store',
           },
         });
@@ -467,7 +513,9 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid thesis ID.' }, { status: 400 });
   }
 
-  const format = (req.nextUrl.searchParams.get('format') || 'pdf').toLowerCase();
+  const searchParams =
+    req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
+  const format = (searchParams?.get('format') || 'pdf').toLowerCase();
   const principal = await resolvePrincipal(req);
 
   const thesis = await getOrgThesis(principal, cleanId);
@@ -475,13 +523,21 @@ export async function GET(
     return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
   }
 
-  return renderExportResponse(thesis, format);
+  return renderExportResponse(principal, thesis, format);
 }
 
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.reason || 'Forbidden cross-origin request.' },
+      { status: 403 }
+    );
+  }
+
   ensureThesisHandlersRegistered();
   const { id } = await context.params;
   const cleanId = (id ?? '').trim();
@@ -496,7 +552,9 @@ export async function POST(
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  const format = (body.format || req.nextUrl.searchParams.get('format') || 'pdf').toLowerCase();
+  const searchParams =
+    req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
+  const format = (body.format || searchParams?.get('format') || 'pdf').toLowerCase();
   const principal = await resolvePrincipal(req);
 
   let thesis = await getOrgThesis(principal, cleanId);
@@ -513,5 +571,5 @@ export async function POST(
     return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
   }
 
-  return renderExportResponse(thesis, format);
+  return renderExportResponse(principal, thesis, format);
 }

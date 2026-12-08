@@ -172,7 +172,9 @@ export function deriveEpistemicBreakdown(
     unknowns: 0,
   };
   for (const item of evidenceRegister ?? []) {
-    if (item.tag === 'V' || item.status === 'user_verified') {
+    // STRICT EPISTEMIC INTEGRITY: ONLY tag === 'V' counts as a primary verified fact.
+    // Never elevate [F] founder/company-reported or status === 'user_verified' non-[V] rows.
+    if (item.tag === 'V') {
       counts.verifiedFacts += 1;
     } else if (item.tag === 'S' || item.tag === 'F') {
       counts.estimates += 1;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { BreadcrumbCrumb } from '@/lib/navigation/routes';
 
@@ -276,7 +276,7 @@ export function EmptyState({
   );
 }
 
-/** Accessible hover/focus tooltip for collapsed sidebar items and compact controls */
+/** Accessible hover/focus tooltip positioned in fixed viewport coordinates (never clipped by overflow-y-auto nav) */
 export function HoverTooltip({
   label,
   disabled = false,
@@ -286,21 +286,50 @@ export function HoverTooltip({
   disabled?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!coords) return;
+    const dismiss = () => setCoords(null);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [coords]);
+
   if (disabled) return <>{children}</>;
+
+  const showTooltip = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const top = Math.max(18, Math.min(window.innerHeight - 18, rect.top + rect.height / 2));
+    setCoords({
+      top,
+      left: rect.right + 10,
+    });
+  };
+
+  const hideTooltip = () => setCoords(null);
+
   return (
     <div
+      ref={triggerRef}
       className="relative flex items-center"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
+      onMouseEnter={showTooltip}
+      onMouseLeave={hideTooltip}
+      onFocus={showTooltip}
+      onBlur={hideTooltip}
     >
       {children}
-      {open && (
+      {coords && (
         <span
           role="tooltip"
-          className="pointer-events-none absolute left-full ml-2.5 z-50 px-2.5 py-1 rounded-md bg-[#111318] text-white text-[11px] font-medium whitespace-nowrap shadow-md"
+          style={{ top: coords.top, left: coords.left }}
+          className="pointer-events-none fixed -translate-y-1/2 z-[70] px-2.5 py-1 rounded-md bg-[#111318] text-white text-[11px] font-medium whitespace-nowrap shadow-md"
         >
           {label}
         </span>

@@ -22,15 +22,20 @@ import {
   AlertCircle,
   Clock,
   Layers,
+  X,
 } from 'lucide-react';
 import type {
   CommercialChannelKey,
   CommercialChannelSpec,
+  CommercialSignalObservation,
   CommercialSignalProfile,
   SignalCategory,
+  SignalFreshness,
+  SignalNature,
   SignalObservationStatus,
 } from '@/lib/modules/commercialSignals';
 import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
+import { isSafeHttpUrl } from '@/lib/platform/uploadGuard';
 import type { CompanyIntelligenceProfileV4 } from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from '@/components/HomeWorkspaceView';
 
@@ -42,6 +47,9 @@ interface CommercialSignalRadarViewProps {
     ctx: CrossModuleLaunchContext
   ) => void;
 }
+
+const BENCHMARK_THESIS_ID = 'ref_indian_kids_toys_2026_12_02';
+const BENCHMARK_THESIS_TITLE = "Indian Kids' Toys (Benchmark)";
 
 const CATEGORY_LABELS: Record<SignalCategory, string> = {
   marketplace: 'Marketplaces',
@@ -66,6 +74,147 @@ const STATUS_STYLES: Record<SignalObservationStatus, { label: string; cls: strin
     cls: 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
   },
 };
+
+const FRESHNESS_STYLES: Record<SignalFreshness, { label: string; cls: string }> = {
+  fresh: {
+    label: 'Fresh',
+    cls: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]',
+  },
+  aging: {
+    label: 'Aging',
+    cls: 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]',
+  },
+  stale: {
+    label: 'Stale',
+    cls: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+  },
+};
+
+const SIGNAL_NATURE_META: Record<SignalNature, { label: string; cls: string }> = {
+  organic_demand: {
+    label: 'Organic Demand',
+    cls: 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]',
+  },
+  statutory_registry: {
+    label: 'Statutory Registry',
+    cls: 'bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]',
+  },
+  catalog_presence: {
+    label: 'Catalog Presence',
+    cls: 'bg-[#F4F2EC] text-[#3F3F46] border-[#E2DFD7]',
+  },
+  paid_acquisition: {
+    label: 'Paid Ads (Non-Organic)',
+    cls: 'bg-[#FEF3C7] text-[#92400E] border-[#FDE68A]',
+  },
+  pr_self_reported: {
+    label: 'PR / Weak Proxy',
+    cls: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+  },
+};
+
+function computeClientObservationFreshness(
+  obs: Pick<CommercialSignalObservation, 'observedAt' | 'category' | 'channel'>
+): SignalFreshness {
+  const ts = Date.parse(obs.observedAt);
+  if (Number.isNaN(ts)) return 'stale';
+  const ageDays = Math.max(0, (Date.now() - ts) / 86_400_000);
+  let freshMax = 45;
+  let agingMax = 90;
+  if (
+    obs.category === 'qcommerce' ||
+    obs.category === 'brand_activity' ||
+    obs.channel === 'meta_ad_library'
+  ) {
+    freshMax = 30;
+    agingMax = 60;
+  } else if (obs.category === 'regulatory_corporate') {
+    freshMax = 180;
+    agingMax = 365;
+  }
+  if (ageDays <= freshMax) return 'fresh';
+  if (ageDays <= agingMax) return 'aging';
+  return 'stale';
+}
+
+function inferClientSignalNature(obs: CommercialSignalObservation): SignalNature {
+  if (obs.signalNature) return obs.signalNature;
+  if (obs.channel === 'meta_ad_library') return 'paid_acquisition';
+  if (obs.category === 'regulatory_corporate') return 'statutory_registry';
+  if (obs.category === 'consumer_response') return 'organic_demand';
+  if (obs.origin === 'analyst_verified_manual') {
+    const combined = `${obs.evidenceMetric || ''} ${obs.summary}`.toLowerCase();
+    if (
+      /\b(rating|review|reviews|repeat|bestseller|best[- ]seller|rank|velocity|orders?|stockout|out of stock)\b|★/.test(
+        combined
+      )
+    ) {
+      return 'organic_demand';
+    }
+    return 'catalog_presence';
+  }
+  return obs.confidence === 'low' ? 'pr_self_reported' : 'catalog_presence';
+}
+
+/**
+ * Mirrors selectAuthoritativeChannelObservation from @/lib/modules/commercialSignals
+ * (kept pure here so this 'use client' component never imports server-only DB modules).
+ * Used uniformly across sidebar counts, side-by-side comparison, summary strip & cards.
+ */
+function selectAuthoritativeChannelObservation(
+  observations: CommercialSignalObservation[],
+  channel: CommercialChannelKey
+): CommercialSignalObservation | undefined {
+  const channelObs = observations
+    .filter((o) => o.channel === channel)
+    .sort((a, b) => (Date.parse(b.observedAt) || 0) - (Date.parse(a.observedAt) || 0));
+
+  if (channelObs.length === 0) return undefined;
+
+  const latestManual = channelObs.find((o) => o.origin === 'analyst_verified_manual');
+  const latestAuto = channelObs.find((o) => o.origin !== 'analyst_verified_manual');
+
+  let chosen: CommercialSignalObservation;
+  if (latestManual && computeClientObservationFreshness(latestManual) !== 'stale') {
+    if (!latestAuto) {
+      chosen = latestManual;
+    } else if (
+      latestAuto.status === 'not_found_publicly' ||
+      latestAuto.status === 'unavailable_needs_access'
+    ) {
+      chosen = latestManual;
+    } else if (latestManual.status === 'observed') {
+      chosen = latestManual;
+    } else {
+      chosen =
+        (Date.parse(latestAuto.observedAt) || 0) > (Date.parse(latestManual.observedAt) || 0)
+          ? latestAuto
+          : latestManual;
+    }
+  } else {
+    const newest = channelObs[0];
+    if (newest.status === 'unavailable_needs_access') {
+      const priorObserved = channelObs.find(
+        (o) => o.status === 'observed' && computeClientObservationFreshness(o) !== 'stale'
+      );
+      chosen = priorObserved ?? newest;
+    } else {
+      chosen = newest;
+    }
+  }
+
+  return {
+    ...chosen,
+    signalNature: inferClientSignalNature(chosen),
+    freshness: chosen.freshness ?? computeClientObservationFreshness(chosen),
+  };
+}
+
+function resolveThesisTitle(thesisId: string, orgTheses: ThesisSummaryCard[]): string {
+  if (thesisId === BENCHMARK_THESIS_ID) return BENCHMARK_THESIS_TITLE;
+  const match = orgTheses.find((t) => t.id === thesisId);
+  return match?.title || thesisId;
+}
 
 export function CommercialSignalRadarView({
   launchContext,
@@ -93,6 +242,7 @@ export function CommercialSignalRadarView({
   const [showManualForm, setShowManualForm] = useState(false);
   const [obsChannel, setObsChannel] = useState<CommercialChannelKey>('blinkit');
   const [obsStatus, setObsStatus] = useState<SignalObservationStatus>('observed');
+  const [obsSignalNature, setObsSignalNature] = useState<SignalNature>('organic_demand');
   const [obsMetric, setObsMetric] = useState('');
   const [obsSummary, setObsSummary] = useState('');
   const [obsSourceName, setObsSourceName] = useState('');
@@ -101,6 +251,7 @@ export function CommercialSignalRadarView({
   const [savingObs, setSavingObs] = useState(false);
 
   const [linkThesisId, setLinkThesisId] = useState(launchContext?.thesisId ?? '');
+  const [linkingThesis, setLinkingThesis] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -110,7 +261,13 @@ export function CommercialSignalRadarView({
         fetch('/api/commercial-signals', { cache: 'no-store' }),
         fetch('/api/companies/profiles', { cache: 'no-store' }),
       ]);
-      if (sigRes.ok) {
+      if (!sigRes.ok) {
+        const errJson = await sigRes.json().catch(() => ({}));
+        setNotice({
+          tone: 'err',
+          text: errJson.error || `Failed to load commercial signal profiles (HTTP ${sigRes.status}).`,
+        });
+      } else {
         const data = await sigRes.json();
         const list = Array.isArray(data.profiles) ? (data.profiles as CommercialSignalProfile[]) : [];
         setProfiles(list);
@@ -146,6 +303,17 @@ export function CommercialSignalRadarView({
     if (launchContext?.thesisId) setLinkThesisId(launchContext.thesisId);
   }, [launchContext?.companyId, launchContext?.companyName, launchContext?.thesisId]);
 
+  // Keep sensible default signalNature when switching manual channel
+  useEffect(() => {
+    if (obsChannel === 'meta_ad_library') {
+      setObsSignalNature('paid_acquisition');
+    } else if (['mca_roc', 'fssai', 'bis', 'ip_india'].includes(obsChannel)) {
+      setObsSignalNature('statutory_registry');
+    } else {
+      setObsSignalNature('organic_demand');
+    }
+  }, [obsChannel]);
+
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return profiles;
@@ -162,24 +330,69 @@ export function CommercialSignalRadarView({
     [profiles, selectedCompanyId, filteredProfiles]
   );
 
-  const latestByChannel = useMemo(() => {
-    const map = new Map<CommercialChannelKey, CommercialSignalProfile['observations'][number]>();
-    for (const obs of selectedProfile?.observations ?? []) {
-      const prev = map.get(obs.channel);
-      if (!prev || obs.observedAt >= prev.observedAt) map.set(obs.channel, obs);
+  const authoritativeByChannel = useMemo(() => {
+    const map = new Map<CommercialChannelKey, CommercialSignalObservation>();
+    if (!selectedProfile) return map;
+    for (const ch of channels) {
+      const auth = selectAuthoritativeChannelObservation(selectedProfile.observations, ch.key);
+      if (auth) map.set(ch.key, auth);
     }
     return map;
-  }, [selectedProfile]);
+  }, [selectedProfile, channels]);
+
+  const selectedStats = useMemo(() => {
+    const authoritative = Array.from(authoritativeByChannel.values());
+    const observed = authoritative.filter((o) => o.status === 'observed');
+    const verifiedManualCount = observed.filter(
+      (o) => o.origin === 'analyst_verified_manual'
+    ).length;
+    const organicObservedCount = observed.filter(
+      (o) => inferClientSignalNature(o) === 'organic_demand'
+    ).length;
+    const statutoryObservedCount = observed.filter(
+      (o) => inferClientSignalNature(o) === 'statutory_registry'
+    ).length;
+    const publicProxyCount = observed.filter((o) => {
+      const nature = inferClientSignalNature(o);
+      return (
+        nature === 'paid_acquisition' ||
+        nature === 'pr_self_reported' ||
+        (o.origin === 'live_public_scan' && nature === 'catalog_presence')
+      );
+    }).length;
+    return {
+      observedCount: observed.length,
+      verifiedManualCount,
+      organicObservedCount,
+      statutoryObservedCount,
+      publicProxyCount,
+    };
+  }, [authoritativeByChannel]);
 
   const filteredChannels = useMemo(
     () => (categoryFilter === 'all' ? channels : channels.filter((c) => c.category === categoryFilter)),
     [channels, categoryFilter]
   );
 
-  async function handleRunScan(target?: { companyId?: string; companyName: string; sector?: string; websiteUrl?: string }) {
+  async function handleRunScan(target?: {
+    companyId?: string;
+    companyName: string;
+    sector?: string;
+    websiteUrl?: string;
+    channels?: CommercialChannelKey[];
+    expectedVersion?: number;
+  }) {
     const name = (target?.companyName ?? scanName).trim();
     if (!name) {
       setNotice({ tone: 'warn', text: 'Enter a consumer brand or startup name to scan.' });
+      return;
+    }
+    const candidateWebsite = (target?.websiteUrl ?? scanWebsite).trim();
+    if (candidateWebsite && !isSafeHttpUrl(candidateWebsite)) {
+      setNotice({
+        tone: 'err',
+        text: 'Website URL must be a valid http:// or https:// address.',
+      });
       return;
     }
     setScanning(true);
@@ -190,27 +403,36 @@ export function CommercialSignalRadarView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'scan',
-          companyId: target?.companyId ?? (name === launchContext?.companyName ? launchContext.companyId : undefined),
+          companyId:
+            target?.companyId ??
+            (name === launchContext?.companyName ? launchContext.companyId : undefined),
           companyName: name,
           sector: target?.sector ?? scanSector,
-          websiteUrl: target?.websiteUrl ?? (scanWebsite.trim() || undefined),
+          websiteUrl: candidateWebsite || undefined,
           thesisId: linkThesisId || undefined,
+          channels: target?.channels,
+          expectedVersion: target?.expectedVersion,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice({ tone: 'err', text: json.error || 'Commercial scan failed.' });
+        setNotice({ tone: 'err', text: json.error || `Commercial scan failed (HTTP ${res.status}).` });
         return;
       }
       const prof = json.profile as CommercialSignalProfile;
       setProfiles((prev) => [prof, ...prev.filter((p) => p.companyId !== prof.companyId)]);
       setSelectedCompanyId(prof.companyId);
-      const observedCnt = prof.observations
-        .slice(0, 11)
-        .filter((o) => o.status === 'observed').length;
+      const scannedCount =
+        typeof json.scannedChannelsCount === 'number'
+          ? json.scannedChannelsCount
+          : target?.channels?.length ?? channels.length ?? 11;
+      const observedInScan =
+        typeof json.observedInScanCount === 'number'
+          ? json.observedInScanCount
+          : prof.observations.slice(0, scannedCount).filter((o) => o.status === 'observed').length;
       setNotice({
         tone: 'ok',
-        text: `Scanned ${prof.companyName} across 11 India consumer channels (${observedCnt} public observations indexed · Tavily: ${json.providerStatus?.tavily ?? 'checked'}, Exa: ${json.providerStatus?.exa ?? 'checked'}).`,
+        text: `Scanned ${prof.companyName} across ${scannedCount} channel(s) (${observedInScan} brand-verified public match(es) · Tavily: ${json.providerStatus?.tavily ?? 'checked'}, Exa: ${json.providerStatus?.exa ?? 'checked'}).`,
       });
     } catch {
       setNotice({ tone: 'err', text: 'Network error running commercial signal scan.' });
@@ -225,6 +447,14 @@ export function CommercialSignalRadarView({
       setNotice({ tone: 'warn', text: 'Select or enter a company first.' });
       return;
     }
+    const cleanSourceUrl = obsSourceUrl.trim();
+    if (cleanSourceUrl && !isSafeHttpUrl(cleanSourceUrl)) {
+      setNotice({
+        tone: 'err',
+        text: 'Source URL must be a valid http:// or https:// link.',
+      });
+      return;
+    }
     setSavingObs(true);
     setNotice(null);
     try {
@@ -237,18 +467,22 @@ export function CommercialSignalRadarView({
           companyName: selectedProfile?.companyName || scanName.trim(),
           channel: obsChannel,
           status: obsStatus,
+          signalNature: obsSignalNature,
           summary: obsSummary.trim(),
           evidenceMetric: obsMetric.trim() || undefined,
           sourceName: obsSourceName.trim() || 'Primary Analyst Check',
-          sourceUrl: obsSourceUrl.trim() || undefined,
+          sourceUrl: cleanSourceUrl || undefined,
           confidence: obsConfidence,
           thesisId: linkThesisId || undefined,
           expectedVersion: selectedProfile?.version,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice({ tone: 'err', text: json.error || 'Could not log observation.' });
+        setNotice({
+          tone: 'err',
+          text: json.error || `Could not log observation (HTTP ${res.status}).`,
+        });
         return;
       }
       const prof = json.profile as CommercialSignalProfile;
@@ -268,6 +502,8 @@ export function CommercialSignalRadarView({
 
   async function handleLinkThesis() {
     if (!selectedProfile || !linkThesisId) return;
+    setLinkingThesis(true);
+    setNotice(null);
     try {
       const res = await fetch('/api/commercial-signals', {
         method: 'POST',
@@ -276,30 +512,80 @@ export function CommercialSignalRadarView({
           action: 'link_thesis',
           companyId: selectedProfile.companyId,
           thesisId: linkThesisId,
+          expectedVersion: selectedProfile.version,
         }),
       });
-      const json = await res.json();
-      if (res.ok && json.profile) {
-        const prof = json.profile as CommercialSignalProfile;
-        setProfiles((prev) => prev.map((p) => (p.companyId === prof.companyId ? prof : p)));
-        setNotice({ tone: 'ok', text: `Linked ${prof.companyName} to thesis ${linkThesisId}.` });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.profile) {
+        setNotice({ tone: 'err', text: json.error || `Failed to link thesis (HTTP ${res.status}).` });
+        return;
       }
+      const prof = json.profile as CommercialSignalProfile;
+      setProfiles((prev) => prev.map((p) => (p.companyId === prof.companyId ? prof : p)));
+      setNotice({
+        tone: 'ok',
+        text: `Linked ${prof.companyName} to "${resolveThesisTitle(linkThesisId, orgTheses)}".`,
+      });
     } catch {
-      setNotice({ tone: 'err', text: 'Failed to link thesis.' });
+      setNotice({ tone: 'err', text: 'Network error linking thesis.' });
+    } finally {
+      setLinkingThesis(false);
+    }
+  }
+
+  async function handleUnlinkThesis(thesisId: string) {
+    if (!selectedProfile) return;
+    setLinkingThesis(true);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/commercial-signals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'unlink_thesis',
+          companyId: selectedProfile.companyId,
+          thesisId,
+          expectedVersion: selectedProfile.version,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.profile) {
+        setNotice({
+          tone: 'err',
+          text: json.error || `Failed to unlink thesis (HTTP ${res.status}).`,
+        });
+        return;
+      }
+      const prof = json.profile as CommercialSignalProfile;
+      setProfiles((prev) => prev.map((p) => (p.companyId === prof.companyId ? prof : p)));
+      setNotice({
+        tone: 'ok',
+        text: `Unlinked "${resolveThesisTitle(thesisId, orgTheses)}" from ${prof.companyName}.`,
+      });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error unlinking thesis.' });
+    } finally {
+      setLinkingThesis(false);
     }
   }
 
   function toggleCompare(companyId: string) {
     setCompareIds((prev) => {
       if (prev.includes(companyId)) return prev.filter((x) => x !== companyId);
-      if (prev.length >= 2) return [prev[1], companyId];
+      if (prev.length >= 4) {
+        setNotice({ tone: 'warn', text: 'Side-by-side comparison supports up to 4 brands at once.' });
+        return prev;
+      }
       return [...prev, companyId];
     });
   }
 
-  const observedCountForSelected = useMemo(
-    () => Array.from(latestByChannel.values()).filter((o) => o.status === 'observed').length,
-    [latestByChannel]
+  const comparedProfiles = useMemo(
+    () =>
+      compareIds
+        .map((id) => profiles.find((p) => p.companyId === id))
+        .filter((p): p is CommercialSignalProfile => Boolean(p)),
+    [compareIds, profiles]
   );
 
   return (
@@ -316,7 +602,7 @@ export function CommercialSignalRadarView({
               Commercial Signal Radar
             </h1>
             <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
-              Verify whether an Indian consumer brand shows genuine shelf, quick-commerce, ad and statutory traction — with exact source provenance, observation timestamps, confidence and explicit limitations. Zero fabricated marketplace metrics.
+              Verify whether an Indian consumer brand shows genuine shelf, quick-commerce, ad and statutory traction — with strict brand-entity matching, verified organic vs paid/PR proxy separation, freshness decay, and explicit limitations.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -331,27 +617,45 @@ export function CommercialSignalRadarView({
 
         {/* Scan New / Existing Brand Bar */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]">
-          <input
-            type="text"
-            value={scanName}
-            onChange={(e) => setScanName(e.target.value)}
-            placeholder="Brand or startup name (e.g. Skillmatics, Smartivity, Whole Truth)..."
-            className="lg:col-span-4 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
-          />
-          <input
-            type="text"
-            value={scanSector}
-            onChange={(e) => setScanSector(e.target.value)}
-            placeholder="Category / sector"
-            className="lg:col-span-3 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
-          />
-          <input
-            type="url"
-            value={scanWebsite}
-            onChange={(e) => setScanWebsite(e.target.value)}
-            placeholder="Website URL (optional)"
-            className="lg:col-span-3 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
-          />
+          <div className="lg:col-span-4">
+            <label htmlFor="csr-scan-name" className="sr-only">
+              Brand or startup name
+            </label>
+            <input
+              id="csr-scan-name"
+              type="text"
+              value={scanName}
+              onChange={(e) => setScanName(e.target.value)}
+              placeholder="Brand or startup name (e.g. Skillmatics, Smartivity, Whole Truth)..."
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label htmlFor="csr-scan-sector" className="sr-only">
+              Category or sector
+            </label>
+            <input
+              id="csr-scan-sector"
+              type="text"
+              value={scanSector}
+              onChange={(e) => setScanSector(e.target.value)}
+              placeholder="Category / sector"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label htmlFor="csr-scan-website" className="sr-only">
+              Website URL (optional)
+            </label>
+            <input
+              id="csr-scan-website"
+              type="url"
+              value={scanWebsite}
+              onChange={(e) => setScanWebsite(e.target.value)}
+              placeholder="Website URL (https://..., optional)"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+            />
+          </div>
           <button
             type="button"
             disabled={scanning}
@@ -398,6 +702,7 @@ export function CommercialSignalRadarView({
 
       {notice && (
         <div
+          role="status"
           className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
             notice.tone === 'ok'
               ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
@@ -413,65 +718,144 @@ export function CommercialSignalRadarView({
         </div>
       )}
 
-      {/* Side-by-Side Commercial Comparison Bar when 2 brands selected */}
-      {compareIds.length === 2 && (() => {
-        const pair = compareIds
-          .map((id) => profiles.find((p) => p.companyId === id))
-          .filter((p): p is CommercialSignalProfile => Boolean(p));
-        if (pair.length !== 2) return null;
-        return (
-          <section className="rounded-2xl bg-white border border-[#111318]/25 p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
-                Commercial Signal Comparison — {pair[0].companyName} vs {pair[1].companyName}
-              </div>
-              <button
-                type="button"
-                onClick={() => setCompareIds([])}
-                className="text-xs text-[#71717A] hover:text-[#111318]"
-              >
-                Clear
-              </button>
+      {/* Pending Comparison Tray (1 brand selected) */}
+      {comparedProfiles.length === 1 && (
+        <section className="rounded-2xl bg-[#FAF9F6] border border-[#D4D4D8] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-[#111318]">
+            <span className="font-mono text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-[#111318] text-white">
+              Compare Tray (1/4)
+            </span>
+            <span>
+              <strong>{comparedProfiles[0].companyName}</strong> queued — click <strong>Compare</strong> on 1 to 3 more brands to inspect side-by-side signals.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCompareIds([])}
+            className="text-xs text-[#71717A] hover:text-[#111318] underline"
+          >
+            Clear Tray
+          </button>
+        </section>
+      )}
+
+      {/* Side-by-Side Commercial Comparison Table (2-4 brands) */}
+      {comparedProfiles.length >= 2 && (
+        <section className="rounded-2xl bg-white border border-[#111318]/25 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+              Commercial Signal Comparison ({comparedProfiles.length}/4 Brands) —{' '}
+              {comparedProfiles.map((p) => p.companyName).join(' vs ')}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E6E4DE] font-mono text-[10px] uppercase text-[#71717A]">
-                    <th className="py-2 pr-3">Channel</th>
-                    <th className="py-2 px-3">{pair[0].companyName}</th>
-                    <th className="py-2 pl-3">{pair[1].companyName}</th>
+            <button
+              type="button"
+              onClick={() => setCompareIds([])}
+              className="text-xs text-[#71717A] hover:text-[#111318]"
+            >
+              Clear All
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#E6E4DE] font-mono text-[10px] uppercase text-[#71717A]">
+                  <th className="py-2 pr-3 min-w-[140px]">Channel</th>
+                  {comparedProfiles.map((brand) => (
+                    <th key={brand.companyId} className="py-2 px-3 min-w-[200px]">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[#111318] font-semibold truncate">{brand.companyName}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleCompare(brand.companyId)}
+                          aria-label={`Remove ${brand.companyName} from comparison`}
+                          className="p-0.5 rounded hover:bg-[#F4F4F5] text-[#71717A] hover:text-[#111318]"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0EEE8]">
+                {channels.map((ch) => (
+                  <tr key={ch.key} className="align-top">
+                    <td className="py-2.5 pr-3">
+                      <div className="font-medium text-[#111318]">{ch.label}</div>
+                      <div className="font-mono text-[9.5px] uppercase text-[#71717A]">
+                        {CATEGORY_LABELS[ch.category]}
+                      </div>
+                    </td>
+                    {comparedProfiles.map((brand) => {
+                      const obs = selectAuthoritativeChannelObservation(brand.observations, ch.key);
+                      if (!obs) {
+                        return (
+                          <td key={brand.companyId} className="py-2.5 px-3 text-[#71717A]">
+                            Not scanned
+                          </td>
+                        );
+                      }
+                      const st = STATUS_STYLES[obs.status];
+                      const fr = FRESHNESS_STYLES[obs.freshness ?? computeClientObservationFreshness(obs)];
+                      const nature = SIGNAL_NATURE_META[inferClientSignalNature(obs)];
+                      const safeHref = obs.sourceUrl && isSafeHttpUrl(obs.sourceUrl) ? obs.sourceUrl : null;
+                      return (
+                        <td key={brand.companyId} className="py-2.5 px-3 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold ${st.cls}`}>
+                              {st.label}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${fr.cls}`}>
+                              {fr.label}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px] text-[#52525B]">
+                            <span>{obs.origin === 'analyst_verified_manual' ? 'Analyst Verified' : 'Public Scan'}</span>
+                            <span>·</span>
+                            <span>Conf: {obs.confidence.toUpperCase()}</span>
+                          </div>
+                          {obs.status === 'observed' && (
+                            <span className={`inline-block px-1.5 py-0.5 rounded border font-mono text-[9px] ${nature.cls}`}>
+                              {nature.label}
+                            </span>
+                          )}
+                          {obs.evidenceMetric && (
+                            <div className="font-mono text-[10.5px] font-semibold text-[#0F766E]">
+                              {obs.evidenceMetric}
+                            </div>
+                          )}
+                          {safeHref && (
+                            <a
+                              href={safeHref}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="inline-flex items-center gap-0.5 text-[10.5px] text-[#1D4ED8] hover:underline"
+                            >
+                              Source <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F0EEE8]">
-                  {channels.map((ch) => {
-                    const o0 = pair[0].observations.find((o) => o.channel === ch.key);
-                    const o1 = pair[1].observations.find((o) => o.channel === ch.key);
-                    return (
-                      <tr key={ch.key}>
-                        <td className="py-2 pr-3 font-medium text-[#111318]">{ch.label}</td>
-                        <td className="py-2 px-3 text-[#3F3F46]">
-                          {o0 ? `${STATUS_STYLES[o0.status].label}${o0.evidenceMetric ? ` · ${o0.evidenceMetric}` : ''}` : 'Not scanned'}
-                        </td>
-                        <td className="py-2 pl-3 text-[#3F3F46]">
-                          {o1 ? `${STATUS_STYLES[o1.status].label}${o1.evidenceMetric ? ` · ${o1.evidenceMetric}` : ''}` : 'Not scanned'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        );
-      })()}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Main Split: Tracked Brands Directory + Commercial Signal Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Directory */}
         <aside className="lg:col-span-4 rounded-2xl bg-white border border-[#E6E4DE] p-4 space-y-3">
           <div className="relative">
+            <label htmlFor="csr-filter-brands" className="sr-only">
+              Filter scanned brands
+            </label>
             <Search className="h-3.5 w-3.5 text-[#71717A] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
+              id="csr-filter-brands"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -494,24 +878,29 @@ export function CommercialSignalRadarView({
             <div className="space-y-2 max-h-[640px] overflow-y-auto pr-0.5">
               {filteredProfiles.map((prof) => {
                 const isSelected = prof.companyId === selectedProfile?.companyId;
-                const obsLatest = new Map<string, SignalObservationStatus>();
-                for (const o of prof.observations) {
-                  if (!obsLatest.has(o.channel)) obsLatest.set(o.channel, o.status);
-                }
-                const obsCnt = Array.from(obsLatest.values()).filter((s) => s === 'observed').length;
+                const authoritativeList = channels
+                  .map((ch) => selectAuthoritativeChannelObservation(prof.observations, ch.key))
+                  .filter((o): o is CommercialSignalObservation => Boolean(o));
+                const obsCnt = authoritativeList.filter((o) => o.status === 'observed').length;
+                const verifiedCnt = authoritativeList.filter(
+                  (o) => o.status === 'observed' && o.origin === 'analyst_verified_manual'
+                ).length;
                 const comparing = compareIds.includes(prof.companyId);
                 return (
                   <div
                     key={prof.companyId}
-                    onClick={() => setSelectedCompanyId(prof.companyId)}
-                    className={`rounded-xl border p-3 cursor-pointer transition ${
+                    className={`rounded-xl border p-3 transition ${
                       isSelected
                         ? 'bg-[#111318] text-white border-[#111318]'
                         : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCompanyId(prof.companyId)}
+                        className="min-w-0 flex-1 text-left focus:outline-none focus-visible:underline"
+                      >
                         <div className="text-xs font-semibold truncate">{prof.companyName}</div>
                         <div
                           className={`text-[10.5px] truncate mt-0.5 ${
@@ -520,13 +909,11 @@ export function CommercialSignalRadarView({
                         >
                           {prof.sector} · {prof.geography}
                         </div>
-                      </div>
+                      </button>
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleCompare(prof.companyId);
-                        }}
+                        onClick={() => toggleCompare(prof.companyId)}
+                        aria-pressed={comparing}
                         className={`px-2 py-0.5 rounded text-[10px] font-mono border shrink-0 ${
                           comparing
                             ? 'bg-[#0F766E] text-white border-[#0F766E]'
@@ -539,7 +926,10 @@ export function CommercialSignalRadarView({
                       </button>
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-current/10 font-mono text-[10px]">
-                      <span>{obsCnt}/11 channels observed</span>
+                      <span>
+                        {obsCnt}/{channels.length || 11} observed
+                        {verifiedCnt > 0 ? ` · ${verifiedCnt} verified` : ''}
+                      </span>
                       <span>{prof.observations.length} logs</span>
                     </div>
                   </div>
@@ -572,7 +962,7 @@ export function CommercialSignalRadarView({
                         {selectedProfile.companyName}
                       </h2>
                       <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[10.5px] font-semibold text-[#0F766E]">
-                        {observedCountForSelected}/11 Channels Observed
+                        {selectedStats.observedCount}/{channels.length || 11} Channels Observed
                       </span>
                       <span className="font-mono text-[10px] text-[#71717A]">
                         v{selectedProfile.version}
@@ -583,9 +973,44 @@ export function CommercialSignalRadarView({
                       {selectedProfile.lastScannedAt &&
                         ` · Last scanned ${selectedProfile.lastScannedAt.slice(0, 16).replace('T', ' ')} UTC`}
                     </p>
+                    {/* Epistemic Separation Strip: Verified Manual / Organic vs Weak Proxies */}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 font-mono text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46]">
+                        Analyst Verified: {selectedStats.verifiedManualCount}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#0F766E]">
+                        Organic Demand: {selectedStats.organicObservedCount}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF]">
+                        Statutory: {selectedStats.statutoryObservedCount}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
+                        Public Proxies / Paid / PR: {selectedStats.publicProxyCount}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {categoryFilter !== 'all' && filteredChannels.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={scanning}
+                        onClick={() =>
+                          void handleRunScan({
+                            companyId: selectedProfile.companyId,
+                            companyName: selectedProfile.companyName,
+                            sector: selectedProfile.sector,
+                            websiteUrl: selectedProfile.websiteUrl,
+                            channels: filteredChannels.map((c) => c.key),
+                            expectedVersion: selectedProfile.version,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
+                        Scan {CATEGORY_LABELS[categoryFilter]} ({filteredChannels.length})
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={scanning}
@@ -595,12 +1020,13 @@ export function CommercialSignalRadarView({
                           companyName: selectedProfile.companyName,
                           sector: selectedProfile.sector,
                           websiteUrl: selectedProfile.websiteUrl,
+                          expectedVersion: selectedProfile.version,
                         })
                       }
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[11px] font-medium text-[#111318]"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
-                      Re-Scan
+                      Re-Scan All
                     </button>
                     <button
                       type="button"
@@ -658,28 +1084,49 @@ export function CommercialSignalRadarView({
                       <FileOutput className="h-3.5 w-3.5 text-[#7C3AED]" />
                       Create IC Pack
                     </button>
-                    {selectedProfile.linkedThesisIds.map((tid) => (
-                      <button
-                        key={tid}
-                        type="button"
-                        onClick={() => onNavigateModule('reader', { thesisId: tid })}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8]"
-                      >
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                        Linked Thesis
-                      </button>
-                    ))}
+                    {selectedProfile.linkedThesisIds.map((tid) => {
+                      const title = resolveThesisTitle(tid, orgTheses);
+                      return (
+                        <span
+                          key={tid}
+                          className="inline-flex items-center rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onNavigateModule('reader', { thesisId: tid })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 hover:bg-[#DBEAFE] max-w-[220px]"
+                            title={title}
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{title}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={linkingThesis}
+                            onClick={() => void handleUnlinkThesis(tid)}
+                            aria-label={`Unlink thesis ${title}`}
+                            className="px-1.5 py-1.5 border-l border-[#BFDBFE] hover:bg-[#DBEAFE] text-[#1D4ED8] disabled:opacity-50"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
                   </div>
 
                   {/* Link to Thesis selector */}
                   <div className="flex items-center gap-1.5">
+                    <label htmlFor="csr-link-thesis" className="sr-only">
+                      Select thesis to link
+                    </label>
                     <select
+                      id="csr-link-thesis"
                       value={linkThesisId}
                       onChange={(e) => setLinkThesisId(e.target.value)}
                       className="px-2 py-1 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] text-[#111318] max-w-[180px]"
                     >
                       <option value="">Link to thesis...</option>
-                      <option value="ref_indian_kids_toys_2026_12_02">Indian Kids&apos; Toys (Benchmark)</option>
+                      <option value={BENCHMARK_THESIS_ID}>{BENCHMARK_THESIS_TITLE}</option>
                       {orgTheses.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.title.slice(0, 42)}
@@ -688,7 +1135,7 @@ export function CommercialSignalRadarView({
                     </select>
                     <button
                       type="button"
-                      disabled={!linkThesisId}
+                      disabled={!linkThesisId || linkingThesis}
                       onClick={() => void handleLinkThesis()}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white text-[11px] font-medium disabled:opacity-40 transition"
                     >
@@ -705,71 +1152,130 @@ export function CommercialSignalRadarView({
                     className="rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] p-4 space-y-3"
                   >
                     <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#111318]">
-                      Log Primary Analyst Commercial Observation (With Provenance)
+                      Log Primary Analyst Commercial Observation (Protected From Automated Overwrites)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div>
+                        <label htmlFor="csr-obs-channel" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Channel
+                        </label>
+                        <select
+                          id="csr-obs-channel"
+                          value={obsChannel}
+                          onChange={(e) => setObsChannel(e.target.value as CommercialChannelKey)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        >
+                          {channels.map((ch) => (
+                            <option key={ch.key} value={ch.key}>
+                              {ch.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="csr-obs-status" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Status
+                        </label>
+                        <select
+                          id="csr-obs-status"
+                          value={obsStatus}
+                          onChange={(e) => setObsStatus(e.target.value as SignalObservationStatus)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        >
+                          <option value="observed">Observed</option>
+                          <option value="not_found_publicly">Not Found</option>
+                          <option value="unavailable_needs_access">Unavailable / Gated</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="csr-obs-nature" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Signal Nature
+                        </label>
+                        <select
+                          id="csr-obs-nature"
+                          value={obsSignalNature}
+                          onChange={(e) => setObsSignalNature(e.target.value as SignalNature)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        >
+                          <option value="organic_demand">Organic Demand</option>
+                          <option value="catalog_presence">Catalog Presence</option>
+                          <option value="statutory_registry">Statutory Registry</option>
+                          <option value="paid_acquisition">Paid Acquisition (Ads)</option>
+                          <option value="pr_self_reported">PR / Self-Reported</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="csr-obs-confidence" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Confidence
+                        </label>
+                        <select
+                          id="csr-obs-confidence"
+                          value={obsConfidence}
+                          onChange={(e) => setObsConfidence(e.target.value as 'high' | 'medium' | 'low')}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        >
+                          <option value="high">High Confidence</option>
+                          <option value="medium">Medium Confidence</option>
+                          <option value="low">Low Confidence</option>
+                        </select>
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <select
-                        value={obsChannel}
-                        onChange={(e) => setObsChannel(e.target.value as CommercialChannelKey)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                      >
-                        {channels.map((ch) => (
-                          <option key={ch.key} value={ch.key}>
-                            {ch.label}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        value={obsStatus}
-                        onChange={(e) => setObsStatus(e.target.value as SignalObservationStatus)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                      >
-                        <option value="observed">Observed</option>
-                        <option value="not_found_publicly">Not Found</option>
-                        <option value="unavailable_needs_access">Unavailable / Gated</option>
-                      </select>
-                      <select
-                        value={obsConfidence}
-                        onChange={(e) => setObsConfidence(e.target.value as 'high' | 'medium' | 'low')}
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                      >
-                        <option value="high">High Confidence</option>
-                        <option value="medium">Medium Confidence</option>
-                        <option value="low">Low Confidence</option>
-                      </select>
+                      <div>
+                        <label htmlFor="csr-obs-source" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Source Provenance
+                        </label>
+                        <input
+                          id="csr-obs-source"
+                          type="text"
+                          required
+                          value={obsSourceName}
+                          onChange={(e) => setObsSourceName(e.target.value)}
+                          placeholder="e.g. Blinkit Koramangala app check"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="csr-obs-metric" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Observed Figure
+                        </label>
+                        <input
+                          id="csr-obs-metric"
+                          type="text"
+                          value={obsMetric}
+                          onChange={(e) => setObsMetric(e.target.value)}
+                          placeholder="e.g. 14 SKUs live, 4.4★ (1,200 reviews)"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="csr-obs-url" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                          Source URL (http/https)
+                        </label>
+                        <input
+                          id="csr-obs-url"
+                          type="url"
+                          value={obsSourceUrl}
+                          onChange={(e) => setObsSourceUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        />
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <input
-                        type="text"
+                    <div>
+                      <label htmlFor="csr-obs-summary" className="block text-[10px] font-mono uppercase text-[#52525B] mb-1">
+                        Observation Summary
+                      </label>
+                      <textarea
+                        id="csr-obs-summary"
                         required
-                        value={obsSourceName}
-                        onChange={(e) => setObsSourceName(e.target.value)}
-                        placeholder="Source (e.g. Blinkit Koramangala app check)"
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={obsMetric}
-                        onChange={(e) => setObsMetric(e.target.value)}
-                        placeholder="Observed figure (e.g. 14 SKUs live, 4.4★)"
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                      />
-                      <input
-                        type="url"
-                        value={obsSourceUrl}
-                        onChange={(e) => setObsSourceUrl(e.target.value)}
-                        placeholder="Source URL (optional)"
-                        className="px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
+                        rows={2}
+                        value={obsSummary}
+                        onChange={(e) => setObsSummary(e.target.value)}
+                        placeholder="Exact observation summary, SKU/pricing note, or regulatory license number verified..."
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
                       />
                     </div>
-                    <textarea
-                      required
-                      rows={2}
-                      value={obsSummary}
-                      onChange={(e) => setObsSummary(e.target.value)}
-                      placeholder="Exact observation summary, SKU/pricing note, or regulatory license number verified..."
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-xs"
-                    />
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
@@ -813,25 +1319,51 @@ export function CommercialSignalRadarView({
               {/* Channel-by-Channel Commercial Signal Cards */}
               <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {filteredChannels.map((ch) => {
-                  const obs = latestByChannel.get(ch.key);
+                  const obs = authoritativeByChannel.get(ch.key);
                   const st = obs ? STATUS_STYLES[obs.status] : STATUS_STYLES.unavailable_needs_access;
+                  const freshness = obs
+                    ? obs.freshness ?? computeClientObservationFreshness(obs)
+                    : null;
+                  const natureMeta = obs ? SIGNAL_NATURE_META[inferClientSignalNature(obs)] : null;
+                  const safeHref = obs?.sourceUrl && isSafeHttpUrl(obs.sourceUrl) ? obs.sourceUrl : null;
                   return (
                     <article
                       key={ch.key}
                       className="rounded-xl bg-white border border-[#E6E4DE] p-4 flex flex-col justify-between gap-2.5"
                     >
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="text-xs font-semibold text-[#111318]">{ch.label}</div>
                             <div className="font-mono text-[9.5px] uppercase text-[#71717A]">
                               {CATEGORY_LABELS[ch.category]}
                             </div>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${st.cls}`}>
-                            {st.label}
-                          </span>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <span className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${st.cls}`}>
+                              {st.label}
+                            </span>
+                            {freshness && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-medium ${FRESHNESS_STYLES[freshness].cls}`}
+                              >
+                                {FRESHNESS_STYLES[freshness].label}
+                              </span>
+                            )}
+                          </div>
                         </div>
+                        {obs && obs.status === 'observed' && natureMeta && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${natureMeta.cls}`}>
+                              {natureMeta.label}
+                            </span>
+                            {obs.origin === 'analyst_verified_manual' && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#0F766E] font-medium">
+                                <CheckCircle2 className="h-3 w-3" /> Analyst Verified
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {obs?.evidenceMetric && (
                           <div className="font-mono text-xs font-semibold text-[#0F766E] bg-[#ECFDF5]/60 border border-[#A7F3D0]/70 rounded-md px-2 py-1">
                             {obs.evidenceMetric}
@@ -848,11 +1380,11 @@ export function CommercialSignalRadarView({
                             Source: <strong className="text-[#3F3F46]">{obs?.sourceName || 'Pending'}</strong>
                             {obs && ` · Conf: ${obs.confidence.toUpperCase()}`}
                           </span>
-                          {obs?.sourceUrl && (
+                          {safeHref && (
                             <a
-                              href={obs.sourceUrl}
+                              href={safeHref}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noreferrer noopener"
                               className="inline-flex items-center gap-0.5 text-[#1D4ED8] hover:underline"
                             >
                               Verify <ExternalLink className="h-2.5 w-2.5" />
@@ -863,7 +1395,10 @@ export function CommercialSignalRadarView({
                           <div className="flex items-center gap-1 text-[10px]">
                             <Clock className="h-3 w-3 shrink-0" />
                             <span>
-                              {obs.observedAt.slice(0, 10)} · {obs.origin === 'analyst_verified_manual' ? 'Analyst Verified' : 'Public Scan'}
+                              Observed {obs.observedAt.slice(0, 10)}
+                              {obs.sourcePublishedAt ? ` · Source dated ${obs.sourcePublishedAt}` : ''}
+                              {' · '}
+                              {obs.origin === 'analyst_verified_manual' ? 'Analyst Verified' : 'Public Scan'}
                             </span>
                           </div>
                         )}
@@ -886,37 +1421,51 @@ export function CommercialSignalRadarView({
                   </div>
                 </div>
                 <div className="divide-y divide-[#F0EEE8] max-h-64 overflow-y-auto">
-                  {selectedProfile.observations.slice(0, 20).map((obs) => (
-                    <div key={obs.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-[#111318]">{obs.channelLabel}</span>
-                          <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${STATUS_STYLES[obs.status].cls}`}>
-                            {STATUS_STYLES[obs.status].label}
-                          </span>
-                          {obs.origin === 'analyst_verified_manual' && (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] text-[#0F766E] font-medium">
-                              <CheckCircle2 className="h-3 w-3" /> Verified
+                  {selectedProfile.observations.slice(0, 25).map((obs) => {
+                    const fr = FRESHNESS_STYLES[obs.freshness ?? computeClientObservationFreshness(obs)];
+                    const nature = SIGNAL_NATURE_META[inferClientSignalNature(obs)];
+                    const safeHref = obs.sourceUrl && isSafeHttpUrl(obs.sourceUrl) ? obs.sourceUrl : null;
+                    return (
+                      <div key={obs.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[#111318]">{obs.channelLabel}</span>
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${STATUS_STYLES[obs.status].cls}`}>
+                              {STATUS_STYLES[obs.status].label}
                             </span>
-                          )}
+                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${fr.cls}`}>
+                              {fr.label}
+                            </span>
+                            {obs.status === 'observed' && (
+                              <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] ${nature.cls}`}>
+                                {nature.label}
+                              </span>
+                            )}
+                            {obs.origin === 'analyst_verified_manual' && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-[#0F766E] font-medium">
+                                <CheckCircle2 className="h-3 w-3" /> Verified
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[#3F3F46] line-clamp-2">{obs.summary}</p>
+                          <div className="text-[10.5px] text-[#71717A]">
+                            {obs.sourceName} · Recorded by {obs.recordedBy} · {obs.observedAt.slice(0, 16).replace('T', ' ')} UTC
+                            {obs.sourcePublishedAt ? ` · Published ${obs.sourcePublishedAt}` : ''}
+                          </div>
                         </div>
-                        <p className="text-[#3F3F46] line-clamp-2">{obs.summary}</p>
-                        <div className="text-[10.5px] text-[#71717A]">
-                          {obs.sourceName} · Recorded by {obs.recordedBy} · {obs.observedAt.slice(0, 16).replace('T', ' ')} UTC
-                        </div>
+                        {safeHref && (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="shrink-0 text-[11px] text-[#1D4ED8] hover:underline"
+                          >
+                            Source ↗
+                          </a>
+                        )}
                       </div>
-                      {obs.sourceUrl && (
-                        <a
-                          href={obs.sourceUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="shrink-0 text-[11px] text-[#1D4ED8] hover:underline"
-                        >
-                          Source ↗
-                        </a>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             </>

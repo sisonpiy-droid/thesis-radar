@@ -29,6 +29,7 @@ import {
   VERIFIED_GOOGLE_MODELS,
 } from '../platform/openrouter';
 import {
+  applyMandateAndDevilsAdvocateVerdictGate,
   buildDevilsAdvocateReviewV5,
   runThesisAssassination,
 } from './assassinationEngine';
@@ -40,6 +41,7 @@ import {
 } from './financialLab';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
+import { evaluateResearchQualityGateV5 } from './researchQualityGateV5';
 import { classifyIndustryVerticalV4 } from './sourceRouterV4';
 import type {
   CurrencyCode,
@@ -1149,9 +1151,9 @@ function recomputeEpistemicBreakdown(
       verifiedFacts += 1;
     } else if (ev.tag === 'S' || ev.tag === 'F') {
       estimates += 1;
-    } else if (ev.tag === 'A') {
+    } else if (ev.tag === 'A' || ev.tag === 'H') {
       assumptions += 1;
-    } else if (ev.tag === 'I' || ev.tag === 'H') {
+    } else if (ev.tag === 'I') {
       opinions += 1;
     } else if (ev.tag === 'U') {
       unknowns += 1;
@@ -1372,18 +1374,14 @@ export async function ingestPrimaryDiligenceDocumentV5(
 
   const anyUeApplied = appliedVariables.some((v) => v.section === 'unit_economics');
   if (anyUeApplied) {
-    // If previously unpopulated and grossMarginPct arrived without netOrderValue, avoid 0-denominator collapse
-    if (wasUnpopulatedUe && nextUeInput.netOrderValue <= 0 && nextUeInput.grossMarginPct > 0) {
-      nextUeInput.netOrderValue = 1;
-    }
-    // If previously unpopulated and netOrderValue arrived without grossMarginPct, disclose transparently
-    if (wasUnpopulatedUe && nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct <= 0) {
-      nextUeInput.grossMarginPct = 100;
-    }
-    if (wasUnpopulatedUe && nextUeInput.ordersPerCustomer12m <= 0) {
+    // Never fabricate grossMarginPct: 100 when COGS/gross margin is absent — leave UE uncomputed/unknown until supplied
+    if (wasUnpopulatedUe && nextUeInput.ordersPerCustomer12m <= 0 && nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct > 0) {
       nextUeInput.ordersPerCustomer12m = 1;
     }
-    nextUeInput.assumptionDisclosure = `Recalibrated with [${epistemic.evidenceTag}] ${epistemic.epistemicClass} inputs from "${sourceLabel}" (${filename}) on ${nowIso.slice(0, 10)}.`;
+    nextUeInput.assumptionDisclosure =
+      nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct <= 0
+        ? `Ingested [${epistemic.evidenceTag}] ${epistemic.epistemicClass} partial unit inputs from "${sourceLabel}" (${filename}) on ${nowIso.slice(0, 10)}; grossMarginPct / COGS remains unknown (0%) so contribution margin is uncomputed until audited gross margin is provided.`
+        : `Recalibrated with [${epistemic.evidenceTag}] ${epistemic.epistemicClass} inputs from "${sourceLabel}" (${filename}) on ${nowIso.slice(0, 10)}.`;
   }
 
   // Market Sizing updates
@@ -1582,6 +1580,10 @@ export async function ingestPrimaryDiligenceDocumentV5(
     draft.v4ResearchPlan?.vertical ??
     classifyIndustryVerticalV4(draft.industry, draft.subSector);
 
+  const ueComputable =
+    nextUnitEconomics.input.netOrderValue > 0 && nextUnitEconomics.input.grossMarginPct > 0;
+  const msComputable = nextMarketSizing.input.baseMarketRetailValue > 0;
+
   const nextMandateAlignment = evaluateMandateAlignmentV5({
     industry: draft.industry,
     geography: draft.geography,
@@ -1589,20 +1591,20 @@ export async function ingestPrimaryDiligenceDocumentV5(
     archetype: draft.businessModelArchetype,
     fundParameters: draft.rubric.fundParameters,
     rubric: draft.rubric,
-    unitEconomics: nextUnitEconomics,
+    unitEconomics: ueComputable ? nextUnitEconomics : null,
     ventureReturns: nextVentureReturns,
     companies: draft.companies,
   });
 
-  const nextAssassination = await runThesisAssassination({
+  const rawAssassination = await runThesisAssassination({
     industry: draft.industry,
     geography: draft.geography,
     researchMode: draft.researchMode ?? 'deep_research',
     priorConviction: draft.executiveSummary.convictionLevel,
     researchPlan: draft.v4ResearchPlan,
     compiledModel: nextCompiledModel,
-    marketSizing: nextMarketSizing,
-    unitEconomics: nextUnitEconomics,
+    marketSizing: msComputable ? nextMarketSizing : null,
+    unitEconomics: ueComputable ? nextUnitEconomics : null,
     ventureReturns: nextVentureReturns,
     fundParameters: draft.rubric.fundParameters,
     retrievedSources: draft.v4ResearchExecution?.deduplication.canonicalItems ?? [],
@@ -1617,15 +1619,25 @@ export async function ingestPrimaryDiligenceDocumentV5(
     priorConviction: draft.executiveSummary.convictionLevel,
     researchPlan: draft.v4ResearchPlan,
     compiledModel: nextCompiledModel,
-    marketSizing: nextMarketSizing,
-    unitEconomics: nextUnitEconomics,
+    marketSizing: msComputable ? nextMarketSizing : null,
+    unitEconomics: ueComputable ? nextUnitEconomics : null,
     ventureReturns: nextVentureReturns,
     fundParameters: draft.rubric.fundParameters,
     retrievedSources: draft.v4ResearchExecution?.deduplication.canonicalItems ?? [],
-    assassination: nextAssassination,
+    assassination: rawAssassination,
     voiPlan: draft.v4InformationValue,
     companies: draft.companies,
     mandateAlignment: nextMandateAlignment,
+  });
+
+  // Apply canonical Mandate + Devil's Advocate Verdict Gate (NEVER bypass mandate exclusions/caps)
+  const {
+    effectiveVerdict: nextInvestabilityVerdict,
+    effectiveAssassination: nextAssassination,
+  } = applyMandateAndDevilsAdvocateVerdictGate({
+    assassination: rawAssassination,
+    mandateAlignment: nextMandateAlignment,
+    devilsAdvocate: nextDevilsAdvocate,
   });
 
   // Refresh v5ResearchDepth epistemic accounting if present
@@ -1647,6 +1659,7 @@ export async function ingestPrimaryDiligenceDocumentV5(
     ...draft,
     version: nextVersion,
     updatedAt: nowIso,
+    investabilityVerdict: nextInvestabilityVerdict,
     marketSizing: nextMarketSizing,
     unitEconomics: nextUnitEconomics,
     ventureReturns: nextVentureReturns,
@@ -1664,30 +1677,35 @@ export async function ingestPrimaryDiligenceDocumentV5(
     },
     executiveSummary: {
       ...draft.executiveSummary,
+      convictionLevel: nextAssassination.revisedConviction || draft.executiveSummary.convictionLevel,
       headlineMetricSummary: [
         {
           label: `${nextMarketSizing.input.horizonYear} Base Leader SOM`,
           value:
-            nextMarketSizing.input.baseMarketRetailValue > 0
+            msComputable
               ? `${sym}${baseSom.toLocaleString()} ${unit}`
               : 'UNKNOWN',
-          tag: nextMarketSizing.input.baseMarketRetailValue > 0 ? epistemic.evidenceTag : 'U',
+          tag: msComputable ? epistemic.evidenceTag : 'U',
         },
         {
           label: `Share of SAM for ${sym}${nextMarketSizing.input.targetBrandNetRevenue.toLocaleString()} ${unit}`,
           value:
-            nextMarketSizing.input.baseMarketRetailValue > 0
+            msComputable
               ? `${nextMarketSizing.scenarios[1].shareSamLikeForLikePct}% (Base LFL)`
               : 'UNKNOWN',
-          tag: nextMarketSizing.input.baseMarketRetailValue > 0 ? 'I' : 'U',
+          tag: msComputable ? 'I' : 'U',
         },
         {
           label: 'Pre-Marketing Contribution',
           value:
-            nextUnitEconomics.input.netOrderValue > 0
+            ueComputable
               ? `${nextUnitEconomics.contributionMarginPct}% (${sym}${nextUnitEconomics.contributionBeforeMarketing.toFixed(0)})`
               : 'UNKNOWN',
-          tag: anyUeApplied ? epistemic.evidenceTag : draft.executiveSummary.headlineMetricSummary[2]?.tag ?? 'A',
+          tag: ueComputable
+            ? anyUeApplied
+              ? epistemic.evidenceTag
+              : draft.executiveSummary.headlineMetricSummary[2]?.tag ?? 'A'
+            : 'U',
         },
         {
           label: `Weighted MOIC @ ${sym}${nextVentureReturns.input.entryPostMoney} ${unit}`,
@@ -1747,6 +1765,7 @@ export async function ingestPrimaryDiligenceDocumentV5(
     },
   ];
   updatedThesis.analystIcPrepPack = buildAnalystIcPrepPack(updatedThesis);
+  updatedThesis.v5QualityAudit = evaluateResearchQualityGateV5(updatedThesis);
 
   const beforeAfterDiff: PrimaryDocBeforeAfterDiffV5 = {
     beforeMoic,

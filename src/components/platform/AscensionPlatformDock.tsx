@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { clearSessionThesisCache } from '@/lib/navigation/sessionThesisCache';
 import {
   Activity,
@@ -75,6 +75,8 @@ interface AscensionPlatformDockProps {
   contextSummary?: string;
   uxLayer: UxLayer;
   onUxLayerChange: (layer: UxLayer) => void;
+  principal?: RequestPrincipal | null;
+  storageMode?: string;
   onPrincipalChange?: (principal: RequestPrincipal) => void;
   defaultCollapsed?: boolean;
 }
@@ -114,6 +116,8 @@ export function AscensionPlatformDock({
   contextSummary,
   uxLayer,
   onUxLayerChange,
+  principal: externalPrincipal,
+  storageMode: externalStorageMode,
   onPrincipalChange,
   defaultCollapsed = true,
 }: AscensionPlatformDockProps) {
@@ -121,8 +125,12 @@ export function AscensionPlatformDock({
   const [dockCollapsed, setDockCollapsed] = useState(defaultCollapsed);
   const [opsTab, setOpsTab] = useState<OpsSubTab>('runs');
 
-  const [principal, setPrincipal] = useState<RequestPrincipal | null>(null);
-  const [storageMode, setStorageMode] = useState<string>('durable-local-fs');
+  const hasExternalPrincipalProp = externalPrincipal !== undefined;
+  const [principal, setPrincipal] = useState<RequestPrincipal | null>(externalPrincipal ?? null);
+  const principalRef = useRef<RequestPrincipal | null>(principal);
+  principalRef.current = principal;
+  const [storageMode, setStorageMode] = useState<string>(externalStorageMode ?? 'durable-local-fs');
+  const dockOpsHydratedRef = useRef(false);
 
   // Assistant state
   const [assistantQuery, setAssistantQuery] = useState('');
@@ -186,6 +194,7 @@ export function AscensionPlatformDock({
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<OrgRole>('analyst');
   const [orgMembers, setOrgMembers] = useState<Array<{ userId: string; email: string; displayName: string; role: OrgRole; restrictedRoomIds: string[] }>>([]);
+  const [orgDirectoryRestricted, setOrgDirectoryRestricted] = useState(false);
   const [auditCount, setAuditCount] = useState<number>(0);
 
   const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
@@ -298,11 +307,13 @@ export function AscensionPlatformDock({
       const res = await fetch('/api/org');
       if (res.ok) {
         const data = (await res.json()) as {
-          members: Array<{ userId: string; email: string; displayName: string; role: OrgRole; restrictedRoomIds: string[] }>;
-          auditLogs: unknown[];
+          directoryRestricted?: boolean;
+          members?: Array<{ userId: string; email: string; displayName: string; role: OrgRole; restrictedRoomIds: string[] }>;
+          auditLogs?: unknown[];
         };
-        setOrgMembers(data.members);
-        setAuditCount(data.auditLogs.length);
+        setOrgDirectoryRestricted(Boolean(data.directoryRestricted));
+        setOrgMembers(Array.isArray(data.members) ? data.members : []);
+        setAuditCount(Array.isArray(data.auditLogs) ? data.auditLogs.length : 0);
       }
     } catch {
       // Ignore
@@ -310,10 +321,46 @@ export function AscensionPlatformDock({
   }, []);
 
   useEffect(() => {
-    void loadAuthMe();
-    void loadRuns();
-    void loadMonitors();
-  }, [loadAuthMe, loadRuns, loadMonitors]);
+    if (externalPrincipal !== undefined) {
+      setPrincipal(externalPrincipal);
+      if (externalPrincipal?.email) {
+        setLoginEmail((prev) => prev || externalPrincipal.email);
+      }
+    }
+  }, [externalPrincipal]);
+
+  useEffect(() => {
+    if (externalStorageMode) {
+      setStorageMode(externalStorageMode);
+    }
+  }, [externalStorageMode]);
+
+  // Lazy-load dock operational telemetry ONLY when the user expands the dock or opens a drawer
+  // (avoids firing redundant /api/auth/me, /api/control-plane/runs & /api/monitor/tick calls while collapsed).
+  useEffect(() => {
+    if (dockCollapsed && drawer === null) return;
+    if (!dockOpsHydratedRef.current) {
+      dockOpsHydratedRef.current = true;
+      if (!hasExternalPrincipalProp && !principalRef.current) {
+        void loadAuthMe();
+      }
+      if (drawer !== 'ops') {
+        void loadRuns();
+        void loadMonitors();
+      }
+    }
+  }, [dockCollapsed, drawer, hasExternalPrincipalProp, loadAuthMe, loadRuns, loadMonitors]);
+
+  useEffect(() => {
+    if (!drawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawer(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawer]);
 
   useEffect(() => {
     if (drawer === 'evidence') void loadEvidence(evidenceSearch);
@@ -323,8 +370,11 @@ export function AscensionPlatformDock({
       void loadOutcomes();
       void loadMonitors();
     }
-    if (drawer === 'org') void loadOrg();
-  }, [drawer, evidenceSearch, memoryQuery, memoryLayerFilter, loadEvidence, loadRuns, loadMemory, loadOutcomes, loadMonitors, loadOrg]);
+    if (drawer === 'org') {
+      if (!principalRef.current) void loadAuthMe();
+      void loadOrg();
+    }
+  }, [drawer, evidenceSearch, memoryQuery, memoryLayerFilter, loadAuthMe, loadEvidence, loadRuns, loadMemory, loadOutcomes, loadMonitors, loadOrg]);
 
   const handleAssistantSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1609,24 +1659,32 @@ export function AscensionPlatformDock({
                     <div className="space-y-3">
                       <div className={`rounded-xl border p-3 space-y-2 ${theme.cardBg} ${theme.borderColor}`}>
                         <div className="font-mono text-[10px] font-semibold uppercase">
-                          Organisation Members &amp; Restricted Room ACLs ({orgMembers.length})
+                          {orgDirectoryRestricted
+                            ? 'Organisation Members & Restricted Room ACLs'
+                            : `Organisation Members & Restricted Room ACLs (${orgMembers.length})`}
                         </div>
-                        {orgMembers.map((m) => (
-                          <div key={m.userId} className="flex items-center justify-between text-xs border-t pt-2 border-current/10">
-                            <div>
-                              <div className="font-semibold">{m.displayName}</div>
-                              <div className={`font-mono text-[10px] ${theme.mutedText}`}>{m.email}</div>
-                            </div>
-                            <div className="text-right">
-                              <span className="rounded bg-current/10 px-2 py-0.5 font-mono text-[10px] uppercase">{m.role}</span>
-                              {m.restrictedRoomIds.length > 0 && (
-                                <div className={`mt-0.5 font-mono text-[9px] ${theme.mutedText}`}>
-                                  Rooms: {m.restrictedRoomIds.length}
-                                </div>
-                              )}
-                            </div>
+                        {orgDirectoryRestricted ? (
+                          <div className={`border-t pt-2 border-current/10 text-xs ${theme.mutedText}`}>
+                            Member directory and audit records are restricted to authenticated Partner and Admin roles.
                           </div>
-                        ))}
+                        ) : (
+                          orgMembers.map((m) => (
+                            <div key={m.userId} className="flex items-center justify-between text-xs border-t pt-2 border-current/10">
+                              <div>
+                                <div className="font-semibold">{m.displayName}</div>
+                                <div className={`font-mono text-[10px] ${theme.mutedText}`}>{m.email}</div>
+                              </div>
+                              <div className="text-right">
+                                <span className="rounded bg-current/10 px-2 py-0.5 font-mono text-[10px] uppercase">{m.role}</span>
+                                {m.restrictedRoomIds.length > 0 && (
+                                  <div className={`mt-0.5 font-mono text-[9px] ${theme.mutedText}`}>
+                                    Rooms: {m.restrictedRoomIds.length}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        )}
                       </div>
 
                       <form onSubmit={handleInvite} className={`space-y-2 rounded-xl border p-3 ${theme.cardBg} ${theme.borderColor}`}>

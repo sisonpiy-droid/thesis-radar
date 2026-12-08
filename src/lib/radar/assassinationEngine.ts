@@ -46,6 +46,12 @@ import type {
   ThesisAssassinationReportV4,
 } from './v4Types';
 
+import {
+  applyMandateAndDevilsAdvocateVerdictGate,
+} from './mandateAlignmentV5';
+
+export { applyMandateAndDevilsAdvocateVerdictGate };
+
 export type {
   AssassinationChallengeV4,
   DevilsAdvocateQuestionV5,

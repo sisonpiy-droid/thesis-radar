@@ -97,6 +97,7 @@ interface HealthApiResponse {
     durableProduction?: boolean;
     warning?: string;
   };
+  geminiDirectConfigured?: boolean;
   openRouterConfigured?: boolean;
   openRouterDefaultModel?: string;
   sourceAdapters?: Array<{
@@ -645,7 +646,7 @@ export function HomeWorkspaceView({
         setIsStreaming(false);
       }
     },
-    [isStreaming, onOpenThesis, onThesisCreatedFromStream]
+    [isSauceActive, isStreaming, onOpenThesis, onThesisCreatedFromStream]
   );
 
   function handleFormSubmit(e: React.FormEvent) {
@@ -748,12 +749,11 @@ export function HomeWorkspaceView({
 
   const gatewayReadiness = useMemo(() => {
     if (!health) return { label: 'Connecting AI', dotCls: 'bg-[#A8A29E]' };
-    const anyHealth = health as unknown as Record<string, unknown>;
-    if (anyHealth.geminiDirectConfigured) {
-      return { label: 'Gemini AI Live', dotCls: 'bg-[#0F766E]' };
+    if (health.geminiDirectConfigured) {
+      return { label: 'Gemini Direct', dotCls: 'bg-[#0F766E]' };
     }
     if (health.openRouterConfigured) {
-      return { label: 'Gemini AI Live', dotCls: 'bg-[#0F766E]' };
+      return { label: 'OpenRouter Google', dotCls: 'bg-[#0F766E]' };
     }
     return { label: 'Deterministic Engine', dotCls: 'bg-[#78716C]' };
   }, [health]);
@@ -776,7 +776,6 @@ export function HomeWorkspaceView({
   }, [isStreaming, runStartedAtMs, nowTickMs, agentSteps]);
 
   const selectedAgent = SEVEN_AGENTS[selectedAgentIdx] ?? SEVEN_AGENTS[5];
-  const latestThesisForDiligence = orgTheses[0] ?? referenceCase;
   const refVerdict = getVerdictStyle(
     referenceCase.investabilityVerdict,
     referenceCase.convictionLevel
@@ -784,32 +783,32 @@ export function HomeWorkspaceView({
 
   return (
     <div className="max-w-[1060px] mx-auto pb-16 space-y-12">
-      {/* Active Sauce.vc Institutional Banner when Sauce Workspace is Selected */}
-      {isSauceActive && (
-        <div className="rounded-xl bg-[#240B26] text-white px-5 py-3.5 border border-[#3B153E] flex flex-wrap items-center justify-between gap-3 archival-rise">
-          <div className="flex flex-wrap items-center gap-3">
-            <SauceBrandMark tone="light" height={17} />
-            <span className="h-4 w-px bg-white/20" aria-hidden="true" />
-            <span className="text-xs text-white/90">
-              Active Fund Workspace · India-First Consumer Brands (₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · &gt;{SAUCE_MANDATE.brandGrossMarginMin}% GM)
-            </span>
-          </div>
-          {onOpenSauceDesk && (
-            <button
-              type="button"
-              onClick={onOpenSauceDesk}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium text-white transition"
-            >
-              <span>Open Sauce.vc Desk</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
-
       {/* 1. SERENE EDITORIAL HERO & SCULPTURAL FLOATING COMPOSER */}
       <section aria-label="Research command desk" className="pt-4 sm:pt-8 space-y-8">
         <div className="max-w-[780px] mx-auto text-center space-y-5">
+          {/* Calm single-line Sauce.vc context strip (deduplicated from sidebar dark switcher) */}
+          {isSauceActive && (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#2B0D2C]/[0.045] border border-[#2B0D2C]/15 text-[11px] text-[#3F3F46]">
+              <SauceBrandMark tone="dark" height={12} />
+              <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
+              <span className="font-mono text-[10.5px] text-[#52525B]">
+                India Consumer · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap
+              </span>
+              {onOpenSauceDesk && (
+                <>
+                  <span className="text-[#D6D3CC]" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={onOpenSauceDesk}
+                    className="inline-flex items-center gap-1 font-medium text-[#2B0D2C] hover:underline"
+                  >
+                    <span>Open Desk</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {/* Whisper-Quiet Live System Status Eyebrow (zero grey box) */}
           <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#71717A]">
             <button
@@ -970,7 +969,7 @@ export function HomeWorkspaceView({
                   <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isSauceActive ? 'bg-[#240B26]' : mandateStatusMeta.dotCls}`} />
                   <span className="truncate font-medium">
                     {isSauceActive
-                      ? 'Sauce.vc India Consumer Mandate'
+                      ? 'Sauce.vc Mandate'
                       : effectiveParams
                         ? (fundDna?.name || effectiveParams.fundName)
                         : 'Configure Fund DNA'}
@@ -1238,23 +1237,52 @@ export function HomeWorkspaceView({
           </p>
         </div>
 
-        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309] font-semibold">
-            2. What Needs Attention
+        <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2 flex flex-col justify-between">
+          <div className="space-y-2">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309] font-semibold">
+              2. What Needs Attention
+            </div>
+            <div className="text-sm font-semibold text-[#111318]">
+              {(() => {
+                if (orgTheses.length === 0) {
+                  return 'No private theses yet — start research or inspect the benchmark';
+                }
+                const needsVerify = orgTheses.filter(
+                  (t) => t.qualityReadiness && t.qualityReadiness !== 'ic_ready'
+                ).length;
+                if (needsVerify > 0) {
+                  return `${needsVerify} ${needsVerify === 1 ? 'thesis needs' : 'theses need'} primary verification`;
+                }
+                if (diligenceQueueCount > 0) {
+                  return `${diligenceQueueCount} startup${diligenceQueueCount === 1 ? '' : 's'} in diligence / watchlist`;
+                }
+                return 'All active theses ready for review';
+              })()}
+            </div>
+            <p className="text-xs text-[#52525B] leading-relaxed">
+              {orgTheses.length === 0
+                ? 'Launch an autonomous market investigation above, or inspect the institutional Toys reference benchmark.'
+                : 'Inspect Research Quality audits, resolve open verification claims, or check falsification triggers.'}
+            </p>
           </div>
-          <div className="text-sm font-semibold text-[#111318]">
-            {(() => {
-              const needsVerify = orgTheses.filter(
-                (t) => t.qualityReadiness && t.qualityReadiness !== 'ic_ready'
-              ).length;
-              if (needsVerify > 0) return `${needsVerify} thesis ${needsVerify === 1 ? 'needs' : 'need'} primary verification`;
-              if (diligenceQueueCount > 0) return `${diligenceQueueCount} startup${diligenceQueueCount === 1 ? '' : 's'} in diligence / watchlist`;
-              return 'All active theses ready for review';
-            })()}
-          </div>
-          <p className="text-xs text-[#52525B] leading-relaxed">
-            Inspect Research Quality audits, resolve open verification claims, or check falsification triggers.
-          </p>
+          {orgTheses.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => omnibarInputRef.current?.focus()}
+                className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition"
+              >
+                Start Research
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenThesis(referenceCase.id)}
+                className="px-2.5 py-1 rounded-lg text-[#1E3A8A] hover:bg-[#1E3A8A]/[0.06] text-[11px] font-medium transition"
+              >
+                Inspect Benchmark →
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl bg-white border border-[#E6E4DE] p-4 space-y-2.5 flex flex-col justify-between">
@@ -1286,10 +1314,10 @@ export function HomeWorkspaceView({
             )}
             <button
               type="button"
-              onClick={() => (onOpenSauceDesk ? onOpenSauceDesk() : onNavigateView('sauce'))}
+              onClick={() => onNavigateView('tracker')}
               className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium transition"
             >
-              Sauce.vc Desk
+              Thesis Tracker
             </button>
             <button
               type="button"
@@ -1506,52 +1534,57 @@ export function HomeWorkspaceView({
         )}
       </section>
 
-      {/* 3. WHISPER-QUIET WORKFLOW RIBBON & OPTIONAL METHODOLOGY DRAWER */}
+      {/* 3. WHISPER-QUIET WORKFLOW RIBBON (ALL 6 PRODUCT MODULES) & OPTIONAL METHODOLOGY DRAWER */}
       <footer className="border-t border-[#E7E5E0] pt-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-            <button
-              type="button"
-              onClick={() => onNavigateView('fund-dna')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
-            >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">01</span>
-              <span>Fund DNA</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateView('company-profiles')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
-            >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">02</span>
-              <span>Startup Profiles</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenThesis(latestThesisForDiligence.id)}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
-            >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">03</span>
-              <span>Devil&apos;s Advocate</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
             <button
               type="button"
               onClick={() => onNavigateView('tracker')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#111318] font-medium hover:text-[#0F766E] transition"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">04</span>
-              <span>Catalyst Tracker</span>
+              <span className="font-mono text-[10px] text-[#0F766E]">01</span>
+              <span>Thesis Tracker</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (onOpenCompare) onOpenCompare();
-                else onNavigateView('library');
-              }}
+              onClick={() => onNavigateView('commercial-signals')}
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+            >
+              <span className="font-mono text-[10px] text-[#A1A1AA]">02</span>
+              <span>Commercial Signals</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView('deal-intelligence')}
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+            >
+              <span className="font-mono text-[10px] text-[#A1A1AA]">03</span>
+              <span>Deal Intelligence</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView('financial-modelling')}
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+            >
+              <span className="font-mono text-[10px] text-[#A1A1AA]">04</span>
+              <span>Financial Modelling</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView('ic-pack')}
               className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
             >
               <span className="font-mono text-[10px] text-[#A1A1AA]">05</span>
-              <span>Compare &amp; IC Prep</span>
+              <span>IC Pack &amp; Exports</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateView('security')}
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+            >
+              <span className="font-mono text-[10px] text-[#A1A1AA]">06</span>
+              <span>Security &amp; Trust</span>
             </button>
           </div>
 

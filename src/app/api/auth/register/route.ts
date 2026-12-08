@@ -1,7 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { registerUserAndOrg, setSessionCookie } from '@/lib/platform/auth';
+import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
+
+export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const clientKey = extractClientKey(req);
+  const rl = checkRateLimit(`auth:register:${clientKey}`, {
+    maxRequests: 20,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      {
+        error: 'Too many registration attempts. Please wait and try again.',
+        code: 'RATE_LIMITED',
+        retryAfterSec: rl.retryAfterSec,
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rl.retryAfterSec) },
+      }
+    );
+  }
+
   let body: { email?: string; password?: string; displayName?: string; orgName?: string };
   try {
     body = (await req.json()) as {

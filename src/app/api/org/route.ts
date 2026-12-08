@@ -12,13 +12,17 @@ import {
   VERIFIED_GOOGLE_MODELS,
   isOpenRouterConfigured,
 } from '@/lib/platform/openrouter';
-import { getStorageDurabilityMeta } from '@/lib/platform/db';
+import { getDb, getStorageDurabilityMeta } from '@/lib/platform/db';
 import {
-  appendAuditLog,
   canPrincipalAccessRecord,
   getDbStatusSummary,
-  loadPlatformState,
-  mutatePlatformState,
+  getGatewayMetricsSummary,
+  getOrganisationById,
+  hasRoleAtLeast,
+  insertSingleAuditLogRow,
+  listOrgAuditLogs,
+  listOrgExportSnapshot,
+  listOrgMembers,
 } from '@/lib/platform/store';
 import type { OrgRole } from '@/lib/platform/types';
 
@@ -26,29 +30,9 @@ export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
-  const state = await loadPlatformState();
-  const org = state.organisations.find((o) => o.id === principal.orgId);
-
-  const members = state.memberships
-    .filter((m) => m.orgId === principal.orgId)
-    .map((m) => {
-      const user = state.users.find((u) => u.id === m.userId);
-      return {
-        userId: m.userId,
-        email: user?.email ?? 'unknown',
-        displayName: user?.displayName ?? 'Unknown',
-        role: m.role,
-        restrictedRoomIds: m.restrictedRoomIds,
-        joinedAt: m.joinedAt,
-      };
-    });
-
-  const auditLogs = state.auditLogs
-    .filter((a) => a.orgId === principal.orgId)
-    .slice(0, 60);
-
   const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
   const wantExport = searchParams?.get('export') === '1';
+
   if (wantExport) {
     try {
       assertRole(principal, 'partner');
@@ -58,26 +42,72 @@ export async function GET(req: NextRequest) {
         { status: principal.authenticated ? 403 : 401 }
       );
     }
+
+    await insertSingleAuditLogRow({
+      orgId: principal.orgId,
+      actorId: principal.userId,
+      actorRole: principal.role,
+      action: 'org.export',
+      resourceType: 'organisation',
+      resourceId: principal.orgId,
+      details: { format: 'json' },
+    });
+
+    const [org, members, auditLogs, snapshot] = await Promise.all([
+      getOrganisationById(principal.orgId),
+      listOrgMembers(principal.orgId),
+      listOrgAuditLogs(principal.orgId, 60),
+      listOrgExportSnapshot(principal.orgId),
+    ]);
+
     return NextResponse.json({
       exportedAt: new Date().toISOString(),
       organisation: org,
       members,
-      runs: state.runs.filter((r) => canPrincipalAccessRecord(principal, r)),
-      entities: state.entities.filter((e) => canPrincipalAccessRecord(principal, e)),
-      memories: state.memories.filter((m) => canPrincipalAccessRecord(principal, m)),
-      evidence: state.evidence.filter((e) => canPrincipalAccessRecord(principal, e)),
-      outcomes: state.outcomes.filter((o) => o.orgId === principal.orgId),
+      runs: snapshot.runs.filter((r) => canPrincipalAccessRecord(principal, r)),
+      entities: snapshot.entities.filter((e) => canPrincipalAccessRecord(principal, e)),
+      memories: snapshot.memories.filter((m) => canPrincipalAccessRecord(principal, m)),
+      evidence: snapshot.evidence.filter((e) => canPrincipalAccessRecord(principal, e)),
+      outcomes: snapshot.outcomes,
       auditLogs,
     });
   }
 
+  const isAdmin = principal.authenticated && principal.role === 'admin';
+  const canViewDirectory = principal.authenticated && hasRoleAtLeast(principal.role, 'partner');
+
+  const [org, gatewayMetrics, members, auditLogs] = await Promise.all([
+    getOrganisationById(principal.orgId),
+    getGatewayMetricsSummary(),
+    canViewDirectory ? listOrgMembers(principal.orgId) : Promise.resolve([]),
+    canViewDirectory ? listOrgAuditLogs(principal.orgId, 60) : Promise.resolve([]),
+  ]);
+
+  const rawDbStatus = getDbStatusSummary();
+  const databaseStatus = isAdmin
+    ? rawDbStatus
+    : {
+        engine: rawDbStatus.engine,
+        databaseConfigured: rawDbStatus.databaseConfigured,
+        durableProduction: rawDbStatus.durableProduction,
+        schemaVersion: rawDbStatus.schemaVersion,
+        writeIntegrityMode: rawDbStatus.writeIntegrityMode,
+        connectionHost: null,
+        appliedMigrations: rawDbStatus.appliedMigrations,
+      };
+
+  const sanitizedPrincipal = canViewDirectory
+    ? principal
+    : { ...principal, restrictedRoomIds: [] };
+
   return NextResponse.json({
     organisation: org,
-    principal,
+    principal: sanitizedPrincipal,
+    directoryRestricted: !canViewDirectory,
     members,
     auditLogs,
-    databaseStatus: getDbStatusSummary(),
-    gatewayMetrics: state.gatewayMetrics,
+    databaseStatus,
+    gatewayMetrics,
     aiGateway: {
       gateway: 'openrouter',
       vendorPolicy: 'google-only',
@@ -142,22 +172,25 @@ export async function POST(req: NextRequest) {
     if (body.action === 'update_retention') {
       assertRole(principal, 'admin');
       const days = Math.max(30, Math.min(3650, Number(body.retentionDays ?? 365)));
-      const updated = await mutatePlatformState((state) => {
-        const org = state.organisations.find((o) => o.id === principal.orgId);
-        if (!org) throw new Error('Organisation not found.');
-        org.retentionDays = days;
-        org.updatedAt = new Date().toISOString();
-        appendAuditLog(state, {
-          orgId: principal.orgId,
-          actorId: principal.userId,
-          actorRole: principal.role,
-          action: 'org.update_retention',
-          resourceType: 'organisation',
-          resourceId: org.id,
-          details: { retentionDays: days },
-        });
-        return org;
+      const db = await getDb();
+      const now = new Date().toISOString();
+      const res = await db.query(
+        'UPDATE organisations SET retention_days = $1, updated_at = $2 WHERE id = $3',
+        [days, now, principal.orgId]
+      );
+      if (res.rowCount === 0) {
+        throw new Error('Organisation not found.');
+      }
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'org.update_retention',
+        resourceType: 'organisation',
+        resourceId: principal.orgId,
+        details: { retentionDays: days },
       });
+      const updated = await getOrganisationById(principal.orgId);
       return NextResponse.json({
         organisation: updated,
         storageDurability: getStorageDurabilityMeta(),

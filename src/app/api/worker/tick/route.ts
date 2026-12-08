@@ -26,7 +26,12 @@ export async function POST(req: NextRequest) {
   }
 
   const workerId = `api_worker_${process.pid}_${Date.now().toString(36)}`;
-  const result = await claimAndExecutePendingRuns(workerId, 5);
+  // Scope tenant-triggered ticks strictly to principal.orgId; only authenticated scheduler cron ticks scan all orgs
+  const result = await claimAndExecutePendingRuns(
+    workerId,
+    5,
+    isCron ? undefined : principal.orgId
+  );
   return NextResponse.json({ workerId, ...result });
 }
 

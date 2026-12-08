@@ -8,8 +8,9 @@
 // Assembles from persisted Thesis + Commercial Signals + Deal Intelligence + Financial Models
 // OR standalone manual authoring, with persisted Export History.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Briefcase,
   Calculator,
@@ -22,11 +23,12 @@ import {
   Plus,
   Presentation,
   Radio,
+  RefreshCw,
   Save,
 } from 'lucide-react';
 import type { IcPackRecord, IcPackSections } from '@/lib/modules/icPacks';
 import type { DealRoomRecord } from '@/lib/modules/dealIntelligence';
-import type { IcFinancialModelRecord } from '@/lib/modules/financialModelling';
+import type { IcFinancialModelRecord } from '@/lib/modules/financialModellingMath';
 import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { ThesisSummaryCard } from '@/components/HomeWorkspaceView';
 
@@ -59,8 +61,12 @@ export function IcPackExportsView({
 
   // Editor state
   const [draftSections, setDraftSections] = useState<IcPackSections | null>(null);
+  const [diligenceDraftText, setDiligenceDraftText] = useState('');
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [refreshingSources, setRefreshingSources] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<'preread-pdf' | 'deck-pptx' | 'model-xlsx' | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const loadedDraftKeyRef = useRef<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -70,7 +76,14 @@ export function IcPackExportsView({
         fetch('/api/deal-intelligence', { cache: 'no-store' }),
         fetch('/api/financial-models', { cache: 'no-store' }),
       ]);
-      if (pRes.ok) {
+      if (!pRes.ok) {
+        let errText = `Failed to load IC Packs (HTTP ${pRes.status}).`;
+        try {
+          const j = await pRes.json();
+          if (j?.error) errText = j.error;
+        } catch { /* ignore */ }
+        setNotice({ tone: 'err', text: errText });
+      } else {
         const pData = await pRes.json();
         const list = Array.isArray(pData.packs) ? (pData.packs as IcPackRecord[]) : [];
         setPacks(list);
@@ -113,25 +126,82 @@ export function IcPackExportsView({
     [packs, selectedPackId]
   );
 
+  // Sync draft editor ONLY when selected pack id or content version changes (never clobbered by read-only exportHistory updates!)
   useEffect(() => {
-    if (selectedPack) {
-      setDraftSections(selectedPack.sections);
-    } else {
+    if (!selectedPack) {
+      loadedDraftKeyRef.current = null;
       setDraftSections(null);
+      setDiligenceDraftText('');
+      return;
+    }
+    const nextKey = `${selectedPack.id}:v${selectedPack.version}`;
+    if (loadedDraftKeyRef.current !== nextKey) {
+      loadedDraftKeyRef.current = nextKey;
+      setDraftSections(selectedPack.sections);
+      setDiligenceDraftText((selectedPack.sections.diligenceQuestions ?? []).join('\n'));
     }
   }, [selectedPack]);
+
+  const staleSources = useMemo(() => {
+    if (!selectedPack) return [] as string[];
+    const stale: string[] = [];
+    const sv = selectedPack.sourceVersions;
+
+    if (selectedPack.linkedThesisId) {
+      const th = orgTheses.find((t) => t.id === selectedPack.linkedThesisId);
+      if (th) {
+        if (typeof sv?.thesisVersion === 'number' && th.version > sv.thesisVersion) {
+          stale.push(`Thesis (v${th.version} vs pack v${sv.thesisVersion})`);
+        } else if (th.updatedAt && selectedPack.updatedAt && th.updatedAt > selectedPack.updatedAt && sv?.thesisVersion === undefined) {
+          stale.push(`Thesis (${th.title.slice(0, 24)} updated)`);
+        }
+      }
+    }
+    if (selectedPack.linkedDealId) {
+      const dr = deals.find((d) => d.id === selectedPack.linkedDealId);
+      if (dr) {
+        if (typeof sv?.dealVersion === 'number' && dr.version > sv.dealVersion) {
+          stale.push(`Deal Room (v${dr.version} vs pack v${sv.dealVersion})`);
+        } else if (dr.updatedAt && selectedPack.updatedAt && dr.updatedAt > selectedPack.updatedAt && sv?.dealVersion === undefined) {
+          stale.push(`Deal Room (${dr.companyName} updated)`);
+        }
+      }
+    }
+    if (selectedPack.linkedModelId) {
+      const fm = models.find((m) => m.id === selectedPack.linkedModelId);
+      if (fm) {
+        if (typeof sv?.modelVersion === 'number' && fm.version > sv.modelVersion) {
+          stale.push(`Financial Model (v${fm.version} vs pack v${sv.modelVersion})`);
+        } else if (fm.updatedAt && selectedPack.updatedAt && fm.updatedAt > selectedPack.updatedAt && sv?.modelVersion === undefined) {
+          stale.push(`Financial Model (${fm.title.slice(0, 24)} updated)`);
+        }
+      }
+    }
+    return stale;
+  }, [deals, models, orgTheses, selectedPack]);
+
+  const hasLinkedSources = Boolean(
+    selectedPack &&
+      (selectedPack.linkedThesisId || selectedPack.linkedDealId || selectedPack.linkedModelId)
+  );
 
   async function handleAssemblePack(e: React.FormEvent) {
     e.preventDefault();
     setCreating(true);
     setNotice(null);
     try {
+      const trimmedName = newCompanyName.trim();
+      const matchesLaunchCompany =
+        Boolean(launchContext?.companyId) &&
+        Boolean(launchContext?.companyName) &&
+        trimmedName.toLowerCase() === (launchContext?.companyName ?? '').trim().toLowerCase();
+
       const res = await fetch('/api/ic-packs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          companyId: launchContext?.companyId ?? undefined,
-          companyName: newCompanyName.trim() || undefined,
+          companyId: matchesLaunchCompany ? (launchContext?.companyId ?? undefined) : undefined,
+          companyName: trimmedName || undefined,
           linkedThesisId: newThesisId || undefined,
           linkedDealId: newDealId || undefined,
           linkedModelId: newModelId || undefined,
@@ -161,13 +231,21 @@ export function IcPackExportsView({
     setSaving(true);
     setNotice(null);
     try {
+      const parsedQuestions = diligenceDraftText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const nextSections: IcPackSections = {
+        ...draftSections,
+        diligenceQuestions: parsedQuestions,
+      };
       const res = await fetch('/api/ic-packs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: selectedPack.id,
           expectedVersion: selectedPack.version,
-          sections: draftSections,
+          sections: nextSections,
         }),
       });
       const json = await res.json();
@@ -185,14 +263,96 @@ export function IcPackExportsView({
     }
   }
 
-  function triggerDownload(format: 'preread-pdf' | 'deck-pptx' | 'model-xlsx') {
+  async function handleRefreshFromSources() {
     if (!selectedPack) return;
-    window.open(
-      `/api/ic-packs/${encodeURIComponent(selectedPack.id)}/export?format=${format}`,
-      '_blank',
-      'noopener'
-    );
-    setTimeout(() => void loadAll(), 1500);
+    setRefreshingSources(true);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/ic-packs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'refresh_from_sources',
+          id: selectedPack.id,
+          expectedVersion: selectedPack.version,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ tone: 'err', text: json.error || 'Could not refresh IC Pack from linked sources.' });
+        return;
+      }
+      const updated = json.pack as IcPackRecord;
+      loadedDraftKeyRef.current = null;
+      setPacks((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setNotice({
+        tone: 'ok',
+        text: `Refreshed "${updated.title}" to v${updated.version} from latest linked Thesis, Deal Room, Financial Model & Commercial Signals.`,
+      });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error refreshing IC Pack.' });
+    } finally {
+      setRefreshingSources(false);
+    }
+  }
+
+  async function triggerDownload(format: 'preread-pdf' | 'deck-pptx' | 'model-xlsx') {
+    if (!selectedPack) return;
+    setExportingFormat(format);
+    setNotice(null);
+    try {
+      const res = await fetch(
+        `/api/ic-packs/${encodeURIComponent(selectedPack.id)}/export?format=${encodeURIComponent(format)}`,
+        { cache: 'no-store' }
+      );
+      if (!res.ok) {
+        let errText = `Export failed (HTTP ${res.status}).`;
+        try {
+          const j = await res.json();
+          if (j?.error) errText = j.error;
+        } catch { /* non-JSON error */ }
+        setNotice({ tone: 'err', text: errText });
+        return;
+      }
+
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const nameMatch = cd.match(/filename="([^"]+)"/i);
+      const fallbackExt = format === 'preread-pdf' ? 'pdf' : format === 'deck-pptx' ? 'pptx' : 'xlsx';
+      const downloadName = nameMatch?.[1] || `ic-pack-v${selectedPack.version}.${fallbackExt}`;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+      // Update exportHistory in-place without reloading or clobbering unsaved draft textareas
+      const histRes = await fetch(`/api/ic-packs?packId=${encodeURIComponent(selectedPack.id)}`, {
+        cache: 'no-store',
+      });
+      if (histRes.ok) {
+        const histJson = await histRes.json();
+        const freshPack = histJson.pack as IcPackRecord | undefined;
+        if (freshPack) {
+          setPacks((prev) =>
+            prev.map((p) =>
+              p.id === freshPack.id
+                ? { ...p, exportHistory: freshPack.exportHistory, version: freshPack.version }
+                : p
+            )
+          );
+        }
+      }
+      setNotice({ tone: 'ok', text: `Downloaded ${downloadName} and logged to Export History.` });
+    } catch {
+      setNotice({ tone: 'err', text: 'Network error downloading IC Pack export.' });
+    } finally {
+      setExportingFormat(null);
+    }
   }
 
   return (
@@ -221,50 +381,74 @@ export function IcPackExportsView({
           onSubmit={(e) => void handleAssemblePack(e)}
           className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]"
         >
-          <input
-            type="text"
-            value={newCompanyName}
-            onChange={(e) => setNewCompanyName(e.target.value)}
-            placeholder="Company / IC Pack name (standalone or linked)..."
-            className="lg:col-span-3 px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
-          />
-          <select
-            value={newThesisId}
-            onChange={(e) => setNewThesisId(e.target.value)}
-            className="lg:col-span-3 px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
-          >
-            <option value="">Optional: Attach Thesis...</option>
-            <option value="ref_indian_kids_toys_2026_12_02">Indian Kids&apos; Toys (Benchmark)</option>
-            {orgTheses.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title.slice(0, 40)}
-              </option>
-            ))}
-          </select>
-          <select
-            value={newDealId}
-            onChange={(e) => setNewDealId(e.target.value)}
-            className="lg:col-span-2 px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
-          >
-            <option value="">Optional: Deal Room...</option>
-            {deals.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.companyName}
-              </option>
-            ))}
-          </select>
-          <select
-            value={newModelId}
-            onChange={(e) => setNewModelId(e.target.value)}
-            className="lg:col-span-2 px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
-          >
-            <option value="">Optional: Fin. Model...</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title.slice(0, 32)}
-              </option>
-            ))}
-          </select>
+          <div className="lg:col-span-3">
+            <label htmlFor="icp-new-company" className="sr-only">
+              Company or IC Pack Name
+            </label>
+            <input
+              id="icp-new-company"
+              type="text"
+              value={newCompanyName}
+              onChange={(e) => setNewCompanyName(e.target.value)}
+              placeholder="Company / IC Pack name (standalone or linked)..."
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label htmlFor="icp-new-thesis" className="sr-only">
+              Attach Investment Thesis
+            </label>
+            <select
+              id="icp-new-thesis"
+              value={newThesisId}
+              onChange={(e) => setNewThesisId(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+            >
+              <option value="">Optional: Attach Thesis...</option>
+              <option value="ref_indian_kids_toys_2026_12_02">Indian Kids&apos; Toys (Benchmark)</option>
+              {orgTheses.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title.slice(0, 40)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-2">
+            <label htmlFor="icp-new-deal" className="sr-only">
+              Attach Deal Room
+            </label>
+            <select
+              id="icp-new-deal"
+              value={newDealId}
+              onChange={(e) => setNewDealId(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+            >
+              <option value="">Optional: Deal Room...</option>
+              {deals.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.companyName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-2">
+            <label htmlFor="icp-new-model" className="sr-only">
+              Attach Financial Model
+            </label>
+            <select
+              id="icp-new-model"
+              value={newModelId}
+              onChange={(e) => setNewModelId(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+            >
+              <option value="">Optional: Fin. Model...</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title.slice(0, 32)}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             type="submit"
             disabled={creating}
@@ -278,10 +462,14 @@ export function IcPackExportsView({
 
       {notice && (
         <div
+          role="status"
+          aria-live="polite"
           className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
             notice.tone === 'ok'
               ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
-              : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+              : notice.tone === 'warn'
+                ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
           }`}
         >
           <span>{notice.text}</span>
@@ -356,42 +544,95 @@ export function IcPackExportsView({
                       {selectedPack.lastEditedByName ? ` by ${selectedPack.lastEditedByName}` : ''}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleSaveEdits()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50"
-                  >
-                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                    Save Version v{selectedPack.version + 1}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasLinkedSources && (
+                      <button
+                        type="button"
+                        disabled={refreshingSources}
+                        onClick={() => void handleRefreshFromSources()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] text-xs font-medium disabled:opacity-50"
+                      >
+                        {refreshingSources ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        Refresh from Linked Sources
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSaveEdits()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50"
+                    >
+                      {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                      Save Version v{selectedPack.version + 1}
+                    </button>
+                  </div>
                 </div>
+
+                {staleSources.length > 0 && (
+                  <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-xs text-[#92400E] flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Linked source updates available: {staleSources.join(', ')}. Refresh to sync latest numbers into this IC Pack.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={refreshingSources}
+                      onClick={() => void handleRefreshFromSources()}
+                      className="font-mono text-[10.5px] font-semibold underline"
+                    >
+                      Refresh now
+                    </button>
+                  </div>
+                )}
+
+                {!selectedPack.linkedModelId && (
+                  <div className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] px-3.5 py-2 text-[11.5px] text-[#92400E] flex items-center gap-2">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      No saved Financial Model linked — the Financial Workbook (.XLSX) export uses baseline template inputs (₹5 cr cheque, ₹55 cr pre-money, 65% CAGR) until you attach a model from Module 4.
+                    </span>
+                  </div>
+                )}
 
                 {/* 3 Real Binary Export Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <button
                     type="button"
-                    onClick={() => triggerDownload('preread-pdf')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group"
+                    disabled={exportingFormat !== null}
+                    onClick={() => void triggerDownload('preread-pdf')}
+                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60"
                   >
                     <div className="flex items-center justify-between">
                       <FileText className="h-4 w-4 text-[#B91C1C]" />
-                      <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      {exportingFormat === 'preread-pdf' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111318]" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">A. 1-Page Pre-Read (.PDF)</div>
                     <div className="text-[10.5px] text-[#71717A]">
-                      Overview, thesis, traction, commercial signals, mandate fit, risks &amp; next step
+                      Overview, thesis, competition, traction, commercial signals, mandate fit, risks &amp; next step
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => triggerDownload('deck-pptx')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group"
+                    disabled={exportingFormat !== null}
+                    onClick={() => void triggerDownload('deck-pptx')}
+                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60"
                   >
                     <div className="flex items-center justify-between">
                       <Presentation className="h-4 w-4 text-[#1D4ED8]" />
-                      <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      {exportingFormat === 'deck-pptx' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111318]" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">B. 10-Slide IC Deck (.PPTX)</div>
                     <div className="text-[10.5px] text-[#71717A]">
@@ -401,12 +642,17 @@ export function IcPackExportsView({
 
                   <button
                     type="button"
-                    onClick={() => triggerDownload('model-xlsx')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group"
+                    disabled={exportingFormat !== null}
+                    onClick={() => void triggerDownload('model-xlsx')}
+                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60"
                   >
                     <div className="flex items-center justify-between">
                       <FileSpreadsheet className="h-4 w-4 text-[#0F766E]" />
-                      <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      {exportingFormat === 'model-xlsx' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#111318]" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5 text-[#71717A] group-hover:text-[#111318]" />
+                      )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">C. Financial Workbook (.XLSX)</div>
                     <div className="text-[10.5px] text-[#71717A]">
@@ -490,23 +736,62 @@ export function IcPackExportsView({
                       ['commercialSignals', '7. Commercial Signals'],
                       ['mandateFit', '8. Mandate Fit'],
                       ['risks', '9. Key Risks'],
-                      ['recommendation', '10. Recommendation & Next Step'],
+                      ['recommendation', '10. Recommendation Posture'],
+                      ['suggestedNextStep', '11. Suggested Next Step'],
                     ] as const
-                  ).map(([key, lbl]) => (
-                    <div key={key} className="space-y-1">
-                      <label className="font-mono text-[10px] uppercase text-[#52525B] font-semibold">
-                        {lbl}
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={draftSections[key]}
-                        onChange={(e) =>
-                          setDraftSections((prev) => (prev ? { ...prev, [key]: e.target.value } : prev))
-                        }
-                        className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
-                      />
-                    </div>
-                  ))}
+                  ).map(([key, lbl]) => {
+                    const fieldId = `icp-section-${key}`;
+                    return (
+                      <div key={key} className="space-y-1">
+                        <label
+                          htmlFor={fieldId}
+                          className="block font-mono text-[10px] uppercase text-[#52525B] font-semibold"
+                        >
+                          {lbl}
+                        </label>
+                        <textarea
+                          id={fieldId}
+                          rows={3}
+                          value={draftSections[key]}
+                          onChange={(e) =>
+                            setDraftSections((prev) => (prev ? { ...prev, [key]: e.target.value } : prev))
+                          }
+                          className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                        />
+                      </div>
+                    );
+                  })}
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="icp-section-diligenceQuestions"
+                      className="block font-mono text-[10px] uppercase text-[#52525B] font-semibold"
+                    >
+                      12. Top Diligence Questions (one per line)
+                    </label>
+                    <textarea
+                      id="icp-section-diligenceQuestions"
+                      rows={3}
+                      value={diligenceDraftText}
+                      onChange={(e) => {
+                        const rawText = e.target.value;
+                        setDiligenceDraftText(rawText);
+                        setDraftSections((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                diligenceQuestions: rawText
+                                  .split('\n')
+                                  .map((line) => line.trim())
+                                  .filter(Boolean),
+                              }
+                            : prev
+                        );
+                      }}
+                      placeholder="Enter one diligence question per line..."
+                      className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                    />
+                  </div>
                 </div>
               </section>
 
@@ -523,9 +808,9 @@ export function IcPackExportsView({
                 ) : (
                   <div className="divide-y divide-[#F0EEE8] text-xs">
                     {selectedPack.exportHistory.map((ex) => (
-                      <div key={ex.id} className="py-2 flex items-center justify-between gap-2">
-                        <div>
-                          <span className="font-medium text-[#111318]">{ex.fileName}</span>
+                      <div key={ex.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-medium text-[#111318] break-all">{ex.fileName}</span>
                           <span className="ml-2 font-mono text-[10px] text-[#71717A]">
                             v{ex.packVersion} · {ex.format}
                           </span>

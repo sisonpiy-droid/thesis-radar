@@ -59,7 +59,10 @@ import {
 import { getActiveFundDnaMandate } from './fundDnaStore';
 import { buildAnalystIcPrepPack } from './icPrepGenerator';
 import { computeInformationValuePlan } from './informationValueEngine';
-import { evaluateMandateAlignmentV5 } from './mandateAlignmentV5';
+import {
+  applyMandateAndDevilsAdvocateVerdictGate,
+  evaluateMandateAlignmentV5,
+} from './mandateAlignmentV5';
 import {
   buildResearchDepthBriefV5,
   enrichResearchDepthWithGeminiV5,
@@ -73,6 +76,7 @@ import {
   RESEARCH_MODE_BUDGETS_V4,
 } from './researchEngineV4';
 import {
+  classifyIndustryVerticalV4,
   deduplicateSyndicatedSources,
   queryLicensedProviderIfConfigured,
   scoreAndFilterSourcesV5,
@@ -746,95 +750,6 @@ function resolveFundParametersWithMandate(
   });
 
   return { currency, fundParameters };
-}
-
-const VERDICT_SEVERITY_RANK: Record<InvestabilityVerdictV4, number> = {
-  not_investable: 0,
-  monitor_only: 1,
-  investable_conditional: 2,
-  investable_high_conviction: 3,
-};
-
-const RANK_TO_INVESTABILITY_VERDICT: InvestabilityVerdictV4[] = [
-  'not_investable',
-  'monitor_only',
-  'investable_conditional',
-  'investable_high_conviction',
-];
-
-function applyMandateAndDevilsAdvocateVerdictGate(params: {
-  assassination: ThesisAssassinationReportV4;
-  mandateAlignment: MandateAlignmentReportV5;
-  devilsAdvocate: DevilsAdvocateReviewV5;
-}): {
-  effectiveVerdict: InvestabilityVerdictV4;
-  effectiveAssassination: ThesisAssassinationReportV4;
-  downgradedByMandate: boolean;
-} {
-  const { assassination, mandateAlignment, devilsAdvocate } = params;
-  const baseRank = VERDICT_SEVERITY_RANK[assassination.investabilityVerdict];
-  let cappedRank = baseRank;
-
-  // Devil's Advocate pre-finalization gate
-  if (devilsAdvocate.verdictImpact === 'downgraded_to_not_investable') {
-    cappedRank = Math.min(cappedRank, 0);
-  } else if (devilsAdvocate.verdictImpact === 'capped_at_monitor_only') {
-    cappedRank = Math.min(cappedRank, 1);
-  } else if (devilsAdvocate.verdictImpact === 'conditional_with_gates') {
-    cappedRank = Math.min(cappedRank, 2);
-  }
-
-  // Mandate Alignment hard veto / cap gate
-  if (mandateAlignment.excludedByMandate || mandateAlignment.alignmentVerdict === 'outside_mandate') {
-    cappedRank = 0;
-  } else if (mandateAlignment.alignmentVerdict === 'weak_mandate_fit') {
-    cappedRank = Math.min(cappedRank, 1);
-  } else if (mandateAlignment.alignmentVerdict === 'conditional_mandate_fit') {
-    cappedRank = Math.min(cappedRank, 2);
-  }
-
-  const effectiveVerdict = RANK_TO_INVESTABILITY_VERDICT[cappedRank];
-  const downgradedByMandate =
-    cappedRank < baseRank ||
-    mandateAlignment.excludedByMandate ||
-    mandateAlignment.alignmentVerdict === 'outside_mandate';
-
-  if (!downgradedByMandate) {
-    return { effectiveVerdict, effectiveAssassination: assassination, downgradedByMandate: false };
-  }
-
-  const overrideNote =
-    mandateAlignment.verdictOverrideReason ||
-    `Mandate alignment (${mandateAlignment.alignmentVerdict}, ${mandateAlignment.overallFitScore}/100) for ${mandateAlignment.fundName} caps investability verdict at ${effectiveVerdict}.`;
-
-  const updatedFatalFlaws =
-    mandateAlignment.excludedByMandate
-      ? Array.from(
-          new Set([
-            ...mandateAlignment.exclusionReasons.map((r) => `[mandate_exclusion] ${r}`),
-            ...assassination.fatalFlaws,
-          ])
-        )
-      : mandateAlignment.alignmentVerdict === 'outside_mandate'
-        ? Array.from(new Set([`[outside_mandate] ${overrideNote}`, ...assassination.fatalFlaws]))
-        : assassination.fatalFlaws;
-
-  const effectiveAssassination: ThesisAssassinationReportV4 = {
-    ...assassination,
-    investabilityVerdict: effectiveVerdict,
-    doNotInvest: effectiveVerdict === 'not_investable',
-    convictionDowngraded: true,
-    revisedConviction:
-      effectiveVerdict === 'not_investable'
-        ? `DO NOT INVEST (Pass — ${mandateAlignment.excludedByMandate ? 'Excluded by Fund Mandate' : 'Outside Fund Mandate'} for ${mandateAlignment.fundName})`
-        : effectiveVerdict === 'monitor_only'
-          ? `Monitor Only (Capped by Weak Mandate Fit — ${mandateAlignment.overallFitScore}/100 for ${mandateAlignment.fundName})`
-          : assassination.revisedConviction,
-    verdictRationale: `${overrideNote} Prior sector assassination rationale: ${assassination.verdictRationale}`,
-    fatalFlaws: updatedFatalFlaws,
-  };
-
-  return { effectiveVerdict, effectiveAssassination, downgradedByMandate: true };
 }
 
 function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
@@ -2711,9 +2626,10 @@ export async function generateAutonomousThesis(
 
 export async function saveOrgThesis(
   principal: RequestPrincipal,
-  thesis: ThesisDocument
+  thesis: ThesisDocument,
+  opts?: { expectedVersion?: number }
 ): Promise<void> {
-  await upsertDomainRecord(principal, THESIS_RECORD_TYPE, thesis.id, thesis);
+  await upsertDomainRecord(principal, THESIS_RECORD_TYPE, thesis.id, thesis, undefined, opts);
 }
 
 export async function listOrgTheses(principal: RequestPrincipal): Promise<ThesisDocument[]> {
@@ -2808,8 +2724,11 @@ export async function reevaluateOrgThesis(
       'READ_ONLY_REFERENCE: Clone the Reference Case into your workspace before saving mutations.'
     );
   }
-  const existing = await getOrgThesis(principal, thesisId);
-  if (!existing) throw new Error('Thesis not found or access denied.');
+  const existingRow = await getDomainRecord<ThesisDocument>(principal, THESIS_RECORD_TYPE, thesisId);
+  if (!existingRow) throw new Error('Thesis not found or access denied.');
+  const existing = existingRow.payload;
+  const dbRowVersion = existingRow.version;
+
   if (
     typeof patch.expectedVersion === 'number' &&
     Number.isFinite(patch.expectedVersion) &&
@@ -2831,6 +2750,12 @@ export async function reevaluateOrgThesis(
       `Updated rubric weights (${nextCriteria.map((c) => `${c.key}:${c.weightPct}%`).join(', ')})`
     );
   }
+  const nextRubric: InvestmentRubric = {
+    ...existing.rubric,
+    criteria: nextCriteria,
+    version: patch.rubricCriteria ? existing.rubric.version + 1 : existing.rubric.version,
+    updatedAt: now,
+  };
 
   // 2. Market Sizing recompute
   const nextMsInput: MarketSizingInput = patch.marketSizingInput
@@ -2842,14 +2767,16 @@ export async function reevaluateOrgThesis(
       }
     : existing.marketSizing.input;
   const nextMarketSizing = computeMarketSizingModel(nextMsInput);
+  const msPop = nextMarketSizing.input.baseMarketRetailValue > 0;
   if (patch.marketSizingInput) {
     changes.push(
-      `Recomputed Market Sizing (Base SOM ${existing.marketSizing.scenarios[1].somBrandNetRevenue} → ${nextMarketSizing.scenarios[1].somBrandNetRevenue})`
+      msPop
+        ? `Recomputed Market Sizing (Base SOM ${existing.marketSizing.scenarios[1].somBrandNetRevenue} → ${nextMarketSizing.scenarios[1].somBrandNetRevenue})`
+        : 'Updated Market Sizing inputs (base TAM still unknown)'
     );
   }
 
-  // 3. Unit Economics recompute (never invents COGS; if user enters AOV/orders before COGS,
-  //    compute transparently on 0%-COGS-deducted gross revenue basis with explicit disclosure)
+  // 3. Unit Economics recompute — NEVER fabricate grossMarginPct: 100 when COGS/GM is missing!
   const wasUnpopulatedUe =
     existing.unitEconomics.input.netOrderValue === 0 &&
     existing.unitEconomics.input.grossMarginPct === 0;
@@ -2857,7 +2784,8 @@ export async function reevaluateOrgThesis(
     Boolean(patch.unitEconomicsInput) &&
     wasUnpopulatedUe &&
     (patch.unitEconomicsInput?.netOrderValue ?? 0) > 0 &&
-    patch.unitEconomicsInput?.grossMarginPct === undefined;
+    (patch.unitEconomicsInput?.grossMarginPct === undefined ||
+      patch.unitEconomicsInput.grossMarginPct <= 0);
 
   const nextUeInput: UnitEconomicsInput = patch.unitEconomicsInput
     ? {
@@ -2865,17 +2793,32 @@ export async function reevaluateOrgThesis(
         ...patch.unitEconomicsInput,
         ...(partialUserUeWithoutGm
           ? {
-              grossMarginPct: 100,
+              grossMarginPct: 0,
               assumptionDisclosure:
-                'User entered order value / repeat before supplying COGS — showing unadjusted gross revenue basis (0% COGS deducted) until audited grossMarginPct is provided.',
+                'Gross margin % / COGS is still unknown (0%) — contribution margin remains uncomputed until audited grossMarginPct is provided; ltv12m reflects unadjusted 12m gross revenue ceiling only.',
             }
           : {}),
       }
     : existing.unitEconomics.input;
-  const nextUnitEconomics = computeUnitEconomicsModel(nextUeInput);
+
+  const computedUe = computeUnitEconomicsModel(nextUeInput);
+  const uePop =
+    nextUeInput.netOrderValue > 0 && nextUeInput.grossMarginPct > 0;
+  const nextUnitEconomics: UnitEconomicsModel =
+    partialUserUeWithoutGm && nextUeInput.ordersPerCustomer12m > 0
+      ? {
+          ...computedUe,
+          // Keep grossMarginPct=0, contributionBeforeMarketing=0, contributionMarginPct=0, LTV:CAC=0;
+          // expose unadjusted 12m gross order value ceiling transparently so partial AOV+repeat updates remain measurable.
+          ltv12m: Math.round(nextUeInput.netOrderValue * nextUeInput.ordersPerCustomer12m * 100) / 100,
+        }
+      : computedUe;
+
   if (patch.unitEconomicsInput) {
     changes.push(
-      `Recomputed Unit Economics (CM ${nextUnitEconomics.contributionMarginPct}%, LTV:CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(1)}x)`
+      uePop
+        ? `Recomputed Unit Economics (CM ${nextUnitEconomics.contributionMarginPct}%, LTV:CAC ${nextUnitEconomics.ltvToPaidCac.toFixed(1)}x)`
+        : `Updated partial Unit Economics inputs (AOV ${nextUeInput.netOrderValue}, GM unknown — awaiting audited COGS)`
     );
   }
 
@@ -2906,6 +2849,7 @@ export async function reevaluateOrgThesis(
   nextCompanies = rerankCompaniesWithRubric(nextCompanies, nextCriteria);
 
   // 6. Primary research ingestion -> updates Evidence Register & Primary Research Scorecard!
+  // STRICT EPISTEMIC INTEGRITY: status === 'user_verified' ONLY when evidenceTag === 'V' (NEVER for 'F'/'S'/'A').
   const nextPrimaryEntries = [...existing.primaryResearchEntries];
   const nextEvidenceRegister = [...existing.evidenceRegister];
   const nextScorecard = existing.scorecard.map((s) => ({ ...s }));
@@ -2923,7 +2867,7 @@ export async function reevaluateOrgThesis(
       tag: entry.evidenceTag,
       source: `Primary Research (${entry.sourceType.replace(/_/g, ' ')}) by ${principal.email}`,
       period: now.slice(0, 10),
-      status: 'user_verified',
+      status: entry.evidenceTag === 'V' ? 'user_verified' : 'active',
     });
     const primDim = nextScorecard.find((d) => d.dimension.toLowerCase().includes('primary'));
     if (primDim) {
@@ -2933,7 +2877,115 @@ export async function reevaluateOrgThesis(
     changes.push(`Ingested primary research: "${entry.title}" (${entry.evidenceTag})`);
   }
 
-  // 7. Robustness Lab recompute
+  // 7. Synchronize compiled financial model bundle (if present) so inputs/unknowns/readiness never drift
+  let nextCompiledModel = existing.v4CompiledModel;
+  if (
+    nextCompiledModel &&
+    (patch.marketSizingInput || patch.unitEconomicsInput || patch.ventureReturnsInput)
+  ) {
+    const clonedBundle = structuredClone(nextCompiledModel);
+    const applyCompiledVar = (varName: string, val: number | undefined, allowZero = false) => {
+      if (typeof val !== 'number' || !Number.isFinite(val)) return;
+      if (!allowZero && val <= 0) return;
+      const target = clonedBundle.inputs.find((i) => i.variableName === varName);
+      if (target) {
+        target.numericValue = val;
+        target.epistemicClass = 'user_provided_assumption';
+        target.source = `Interactive Financial Lab update by ${principal.email || 'analyst'}`;
+        target.assumptionStatus = 'user_provided';
+        target.confidence = 70;
+        target.lastUpdated = now;
+        target.validationWarnings = [];
+      }
+    };
+    if (patch.marketSizingInput) {
+      applyCompiledVar('base_market_retail_value', patch.marketSizingInput.baseMarketRetailValue);
+      applyCompiledVar('target_revenue_scale', patch.marketSizingInput.targetBrandNetRevenue);
+      if (patch.marketSizingInput.scenarios?.[1]?.cagrPct) {
+        applyCompiledVar('market_cagr_pct', patch.marketSizingInput.scenarios[1].cagrPct);
+      }
+    }
+    if (patch.unitEconomicsInput) {
+      applyCompiledVar('net_order_value', patch.unitEconomicsInput.netOrderValue);
+      applyCompiledVar('gross_margin_pct', patch.unitEconomicsInput.grossMarginPct);
+      applyCompiledVar('paid_cac', patch.unitEconomicsInput.paidCac);
+      applyCompiledVar('organic_share_pct', patch.unitEconomicsInput.organicSharePct, true);
+      applyCompiledVar('orders_per_customer_12m', patch.unitEconomicsInput.ordersPerCustomer12m);
+    }
+    if (patch.ventureReturnsInput) {
+      applyCompiledVar('entry_post_money', patch.ventureReturnsInput.entryPostMoney);
+      applyCompiledVar('check_size', patch.ventureReturnsInput.checkSize);
+    }
+
+    clonedBundle.compiledAt = now;
+    clonedBundle.unknownVariables = clonedBundle.inputs
+      .filter((i) => i.numericValue === null || i.assumptionStatus === 'unknown')
+      .map((i) => i.variableName);
+    clonedBundle.unknownVariablesCount = clonedBundle.unknownVariables.length;
+    clonedBundle.researchedVariablesCount = clonedBundle.inputs.filter(
+      (i) => i.assumptionStatus === 'researched'
+    ).length;
+    clonedBundle.userProvidedVariablesCount = clonedBundle.inputs.filter(
+      (i) => i.assumptionStatus === 'user_provided'
+    ).length;
+    clonedBundle.explicitScenarioVariablesCount = clonedBundle.inputs.filter(
+      (i) => i.assumptionStatus === 'explicit_scenario_assumption'
+    ).length;
+
+    const missingInSection = (sec: 'market_sizing' | 'unit_economics' | 'venture_returns') =>
+      clonedBundle.inputs
+        .filter((i) => i.modelSection === sec && (i.numericValue === null || i.assumptionStatus === 'unknown'))
+        .map((i) => i.variableName);
+    const msMissing = missingInSection('market_sizing');
+    const ueMissing = missingInSection('unit_economics');
+    const vrMissing = missingInSection('venture_returns');
+
+    clonedBundle.sectionReadiness = {
+      marketSizing: {
+        computable: msPop,
+        missingVariables: msMissing,
+        warning: msMissing.length > 0 ? `${msMissing.length} market variable(s) still unverified.` : undefined,
+      },
+      unitEconomics: {
+        computable: uePop,
+        missingVariables: ueMissing,
+        warning: ueMissing.length > 0 ? `${ueMissing.length} unit-economics variable(s) still unverified.` : undefined,
+      },
+      ventureReturns: {
+        computable: nextVentureReturns.input.entryPostMoney > 0,
+        missingVariables: vrMissing,
+      },
+    };
+    clonedBundle.deterministicOutputs = {
+      marketSizingSummary: {
+        baseTamRetail: msPop ? nextMarketSizing.input.baseMarketRetailValue : null,
+        horizonTamRetail: msPop ? nextMarketSizing.scenarios[1].tamHorizonRetail : null,
+        horizonSamRetail: msPop ? nextMarketSizing.scenarios[1].samHorizonRetail : null,
+        baseLeaderSomNetRevenue: msPop ? nextMarketSizing.scenarios[1].somBrandNetRevenue : null,
+        shareSamLikeForLikePct: msPop ? nextMarketSizing.scenarios[1].shareSamLikeForLikePct : null,
+      },
+      unitEconomicsSummary: {
+        contributionBeforeMarketing: uePop ? nextUnitEconomics.contributionBeforeMarketing : null,
+        contributionMarginPct: uePop ? nextUnitEconomics.contributionMarginPct : null,
+        blendedCac: uePop ? nextUnitEconomics.blendedCac : null,
+        ltv12m: uePop ? nextUnitEconomics.ltv12m : null,
+        ltvToPaidCac: uePop ? nextUnitEconomics.ltvToPaidCac : null,
+        ltvToBlendedCac: uePop ? nextUnitEconomics.ltvToBlendedCac : null,
+        breakEvenOrdersPaid: uePop ? nextUnitEconomics.breakEvenOrdersPaid : null,
+        paybackMonthsBlended: uePop ? nextUnitEconomics.paybackMonthsBlended : null,
+      },
+      ventureReturnsSummary: {
+        initialOwnershipPct: nextVentureReturns.initialOwnershipPct,
+        expectedMoic: nextVentureReturns.expectedMoic,
+        expectedProceeds: nextVentureReturns.expectedProceeds,
+        probabilitySumPct: nextVentureReturns.probabilitySumPct,
+        probabilityValid: nextVentureReturns.probabilityValid,
+      },
+    };
+    nextCompiledModel = clonedBundle;
+  }
+
+  // 8. Robustness Lab recompute
   const nextRobustness = runRobustnessLaboratory({
     companies: nextCompanies,
     baseCriteria: nextCriteria,
@@ -2944,20 +2996,109 @@ export async function reevaluateOrgThesis(
     iterations: existing.robustnessLab.iterations,
   });
 
+  // 9. Refresh V5 Mandate Alignment, Mandate-Gated Assassination/Verdict, Devil's Advocate & Quality Audit
+  //    so tabs NEVER contradict each other after Financial Lab, rubric, or primary-research edits!
+  const vertical =
+    existing.v4ResearchPlan?.vertical ??
+    existing.v5ResearchDepth?.vertical ??
+    classifyIndustryVerticalV4(existing.industry, existing.subSector);
+  const activeFundDna = await getActiveFundDnaMandate(principal).catch(() => null);
+
+  const nextMandateAlignment = evaluateMandateAlignmentV5({
+    industry: existing.industry,
+    geography: existing.geography,
+    vertical,
+    archetype: existing.businessModelArchetype,
+    fundParameters: nextRubric.fundParameters,
+    fundDnaMandate: activeFundDna,
+    rubric: nextRubric,
+    unitEconomics: uePop ? nextUnitEconomics : null,
+    ventureReturns: nextVentureReturns,
+    companies: nextCompanies,
+  });
+
+  const rawAssassination = await runThesisAssassination({
+    industry: existing.industry,
+    geography: existing.geography,
+    researchMode: existing.researchMode ?? 'deep_research',
+    priorConviction: existing.executiveSummary.convictionLevel,
+    researchPlan: existing.v4ResearchPlan,
+    compiledModel: nextCompiledModel,
+    marketSizing: msPop ? nextMarketSizing : null,
+    unitEconomics: uePop ? nextUnitEconomics : null,
+    ventureReturns: nextVentureReturns,
+    fundParameters: nextRubric.fundParameters,
+    retrievedSources: existing.v4ResearchExecution?.deduplication.canonicalItems ?? [],
+    enableLiveCounterSearch: false,
+    disableLiveLlm: true,
+  });
+
+  const nextDevilsAdvocate = buildDevilsAdvocateReviewV5({
+    industry: existing.industry,
+    geography: existing.geography,
+    researchMode: existing.researchMode ?? 'deep_research',
+    priorConviction: existing.executiveSummary.convictionLevel,
+    researchPlan: existing.v4ResearchPlan,
+    compiledModel: nextCompiledModel,
+    marketSizing: msPop ? nextMarketSizing : null,
+    unitEconomics: uePop ? nextUnitEconomics : null,
+    ventureReturns: nextVentureReturns,
+    fundParameters: nextRubric.fundParameters,
+    retrievedSources: existing.v4ResearchExecution?.deduplication.canonicalItems ?? [],
+    assassination: rawAssassination,
+    voiPlan: existing.v4InformationValue,
+    companies: nextCompanies,
+    mandateAlignment: nextMandateAlignment,
+  });
+
+  const {
+    effectiveVerdict: nextInvestabilityVerdict,
+    effectiveAssassination: nextAssassination,
+  } = applyMandateAndDevilsAdvocateVerdictGate({
+    assassination: rawAssassination,
+    mandateAlignment: nextMandateAlignment,
+    devilsAdvocate: nextDevilsAdvocate,
+  });
+
+  // Refresh v5ResearchDepth epistemic breakdown if present (strictly tag === 'V' for verifiedFacts)
+  const nextResearchDepth = existing.v5ResearchDepth
+    ? {
+        ...existing.v5ResearchDepth,
+        epistemicBreakdown: (() => {
+          let verifiedFacts = 0;
+          let estimates = 0;
+          let assumptions = 0;
+          let opinions = 0;
+          let unknowns = nextCompiledModel?.unknownVariables.length ?? 0;
+          for (const ev of nextEvidenceRegister) {
+            if (ev.tag === 'V') verifiedFacts += 1;
+            else if (ev.tag === 'F' || ev.tag === 'S') estimates += 1;
+            else if (ev.tag === 'A' || ev.tag === 'H') assumptions += 1;
+            else if (ev.tag === 'I') opinions += 1;
+            else unknowns += 1;
+          }
+          if (nextCompiledModel) {
+            assumptions +=
+              (nextCompiledModel.userProvidedVariablesCount ?? 0) +
+              (nextCompiledModel.explicitScenarioVariablesCount ?? 0);
+          }
+          return { verifiedFacts, estimates, assumptions, opinions, unknowns };
+        })(),
+      }
+    : undefined;
+
   const nextVersion = existing.version + 1;
   const diffSummary =
     changes.length > 0 ? changes.join(' | ') : patch.changeReason || `Re-evaluated thesis v${nextVersion}.`;
+  const sym = nextRubric.fundParameters.currencySymbol;
+  const unit = nextRubric.fundParameters.unitLabel;
 
   const updated: ThesisDocument = {
     ...existing,
     version: nextVersion,
     updatedAt: now,
-    rubric: {
-      ...existing.rubric,
-      criteria: nextCriteria,
-      version: patch.rubricCriteria ? existing.rubric.version + 1 : existing.rubric.version,
-      updatedAt: now,
-    },
+    investabilityVerdict: nextInvestabilityVerdict,
+    rubric: nextRubric,
     marketSizing: nextMarketSizing,
     unitEconomics: nextUnitEconomics,
     ventureReturns: nextVentureReturns,
@@ -2966,6 +3107,11 @@ export async function reevaluateOrgThesis(
     primaryResearchEntries: nextPrimaryEntries,
     evidenceRegister: nextEvidenceRegister,
     scorecard: nextScorecard,
+    v4CompiledModel: nextCompiledModel,
+    v4Assassination: nextAssassination,
+    v5MandateAlignment: nextMandateAlignment,
+    v5DevilsAdvocate: nextDevilsAdvocate,
+    v5ResearchDepth: nextResearchDepth,
     consumerEvidence:
       nextPrimaryEntries.length > 0
         ? {
@@ -2975,24 +3121,31 @@ export async function reevaluateOrgThesis(
         : existing.consumerEvidence,
     executiveSummary: {
       ...existing.executiveSummary,
+      convictionLevel: nextAssassination.revisedConviction || existing.executiveSummary.convictionLevel,
       headlineMetricSummary: [
         {
           label: `${nextMarketSizing.input.horizonYear} Base Leader SOM`,
-          value: `${existing.rubric.fundParameters.currencySymbol}${nextMarketSizing.scenarios[1].somBrandNetRevenue.toLocaleString()} ${existing.rubric.fundParameters.unitLabel}`,
-          tag: 'I',
+          value: msPop
+            ? `${sym}${nextMarketSizing.scenarios[1].somBrandNetRevenue.toLocaleString()} ${unit}`
+            : 'UNKNOWN',
+          tag: msPop ? 'I' : 'U',
         },
         {
-          label: `Share of SAM for ${existing.rubric.fundParameters.currencySymbol}${nextMarketSizing.input.targetBrandNetRevenue.toLocaleString()} ${existing.rubric.fundParameters.unitLabel}`,
-          value: `${nextMarketSizing.scenarios[1].shareSamLikeForLikePct}% (Base LFL)`,
-          tag: 'I',
+          label: `Share of SAM for ${sym}${nextMarketSizing.input.targetBrandNetRevenue.toLocaleString()} ${unit}`,
+          value: msPop
+            ? `${nextMarketSizing.scenarios[1].shareSamLikeForLikePct}% (Base LFL)`
+            : 'UNKNOWN',
+          tag: msPop ? 'I' : 'U',
         },
         {
           label: 'Pre-Marketing Contribution',
-          value: `${nextUnitEconomics.contributionMarginPct}% (${existing.rubric.fundParameters.currencySymbol}${nextUnitEconomics.contributionBeforeMarketing.toFixed(0)})`,
-          tag: nextPrimaryEntries.length > 0 ? 'F' : 'A',
+          value: uePop
+            ? `${nextUnitEconomics.contributionMarginPct}% (${sym}${nextUnitEconomics.contributionBeforeMarketing.toFixed(0)})`
+            : 'UNKNOWN',
+          tag: uePop ? (nextPrimaryEntries.length > 0 ? 'F' : 'A') : 'U',
         },
         {
-          label: `Weighted MOIC @ ${existing.rubric.fundParameters.currencySymbol}${nextVentureReturns.input.entryPostMoney} ${existing.rubric.fundParameters.unitLabel}`,
+          label: `Weighted MOIC @ ${sym}${nextVentureReturns.input.entryPostMoney} ${unit}`,
           value: `${nextVentureReturns.expectedMoic.toFixed(2)}x`,
           tag: 'A',
         },
@@ -3007,7 +3160,7 @@ export async function reevaluateOrgThesis(
         changeReason: patch.changeReason || diffSummary,
         topRankedCompanies: nextCompanies.slice(0, 5).map((c) => c.companyName),
         expectedMoic: nextVentureReturns.expectedMoic,
-        somBaseRevenue: nextMarketSizing.scenarios[1].somBrandNetRevenue,
+        somBaseRevenue: msPop ? nextMarketSizing.scenarios[1].somBrandNetRevenue : 0,
         diffSummary,
       },
     ],
@@ -3022,6 +3175,13 @@ export async function reevaluateOrgThesis(
   updated.analystIcPrepPack = buildAnalystIcPrepPack(updated);
   updated.v5QualityAudit = evaluateResearchQualityGateV5(updated);
 
-  await upsertDomainRecord(principal, THESIS_RECORD_TYPE, updated.id, updated);
+  await upsertDomainRecord(
+    principal,
+    THESIS_RECORD_TYPE,
+    updated.id,
+    updated,
+    existingRow.restrictedRoomId,
+    { expectedVersion: dbRowVersion }
+  );
   return updated;
 }

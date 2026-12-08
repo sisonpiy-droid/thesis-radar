@@ -1,13 +1,19 @@
 // Project Ascension V4 — Adversarial Thesis Assassination Engine API
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import {
+  applyMandateAndDevilsAdvocateVerdictGate,
+  buildDevilsAdvocateReviewV5,
   runThesisAssassination,
   type AssassinationChallengeV4,
 } from '@/lib/radar/assassinationEngine';
 import { compileEvidenceToModel } from '@/lib/radar/evidenceModelCompiler';
+import { getActiveFundDnaMandate } from '@/lib/radar/fundDnaStore';
+import { evaluateMandateAlignmentV5 } from '@/lib/radar/mandateAlignmentV5';
 import { buildDynamicResearchPlan, normalizeResearchModeV4 } from '@/lib/radar/researchEngineV4';
 import { createDefaultFundParameters } from '@/lib/radar/rubricStudio';
+import { classifyIndustryVerticalV4 } from '@/lib/radar/sourceRouterV4';
 import { getOrgThesis } from '@/lib/radar/thesisGenerator';
 import type {
   ResearchModeV4,
@@ -17,6 +23,14 @@ import type {
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.reason || 'Cross-origin request rejected.' },
+      { status: 403 }
+    );
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated) {
     try {
@@ -60,19 +74,23 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Thesis not found or access denied.' }, { status: 404 });
       }
       const mode = normalizeResearchModeV4(body.researchMode ?? thesis.researchMode);
-      const report = await runThesisAssassination({
+      const msComputable =
+        thesis.marketSizing.input.baseMarketRetailValue > 0 &&
+        (thesis.v4CompiledModel?.sectionReadiness.marketSizing.computable ?? true);
+      const ueComputable =
+        thesis.unitEconomics.input.netOrderValue > 0 &&
+        thesis.unitEconomics.input.grossMarginPct > 0 &&
+        (thesis.v4CompiledModel?.sectionReadiness.unitEconomics.computable ?? true);
+
+      const rawReport = await runThesisAssassination({
         industry: thesis.industry,
         geography: thesis.geography,
         researchMode: mode,
         priorConviction: body.priorConviction ?? thesis.executiveSummary.convictionLevel,
         researchPlan: thesis.v4ResearchPlan,
         compiledModel: thesis.v4CompiledModel,
-        marketSizing: thesis.v4CompiledModel?.sectionReadiness.marketSizing.computable
-          ? thesis.marketSizing
-          : null,
-        unitEconomics: thesis.v4CompiledModel?.sectionReadiness.unitEconomics.computable
-          ? thesis.unitEconomics
-          : null,
+        marketSizing: msComputable ? thesis.marketSizing : null,
+        unitEconomics: ueComputable ? thesis.unitEconomics : null,
         ventureReturns: thesis.ventureReturns,
         fundParameters: thesis.rubric.fundParameters,
         retrievedSources: thesis.v4ResearchExecution?.deduplication.canonicalItems ?? [],
@@ -82,7 +100,61 @@ export async function POST(req: NextRequest) {
         principal,
         entityScopeId: thesis.id,
       });
-      return NextResponse.json({ thesisId: thesis.id, assassination: report });
+
+      const vertical =
+        thesis.v4ResearchPlan?.vertical ??
+        thesis.v5ResearchDepth?.vertical ??
+        classifyIndustryVerticalV4(thesis.industry, thesis.subSector);
+      const activeMandate = thesis.v5MandateAlignment
+        ? null
+        : await getActiveFundDnaMandate(principal).catch(() => null);
+      const mandateAlignment =
+        thesis.v5MandateAlignment ??
+        evaluateMandateAlignmentV5({
+          industry: thesis.industry,
+          geography: thesis.geography,
+          vertical,
+          archetype: thesis.businessModelArchetype,
+          fundParameters: thesis.rubric.fundParameters,
+          fundDnaMandate: activeMandate,
+          rubric: thesis.rubric,
+          unitEconomics: ueComputable ? thesis.unitEconomics : null,
+          ventureReturns: thesis.ventureReturns,
+          companies: thesis.companies,
+        });
+
+      const devilsAdvocate = buildDevilsAdvocateReviewV5({
+        industry: thesis.industry,
+        geography: thesis.geography,
+        researchMode: mode,
+        priorConviction: body.priorConviction ?? thesis.executiveSummary.convictionLevel,
+        researchPlan: thesis.v4ResearchPlan,
+        compiledModel: thesis.v4CompiledModel,
+        marketSizing: msComputable ? thesis.marketSizing : null,
+        unitEconomics: ueComputable ? thesis.unitEconomics : null,
+        ventureReturns: thesis.ventureReturns,
+        fundParameters: thesis.rubric.fundParameters,
+        retrievedSources: thesis.v4ResearchExecution?.deduplication.canonicalItems ?? [],
+        explicitRiskFlags: body.explicitRiskFlags,
+        assassination: rawReport,
+        voiPlan: thesis.v4InformationValue,
+        companies: thesis.companies,
+        mandateAlignment,
+      });
+
+      // Enforce canonical Mandate + Devil's Advocate Verdict Gate on every thesis assassination run
+      const { effectiveAssassination } = applyMandateAndDevilsAdvocateVerdictGate({
+        assassination: rawReport,
+        mandateAlignment,
+        devilsAdvocate,
+      });
+
+      return NextResponse.json({
+        thesisId: thesis.id,
+        assassination: effectiveAssassination,
+        mandateAlignment,
+        devilsAdvocate,
+      });
     }
 
     const industry = (body.industry || '').trim();

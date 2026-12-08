@@ -4,6 +4,11 @@ import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import { insertSingleAuditLogRow } from '@/lib/platform/store';
 import {
+  DEFAULT_MAX_UPLOAD_BYTES,
+  validateRawTextUpload,
+  validateUploadedFile,
+} from '@/lib/platform/uploadGuard';
+import {
   confirmFundDnaMandate,
   createDefaultDataDependentConditions,
   createDefaultFundDnaParameters23,
@@ -84,10 +89,26 @@ export async function POST(req: NextRequest) {
       if (!file || !(file instanceof File)) {
         return NextResponse.json({ error: 'file field is required for multipart upload.' }, { status: 400 });
       }
+      if (file.size <= 0) {
+        return NextResponse.json({ error: 'Uploaded file is empty (0 bytes).' }, { status: 400 });
+      }
+      if (file.size > DEFAULT_MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: 'Uploaded file exceeds maximum allowed size of 12 MB.' },
+          { status: 413 }
+        );
+      }
       const buffer = Buffer.from(await file.arrayBuffer());
+      const check = await validateUploadedFile(
+        { name: file.name, type: file.type, size: file.size, buffer },
+        { allowedExtensions: ['.pdf', '.docx', '.txt', '.md'], maxBytes: DEFAULT_MAX_UPLOAD_BYTES }
+      );
+      if (!check.ok) {
+        return NextResponse.json({ error: check.error }, { status: check.status });
+      }
       const proposal = await extractFundDnaProposalFromDocument(principal, {
         buffer,
-        filename: file.name,
+        filename: check.safeName,
       });
       return NextResponse.json({ proposal }, { status: 201 });
     } catch (err) {
@@ -109,8 +130,16 @@ export async function POST(req: NextRequest) {
 
   try {
     if (action === 'extract_document') {
+      let validatedRawText: string | undefined;
+      if (typeof body.rawText === 'string') {
+        const textCheck = validateRawTextUpload(body.rawText);
+        if (!textCheck.ok) {
+          return NextResponse.json({ error: textCheck.error }, { status: textCheck.status });
+        }
+        validatedRawText = textCheck.text;
+      }
       const proposal = await extractFundDnaProposalFromDocument(principal, {
-        rawText: typeof body.rawText === 'string' ? body.rawText : undefined,
+        rawText: validatedRawText,
         filename: typeof body.filename === 'string' ? body.filename : 'mandate-upload.txt',
       });
       return NextResponse.json({ proposal }, { status: 201 });

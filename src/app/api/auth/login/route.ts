@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loginWithPassword, setSessionCookie } from '@/lib/platform/auth';
+import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
+
+export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
   let body: { email?: string; password?: string; orgId?: string };
@@ -7,6 +10,26 @@ export async function POST(req: NextRequest) {
     body = (await req.json()) as { email?: string; password?: string; orgId?: string };
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  const clientKey = extractClientKey(req);
+  const normalizedEmail = (body.email || '').trim().toLowerCase().slice(0, 120) || 'unknown';
+  const rl = checkRateLimit(`auth:login:${clientKey}:${normalizedEmail}`, {
+    maxRequests: 25,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      {
+        error: 'Too many login attempts. Please wait and try again.',
+        code: 'RATE_LIMITED',
+        retryAfterSec: rl.retryAfterSec,
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rl.retryAfterSec) },
+      }
+    );
   }
 
   try {

@@ -6,9 +6,9 @@
 //
 // NON-NEGOTIABLE EPISTEMIC RULES:
 //  1. ZERO fabricated market sizes, unit economics, startups, funding rounds, or sources.
-//  2. Every structural insight without a verified external source ('V' / user_verified in
-//     evidenceRegister) MUST be explicitly tagged 'assumption', 'estimate', or 'investment_opinion',
-//     NEVER 'verified_fact'.
+//  2. Every structural insight without an independently verified primary source (tag === 'V' in
+//     evidenceRegister — NEVER company/founder-reported 'F' or non-'V' user_verified items) MUST
+//     be explicitly tagged 'assumption', 'estimate', or 'investment_opinion', NEVER 'verified_fact'.
 //  3. Zero cross-vertical contamination (e.g., toy terms never leak into non-toy industries).
 
 import {
@@ -201,7 +201,8 @@ function tagRank(tag: EvidenceRegisterItem['tag']): number {
 }
 
 function isVerifiedEvidenceItem(item: EvidenceRegisterItem): boolean {
-  return item.tag === 'V' || item.status === 'user_verified';
+  // STRICT EPISTEMIC INTEGRITY: NEVER promote company/founder-reported [F] or non-[V] user_verified items to verified_fact
+  return item.tag === 'V';
 }
 
 function matchEvidenceIds(
@@ -235,7 +236,8 @@ function matchEvidenceIds(
 /**
  * Strictly enforces anti-fabrication epistemic discipline:
  * NEVER returns 'verified_fact' unless at least one matched item in evidenceRegister
- * is explicitly verified ('V' or 'user_verified') AND allowVerifiedUpgrade is true.
+ * is explicitly independently verified (tag === 'V'; NEVER 'F' or non-'V' user_verified)
+ * AND allowVerifiedUpgrade is true.
  */
 function resolveEpistemicClass(
   evidenceRegister: EvidenceRegisterItem[],
@@ -268,13 +270,13 @@ function computeEpistemicBreakdown(
   let unknowns = 0;
 
   for (const ev of evidenceRegister) {
-    if (ev.tag === 'V' || ev.status === 'user_verified') {
+    if (ev.tag === 'V') {
       verifiedFacts += 1;
     } else if (ev.tag === 'S' || ev.tag === 'F') {
       estimates += 1;
-    } else if (ev.tag === 'A') {
+    } else if (ev.tag === 'A' || ev.tag === 'H') {
       assumptions += 1;
-    } else if (ev.tag === 'I' || ev.tag === 'H') {
+    } else if (ev.tag === 'I') {
       opinions += 1;
     } else if (ev.tag === 'U') {
       unknowns += 1;

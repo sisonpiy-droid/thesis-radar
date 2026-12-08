@@ -42,6 +42,34 @@ export interface TrackerEventLike {
   createdAt: string;
   materiality: 'low' | 'medium' | 'high' | 'critical';
   whatChanged?: string;
+  impactType?: 'supports' | 'contradicts' | 'challenges' | 'supersedes';
+  decisionImplication?: string;
+  whatWeBelieved?: string;
+  whyItChanged?: string;
+}
+
+function isSupportingOnlyEvent(e: TrackerEventLike): boolean {
+  if (e.impactType === 'supports') return true;
+  if (
+    e.impactType === 'contradicts' ||
+    e.impactType === 'challenges' ||
+    e.impactType === 'supersedes'
+  ) {
+    return false;
+  }
+  // When impactType is omitted on persisted ThesisEvolutionEventV4 records,
+  // supporting catalysts (e.g. Safe-Bucket re-entry signals) emit "EVIDENCE UPDATED"
+  // rather than "CONVICTIONS CHALLENGED" or "RISK ELEVATED".
+  if (
+    typeof e.decisionImplication === 'string' &&
+    /^EVIDENCE UPDATED\b/i.test(e.decisionImplication.trim()) &&
+    !/\b(contradict|challenge|supersed|falsif)\b/i.test(
+      `${e.whyItChanged || ''} ${e.whatChanged || ''}`
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export type ThesisState = 'broken' | 'challenged' | 'stale' | 'holding';
@@ -79,7 +107,10 @@ export function deriveThesisStatus(input: {
   const now = input.now ?? new Date();
   const triggered = input.conditions.filter((c) => input.record.conditions[conditionKey(c)]?.status === 'triggered');
   const recentHard = input.events.filter(
-    (e) => (e.materiality === 'high' || e.materiality === 'critical') && daysBetween(e.createdAt, now) <= REVIEW_INTERVAL_DAYS
+    (e) =>
+      (e.materiality === 'high' || e.materiality === 'critical') &&
+      daysBetween(e.createdAt, now) <= REVIEW_INTERVAL_DAYS &&
+      !isSupportingOnlyEvent(e)
   );
 
   const stamps = [
@@ -132,15 +163,27 @@ export function deriveThesisStatus(input: {
   };
 }
 
-export async function getTracker(principal: RequestPrincipal, thesisId: string): Promise<TrackerRecord> {
+export async function getTrackerWithMeta(
+  principal: RequestPrincipal,
+  thesisId: string
+): Promise<{ record: TrackerRecord; version: number; restrictedRoomId?: string }> {
   const row = await getDomainRecord<TrackerRecord>(principal, TRACKER_RECORD_TYPE, thesisId);
   const p = row?.payload;
   return {
-    conditions: p?.conditions ?? {},
-    catalysts: Array.isArray(p?.catalysts) ? p.catalysts : [],
-    convictionLog: Array.isArray(p?.convictionLog) ? p.convictionLog : [],
-    lastReviewedAt: p?.lastReviewedAt,
+    record: {
+      conditions: p?.conditions ?? {},
+      catalysts: Array.isArray(p?.catalysts) ? p.catalysts : [],
+      convictionLog: Array.isArray(p?.convictionLog) ? p.convictionLog : [],
+      lastReviewedAt: p?.lastReviewedAt,
+    },
+    version: row?.version ?? 0,
+    restrictedRoomId: row?.restrictedRoomId,
   };
+}
+
+export async function getTracker(principal: RequestPrincipal, thesisId: string): Promise<TrackerRecord> {
+  const { record } = await getTrackerWithMeta(principal, thesisId);
+  return record;
 }
 
 export type TrackerAction =
@@ -219,9 +262,19 @@ export function applyAction(
 export async function saveTracker(
   principal: RequestPrincipal,
   thesisId: string,
-  record: TrackerRecord
+  record: TrackerRecord,
+  opts?: { expectedVersion?: number; restrictedRoomId?: string }
 ): Promise<TrackerRecord> {
-  const row = await upsertDomainRecord<TrackerRecord>(principal, TRACKER_RECORD_TYPE, thesisId, record);
+  const row = await upsertDomainRecord<TrackerRecord>(
+    principal,
+    TRACKER_RECORD_TYPE,
+    thesisId,
+    record,
+    opts?.restrictedRoomId,
+    typeof opts?.expectedVersion === 'number' && Number.isFinite(opts.expectedVersion)
+      ? { expectedVersion: opts.expectedVersion }
+      : undefined
+  );
   return row.payload;
 }
 

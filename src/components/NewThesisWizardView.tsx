@@ -269,12 +269,13 @@ export function NewThesisWizardView({
   const applyMandateToWizard = useCallback((mandate: FundDnaMandateV4) => {
     const p = mandate.parameters;
     const isInr = p.currency === 'INR';
+    const isSauceMandate = isSauceActive || p.fundName.toLowerCase().includes('sauce');
     setCurrency(isInr ? 'INR_CR' : 'USD_M');
     const avgCheck = Math.round(((p.targetCheckMin + p.targetCheckMax) / 2) * 10) / 10;
     setCheckSize(Math.max(0.5, avgCheck));
     setEntryPostMoney(Math.max(1, p.entryValuationCap));
     setFundSize(Math.max(10, p.fundSize));
-    setTargetRevenueScale(isInr ? 1000 : 100);
+    setTargetRevenueScale(isInr ? (isSauceMandate ? SAUCE_MANDATE.revenueBarCr : 1000) : 100);
     setHorizonYears(Math.max(6, Math.min(10, p.fundHorizonYears || 8)));
     if (p.geographyFocus.length > 0) {
       setGeography(p.geographyFocus.join(', '));
@@ -282,7 +283,7 @@ export function NewThesisWizardView({
     if (Array.isArray(mandate.weightedCriteria) && mandate.weightedCriteria.length > 0) {
       setCriteria(mandate.weightedCriteria.map((c) => ({ ...c })));
     }
-  }, []);
+  }, [isSauceActive]);
 
   const loadActiveMandates = useCallback(async () => {
     setLoadingMandates(true);
@@ -441,8 +442,36 @@ export function NewThesisWizardView({
 
     const assumptionPayload = buildExplicitAssumptionOverrides();
 
-    const effectiveMandate =
+    const baseMandate =
       selectedMandate ?? (isSauceActive ? buildSauceFundDnaMandate() : undefined);
+
+    // Propagate Step 2 user overrides into effectiveMandate while preserving Sauce/mandate gates & exclusions
+    const parsedGeos = geography
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean);
+    const effectiveMandate: FundDnaMandateV4 | undefined = baseMandate
+      ? {
+          ...baseMandate,
+          parameters: {
+            ...baseMandate.parameters,
+            currency: currency === 'INR_CR' ? 'INR' : 'USD',
+            unitLabel: currency === 'INR_CR' ? 'cr' : 'M',
+            fundSize,
+            targetCheckMin: Math.min(baseMandate.parameters.targetCheckMin, checkSize),
+            targetCheckMax: Math.max(baseMandate.parameters.targetCheckMax, checkSize),
+            fundHorizonYears: horizonYears,
+            geographyFocus: parsedGeos.length > 0 ? parsedGeos : baseMandate.parameters.geographyFocus,
+          },
+          weightedCriteria: criteria.map((c) => ({ ...c })),
+        }
+      : undefined;
+
+    const effectiveFundName =
+      effectiveMandate?.parameters.fundName ||
+      (isSauceActive ? SAUCE_MANDATE.firm : 'Active Investment Workspace');
+    const effectiveStageFocus =
+      effectiveMandate?.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed';
 
     return {
       industry: industry.trim(),
@@ -455,26 +484,26 @@ export function NewThesisWizardView({
       fundDna: effectiveMandate,
       fundDnaMandate: effectiveMandate,
       fundParameters: {
-        fundName: effectiveMandate?.parameters.fundName || 'Active Investment Workspace',
+        fundName: effectiveFundName,
         currency,
         checkSize,
         entryPostMoney,
         fundSize,
         targetRevenueScale,
         horizonYears,
-        stageFocus: selectedMandate?.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed',
+        stageFocus: effectiveStageFocus,
         geographyFocus: geography.trim() || 'India',
       },
       rubric: {
-        id: selectedMandate?.rubricId || `rub_wiz_${Date.now().toString(36)}`,
+        id: effectiveMandate?.rubricId || `rub_wiz_${Date.now().toString(36)}`,
         orgId: 'active',
-        name: selectedMandate ? `${selectedMandate.name} Rubric` : `${industry.trim()} Custom Rubric`,
-        version: selectedMandate?.version ?? 1,
-        description: selectedMandate?.philosophy || `Custom rubric created for ${industry.trim()}`,
+        name: effectiveMandate ? `${effectiveMandate.name} Rubric` : `${industry.trim()} Custom Rubric`,
+        version: effectiveMandate?.version ?? 1,
+        description: effectiveMandate?.philosophy || `Custom rubric created for ${industry.trim()}`,
         shortlistThreshold,
         safeBucketFloor,
         fundParameters: {
-          fundName: selectedMandate?.parameters.fundName || 'Active Investment Workspace',
+          fundName: effectiveFundName,
           currency,
           currencySymbol: currency === 'INR_CR' ? '₹' : '$',
           unitLabel: currency === 'INR_CR' ? 'cr' : 'M',
@@ -484,15 +513,15 @@ export function NewThesisWizardView({
           fundSize,
           targetRevenueScale,
           horizonYears,
-          stageFocus: selectedMandate?.parameters.stageFocus.join(' / ') || 'Pre-Seed to Seed',
+          stageFocus: effectiveStageFocus,
           geographyFocus: geography.trim() || 'India',
         },
         criteria,
-        mandatoryGates: selectedMandate?.mandatoryGates ?? [],
-        softPreferences: selectedMandate?.softPreferences ?? [],
-        exclusions: selectedMandate?.exclusions ?? [],
+        mandatoryGates: effectiveMandate?.mandatoryGates ?? [],
+        softPreferences: effectiveMandate?.softPreferences ?? [],
+        exclusions: effectiveMandate?.exclusions ?? [],
         unknownCriteria: [],
-        exploratoryHypotheses: selectedMandate?.exploratoryHypotheses ?? [],
+        exploratoryHypotheses: effectiveMandate?.exploratoryHypotheses ?? [],
         createdBy: 'workspace-user',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -560,10 +589,10 @@ export function NewThesisWizardView({
         setFundSize(100);
         setTargetRevenueScale(100);
       } else {
-        setCheckSize(5);
+        setCheckSize(isSauceActive ? SAUCE_MANDATE.firstChequeCr[1] : 5);
         setEntryPostMoney(60);
         setFundSize(300);
-        setTargetRevenueScale(1000);
+        setTargetRevenueScale(isSauceActive ? SAUCE_MANDATE.revenueBarCr : 1000);
       }
     }
   }

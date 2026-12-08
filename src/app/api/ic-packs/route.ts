@@ -1,14 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import {
   createOrSaveIcPack,
   getIcPack,
   listIcPacks,
+  refreshIcPackFromSources,
   type IcPackSections,
 } from '@/lib/modules/icPacks';
 
 export const runtime = 'nodejs';
+
+function sanitizeSectionsPatch(raw: unknown): Partial<IcPackSections> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: Partial<IcPackSections> = {};
+  const strKeys: Array<Exclude<keyof IcPackSections, 'diligenceQuestions'>> = [
+    'companyOverview',
+    'marketOpportunity',
+    'investmentThesis',
+    'competition',
+    'businessModel',
+    'tractionAndUnitEconomics',
+    'commercialSignals',
+    'mandateFit',
+    'risks',
+    'recommendation',
+    'suggestedNextStep',
+  ];
+  for (const k of strKeys) {
+    if (typeof obj[k] === 'string') {
+      out[k] = obj[k] as string;
+    }
+  }
+  if (Array.isArray(obj.diligenceQuestions)) {
+    out.diligenceQuestions = obj.diligenceQuestions
+      .map((q) => String(q ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export async function GET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
@@ -32,6 +65,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.reason || 'Forbidden cross-origin request.' },
+      { status: 403 }
+    );
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated) {
     try {
@@ -52,6 +93,30 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    if (body.action === 'refresh_from_sources') {
+      const packId = typeof body.id === 'string' ? body.id.trim() : '';
+      if (!packId) {
+        return NextResponse.json(
+          { error: 'Pack id is required for refresh_from_sources.' },
+          { status: 400 }
+        );
+      }
+      const pack = await refreshIcPackFromSources(principal, packId, {
+        expectedVersion:
+          typeof body.expectedVersion === 'number' ? body.expectedVersion : undefined,
+        linkedThesisId:
+          typeof body.linkedThesisId === 'string' ? body.linkedThesisId : undefined,
+        linkedDealId:
+          typeof body.linkedDealId === 'string' ? body.linkedDealId : undefined,
+        linkedModelId:
+          typeof body.linkedModelId === 'string' ? body.linkedModelId : undefined,
+      });
+      return NextResponse.json(
+        { pack, refreshed: true, storageDurability: getStorageDurabilityMeta() },
+        { status: 200 }
+      );
+    }
+
     const pack = await createOrSaveIcPack(principal, {
       id: typeof body.id === 'string' ? body.id : undefined,
       title: typeof body.title === 'string' ? body.title : undefined,
@@ -61,7 +126,7 @@ export async function POST(req: NextRequest) {
       linkedThesisId: typeof body.linkedThesisId === 'string' ? body.linkedThesisId : undefined,
       linkedDealId: typeof body.linkedDealId === 'string' ? body.linkedDealId : undefined,
       linkedModelId: typeof body.linkedModelId === 'string' ? body.linkedModelId : undefined,
-      sections: (body.sections as Partial<IcPackSections>) || undefined,
+      sections: sanitizeSectionsPatch(body.sections),
       expectedVersion: typeof body.expectedVersion === 'number' ? body.expectedVersion : undefined,
     });
     return NextResponse.json(
@@ -70,7 +135,13 @@ export async function POST(req: NextRequest) {
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to save IC Pack.';
-    const status = msg.startsWith('VERSION_CONFLICT') ? 409 : msg.startsWith('FORBIDDEN') ? 403 : 400;
+    const status = msg.startsWith('VERSION_CONFLICT')
+      ? 409
+      : msg.startsWith('FORBIDDEN')
+        ? 403
+        : msg.startsWith('NOT_FOUND')
+          ? 404
+          : 400;
     return NextResponse.json({ error: msg }, { status });
   }
 }

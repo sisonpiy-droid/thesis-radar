@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
+import { insertSingleAuditLogRow } from '@/lib/platform/store';
+import { sanitizeExportFilename } from '@/lib/platform/uploadGuard';
 import {
+  FINANCIAL_MODEL_RECORD_TYPE,
   generateFinancialModelXlsxBuffer,
   getFinancialModel,
 } from '@/lib/modules/financialModelling';
@@ -19,17 +22,34 @@ export async function GET(
   }
 
   const buffer = await generateFinancialModelXlsxBuffer(model);
-  const safeName =
-    (model.companyName || model.title || 'financial-model')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .slice(0, 42) || 'financial-model';
+  const safeBase = sanitizeExportFilename(
+    model.companyName || model.title || 'financial-model',
+    'financial-model'
+  )
+    .toLowerCase()
+    .slice(0, 42) || 'financial-model';
+  const fileName = `${safeBase}-v${model.version}.xlsx`;
+
+  await insertSingleAuditLogRow({
+    orgId: principal.orgId,
+    actorId: principal.userId,
+    actorRole: principal.role,
+    action: 'financial_model.exported',
+    resourceType: FINANCIAL_MODEL_RECORD_TYPE,
+    resourceId: model.id,
+    details: {
+      fileName,
+      version: model.version,
+      activeCase: model.activeCase,
+      title: model.title,
+    },
+  });
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="${safeName}-v${model.version}.xlsx"`,
+      'Content-Disposition': `attachment; filename="${fileName}"`,
       'Cache-Control': 'no-store',
     },
   });

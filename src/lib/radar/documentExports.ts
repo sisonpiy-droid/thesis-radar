@@ -23,6 +23,7 @@ import {
 import ExcelJS from 'exceljs';
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import PptxGenJS from 'pptxgenjs';
+import { sanitizeSpreadsheetCell } from '@/lib/platform/uploadGuard';
 import { computeVentureReturnModel } from './financialLab';
 import type { ThesisDocument } from './v3Types';
 import type {
@@ -2695,10 +2696,20 @@ export async function exportThesisToPptx(thesis: ThesisDocument): Promise<Buffer
 /* 4. Real Binary Multi-Tab XLSX Export (exceljs with LIVE EXCEL FORMULAS!)   */
 /* -------------------------------------------------------------------------- */
 
+function safeXlsxCellText(val: unknown): string {
+  return sanitizeSpreadsheetCell(String(val ?? ''));
+}
+
+function safeXlsxFormulaNumber(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'ThesisRadar V3';
   wb.created = new Date();
+  wb.calcProperties.fullCalcOnLoad = true;
 
   const headerStyle: Partial<ExcelJS.Style> = {
     font: { bold: true, color: { argb: 'FFF5EFE6' } },
@@ -2715,14 +2726,14 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   ];
   wsExec.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
   wsExec.addRows([
-    { field: 'Title', value: thesis.title },
-    { field: 'Provenance', value: thesis.provenance },
-    { field: 'Version', value: thesis.version },
-    { field: 'Prepared Date', value: thesis.preparedDate },
-    { field: 'Industry / Geography', value: `${thesis.industry} (${thesis.geography})` },
-    { field: 'Conviction Level', value: thesis.executiveSummary.convictionLevel },
-    { field: 'Executive Verdict', value: thesis.executiveSummary.revisedAnswer },
-    { field: 'Disclaimer', value: thesis.provenanceDisclaimer },
+    { field: 'Title', value: safeXlsxCellText(thesis.title) },
+    { field: 'Provenance', value: safeXlsxCellText(thesis.provenance) },
+    { field: 'Version', value: safeXlsxFormulaNumber(thesis.version, 1) },
+    { field: 'Prepared Date', value: safeXlsxCellText(thesis.preparedDate) },
+    { field: 'Industry / Geography', value: safeXlsxCellText(`${thesis.industry} (${thesis.geography})`) },
+    { field: 'Conviction Level', value: safeXlsxCellText(thesis.executiveSummary.convictionLevel) },
+    { field: 'Executive Verdict', value: safeXlsxCellText(thesis.executiveSummary.revisedAnswer) },
+    { field: 'Disclaimer', value: safeXlsxCellText(thesis.provenanceDisclaimer) },
   ]);
 
   // Tab 2: Market Sizing TAM / SAM / SOM (with LIVE Excel formulas!)
@@ -2736,45 +2747,88 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   wsMs.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
 
   const ms = thesis.marketSizing;
-  const years = Math.max(1, ms.input.horizonYear - ms.input.baseYear);
+  const years = Math.max(
+    1,
+    Math.min(50, Math.round(safeXlsxFormulaNumber(ms.input.horizonYear - ms.input.baseYear, 1)))
+  );
   const [scC, scB, scA] = ms.scenarios;
-  wsMs.addRow({ metric: `Base Market Retail Value (${ms.input.baseYear}, ${sym} ${unit})`, cons: ms.input.baseMarketRetailValue, base: ms.input.baseMarketRetailValue, agg: ms.input.baseMarketRetailValue }); // Row 2
-  wsMs.addRow({ metric: 'Market Growth CAGR (decimal)', cons: scC.cagrPct / 100, base: scB.cagrPct / 100, agg: scA.cagrPct / 100 }); // Row 3
   wsMs.addRow({
-    metric: `${ms.input.horizonYear} TAM Retail (${sym} ${unit})`,
-    cons: { formula: `ROUND(B2*(1+B3)^${years},0)`, result: scC.tamHorizonRetail },
-    base: { formula: `ROUND(C2*(1+C3)^${years},0)`, result: scB.tamHorizonRetail },
-    agg: { formula: `ROUND(D2*(1+D3)^${years},0)`, result: scA.tamHorizonRetail },
+    metric: safeXlsxCellText(`Base Market Retail Value (${ms.input.baseYear}, ${sym} ${unit})`),
+    cons: safeXlsxFormulaNumber(ms.input.baseMarketRetailValue),
+    base: safeXlsxFormulaNumber(ms.input.baseMarketRetailValue),
+    agg: safeXlsxFormulaNumber(ms.input.baseMarketRetailValue),
+  }); // Row 2
+  wsMs.addRow({
+    metric: 'Market Growth CAGR (decimal)',
+    cons: safeXlsxFormulaNumber(scC.cagrPct) / 100,
+    base: safeXlsxFormulaNumber(scB.cagrPct) / 100,
+    agg: safeXlsxFormulaNumber(scA.cagrPct) / 100,
+  }); // Row 3
+  wsMs.addRow({
+    metric: safeXlsxCellText(`${ms.input.horizonYear} TAM Retail (${sym} ${unit})`),
+    cons: { formula: `ROUND(B2*(1+B3)^${years},0)`, result: safeXlsxFormulaNumber(scC.tamHorizonRetail) },
+    base: { formula: `ROUND(C2*(1+C3)^${years},0)`, result: safeXlsxFormulaNumber(scB.tamHorizonRetail) },
+    agg: { formula: `ROUND(D2*(1+D3)^${years},0)`, result: safeXlsxFormulaNumber(scA.tamHorizonRetail) },
   }); // Row 4
-  wsMs.addRow({ metric: `${ms.input.segmentName} Share (${ms.input.horizonYear})`, cons: scC.segmentShareEndPct / 100, base: scB.segmentShareEndPct / 100, agg: scA.segmentShareEndPct / 100 }); // Row 5
   wsMs.addRow({
-    metric: `${ms.input.segmentName} Retail (${sym} ${unit})`,
-    cons: { formula: 'ROUND(B4*B5,0)', result: scC.segmentHorizonRetail },
-    base: { formula: 'ROUND(C4*C5,0)', result: scB.segmentHorizonRetail },
-    agg: { formula: 'ROUND(D4*D5,0)', result: scA.segmentHorizonRetail },
+    metric: safeXlsxCellText(`${ms.input.segmentName} Share (${ms.input.horizonYear})`),
+    cons: safeXlsxFormulaNumber(scC.segmentShareEndPct) / 100,
+    base: safeXlsxFormulaNumber(scB.segmentShareEndPct) / 100,
+    agg: safeXlsxFormulaNumber(scA.segmentShareEndPct) / 100,
+  }); // Row 5
+  wsMs.addRow({
+    metric: safeXlsxCellText(`${ms.input.segmentName} Retail (${sym} ${unit})`),
+    cons: { formula: 'ROUND(B4*B5,0)', result: safeXlsxFormulaNumber(scC.segmentHorizonRetail) },
+    base: { formula: 'ROUND(C4*C5,0)', result: safeXlsxFormulaNumber(scB.segmentHorizonRetail) },
+    agg: { formula: 'ROUND(D4*D5,0)', result: safeXlsxFormulaNumber(scA.segmentHorizonRetail) },
   }); // Row 6
-  wsMs.addRow({ metric: 'Addressable Households %', cons: scC.addressableHouseholdsPct / 100, base: scB.addressableHouseholdsPct / 100, agg: scA.addressableHouseholdsPct / 100 }); // Row 7
-  wsMs.addRow({ metric: 'Accessible Channels %', cons: scC.accessibleChannelsPct / 100, base: scB.accessibleChannelsPct / 100, agg: scA.accessibleChannelsPct / 100 }); // Row 8
   wsMs.addRow({
-    metric: `Addressable SAM (${ms.input.horizonYear}, ${sym} ${unit})`,
-    cons: { formula: 'ROUND(B6*B7*B8,0)', result: scC.samHorizonRetail },
-    base: { formula: 'ROUND(C6*C7*C8,0)', result: scB.samHorizonRetail },
-    agg: { formula: 'ROUND(D6*D7*D8,0)', result: scA.samHorizonRetail },
+    metric: 'Addressable Households %',
+    cons: safeXlsxFormulaNumber(scC.addressableHouseholdsPct) / 100,
+    base: safeXlsxFormulaNumber(scB.addressableHouseholdsPct) / 100,
+    agg: safeXlsxFormulaNumber(scA.addressableHouseholdsPct) / 100,
+  }); // Row 7
+  wsMs.addRow({
+    metric: 'Accessible Channels %',
+    cons: safeXlsxFormulaNumber(scC.accessibleChannelsPct) / 100,
+    base: safeXlsxFormulaNumber(scB.accessibleChannelsPct) / 100,
+    agg: safeXlsxFormulaNumber(scA.accessibleChannelsPct) / 100,
+  }); // Row 8
+  wsMs.addRow({
+    metric: safeXlsxCellText(`Addressable SAM (${ms.input.horizonYear}, ${sym} ${unit})`),
+    cons: { formula: 'ROUND(B6*B7*B8,0)', result: safeXlsxFormulaNumber(scC.samHorizonRetail) },
+    base: { formula: 'ROUND(C6*C7*C8,0)', result: safeXlsxFormulaNumber(scB.samHorizonRetail) },
+    agg: { formula: 'ROUND(D6*D7*D8,0)', result: safeXlsxFormulaNumber(scA.samHorizonRetail) },
   }); // Row 9
-  wsMs.addRow({ metric: 'Leader Share of SAM (SOM %)', cons: scC.leaderSomSharePct / 100, base: scB.leaderSomSharePct / 100, agg: scA.leaderSomSharePct / 100 }); // Row 10
-  wsMs.addRow({ metric: 'Brand Net Realisation of Retail %', cons: scC.brandNetRealisationPct / 100, base: scB.brandNetRealisationPct / 100, agg: scA.brandNetRealisationPct / 100 }); // Row 11
   wsMs.addRow({
-    metric: `Leader SOM Brand Net Revenue (${sym} ${unit})`,
-    cons: { formula: 'ROUND(B9*B10*B11,0)', result: scC.somBrandNetRevenue },
-    base: { formula: 'ROUND(C9*C10*C11,0)', result: scB.somBrandNetRevenue },
-    agg: { formula: 'ROUND(D9*D10*D11,0)', result: scA.somBrandNetRevenue },
+    metric: 'Leader Share of SAM (SOM %)',
+    cons: safeXlsxFormulaNumber(scC.leaderSomSharePct) / 100,
+    base: safeXlsxFormulaNumber(scB.leaderSomSharePct) / 100,
+    agg: safeXlsxFormulaNumber(scA.leaderSomSharePct) / 100,
+  }); // Row 10
+  wsMs.addRow({
+    metric: 'Brand Net Realisation of Retail %',
+    cons: safeXlsxFormulaNumber(scC.brandNetRealisationPct) / 100,
+    base: safeXlsxFormulaNumber(scB.brandNetRealisationPct) / 100,
+    agg: safeXlsxFormulaNumber(scA.brandNetRealisationPct) / 100,
+  }); // Row 11
+  wsMs.addRow({
+    metric: safeXlsxCellText(`Leader SOM Brand Net Revenue (${sym} ${unit})`),
+    cons: { formula: 'ROUND(B9*B10*B11,0)', result: safeXlsxFormulaNumber(scC.somBrandNetRevenue) },
+    base: { formula: 'ROUND(C9*C10*C11,0)', result: safeXlsxFormulaNumber(scB.somBrandNetRevenue) },
+    agg: { formula: 'ROUND(D9*D10*D11,0)', result: safeXlsxFormulaNumber(scA.somBrandNetRevenue) },
   }); // Row 12
-  wsMs.addRow({ metric: `Target Brand Net Revenue (${sym} ${unit})`, cons: ms.input.targetBrandNetRevenue, base: ms.input.targetBrandNetRevenue, agg: ms.input.targetBrandNetRevenue }); // Row 13
+  wsMs.addRow({
+    metric: safeXlsxCellText(`Target Brand Net Revenue (${sym} ${unit})`),
+    cons: safeXlsxFormulaNumber(ms.input.targetBrandNetRevenue),
+    base: safeXlsxFormulaNumber(ms.input.targetBrandNetRevenue),
+    agg: safeXlsxFormulaNumber(ms.input.targetBrandNetRevenue),
+  }); // Row 13
   wsMs.addRow({
     metric: 'Share of Addressable SAM Required (Like-for-Like)',
-    cons: { formula: 'ROUND((B13/B11)/B9,3)', result: scC.shareSamLikeForLikePct / 100 },
-    base: { formula: 'ROUND((C13/C11)/C9,3)', result: scB.shareSamLikeForLikePct / 100 },
-    agg: { formula: 'ROUND((D13/D11)/D9,3)', result: scA.shareSamLikeForLikePct / 100 },
+    cons: { formula: 'IFERROR(ROUND((B13/B11)/B9,3),0)', result: safeXlsxFormulaNumber(scC.shareSamLikeForLikePct) / 100 },
+    base: { formula: 'IFERROR(ROUND((C13/C11)/C9,3),0)', result: safeXlsxFormulaNumber(scB.shareSamLikeForLikePct) / 100 },
+    agg: { formula: 'IFERROR(ROUND((D13/D11)/D9,3),0)', result: safeXlsxFormulaNumber(scA.shareSamLikeForLikePct) / 100 },
   }); // Row 14
 
   // Tab 3: Unit Economics (with LIVE Excel formulas!)
@@ -2786,17 +2840,66 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   ];
   wsUe.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
   const ue = thesis.unitEconomics;
-  wsUe.addRow({ line: `Net ${ue.input.unitName} Value (${sym})`, val: ue.input.netOrderValue, note: 'After discounts & tax (counted once)' }); // Row 2
-  wsUe.addRow({ line: 'Gross Margin % (decimal)', val: ue.input.grossMarginPct / 100, note: 'Illustrative calibration' }); // Row 3
-  wsUe.addRow({ line: `Landed COGS (${sym})`, val: { formula: 'ROUND(B2*(1-B3),2)', result: ue.cogsAmount }, note: 'Net value x (1 - GM)' }); // Row 4
-  wsUe.addRow({ line: 'Payment + Fulfilment + Returns + Platform %', val: (ue.input.paymentFeePct + ue.input.fulfilmentPct + ue.input.returnsRtoPct + ue.input.platformFeePct) / 100, note: 'Variable non-COGS %' }); // Row 5
-  wsUe.addRow({ line: `Contribution Before Marketing (${sym})`, val: { formula: 'ROUND(B2-B4-(B2*B5),2)', result: ue.contributionBeforeMarketing }, note: 'Zero double-counting' }); // Row 6
-  wsUe.addRow({ line: 'Contribution Margin %', val: { formula: 'ROUND(B6/B2,4)', result: ue.contributionMarginPct / 100 }, note: 'Contribution / Net order value' }); // Row 7
-  wsUe.addRow({ line: `Paid CAC (${sym})`, val: ue.input.paidCac, note: 'Counted once below contribution' }); // Row 8
-  wsUe.addRow({ line: 'Orders per Customer (12m)', val: ue.input.ordersPerCustomer12m, note: 'Repeat purchase cadence' }); // Row 9
-  wsUe.addRow({ line: `12m Contribution LTV (${sym})`, val: { formula: 'ROUND(B6*B9,2)', result: ue.ltv12m }, note: 'Contribution x 12m orders' }); // Row 10
-  wsUe.addRow({ line: 'LTV:CAC Ratio (Paid CAC)', val: { formula: 'ROUND(B10/B8,2)', result: ue.ltvToPaidCac }, note: 'Target >= 3.0x' }); // Row 11
-  wsUe.addRow({ line: 'Break-Even Orders (Paid CAC)', val: { formula: 'ROUND(B8/B6,2)', result: ue.breakEvenOrdersPaid }, note: 'Paid CAC / Contribution per order' }); // Row 12
+  wsUe.addRow({
+    line: safeXlsxCellText(`Net ${ue.input.unitName} Value (${sym})`),
+    val: safeXlsxFormulaNumber(ue.input.netOrderValue),
+    note: 'After discounts & tax (counted once)',
+  }); // Row 2
+  wsUe.addRow({
+    line: 'Gross Margin % (decimal)',
+    val: safeXlsxFormulaNumber(ue.input.grossMarginPct) / 100,
+    note: 'Illustrative calibration',
+  }); // Row 3
+  wsUe.addRow({
+    line: safeXlsxCellText(`Landed COGS (${sym})`),
+    val: { formula: 'ROUND(B2*(1-B3),2)', result: safeXlsxFormulaNumber(ue.cogsAmount) },
+    note: 'Net value x (1 - GM)',
+  }); // Row 4
+  wsUe.addRow({
+    line: 'Payment + Fulfilment + Returns + Platform %',
+    val:
+      (safeXlsxFormulaNumber(ue.input.paymentFeePct) +
+        safeXlsxFormulaNumber(ue.input.fulfilmentPct) +
+        safeXlsxFormulaNumber(ue.input.returnsRtoPct) +
+        safeXlsxFormulaNumber(ue.input.platformFeePct)) /
+      100,
+    note: 'Variable non-COGS %',
+  }); // Row 5
+  wsUe.addRow({
+    line: safeXlsxCellText(`Contribution Before Marketing (${sym})`),
+    val: { formula: 'ROUND(B2-B4-(B2*B5),2)', result: safeXlsxFormulaNumber(ue.contributionBeforeMarketing) },
+    note: 'Zero double-counting',
+  }); // Row 6
+  wsUe.addRow({
+    line: 'Contribution Margin %',
+    val: { formula: 'IFERROR(ROUND(B6/B2,4),0)', result: safeXlsxFormulaNumber(ue.contributionMarginPct) / 100 },
+    note: 'Contribution / Net order value',
+  }); // Row 7
+  wsUe.addRow({
+    line: safeXlsxCellText(`Paid CAC (${sym})`),
+    val: safeXlsxFormulaNumber(ue.input.paidCac),
+    note: 'Counted once below contribution',
+  }); // Row 8
+  wsUe.addRow({
+    line: 'Orders per Customer (12m)',
+    val: safeXlsxFormulaNumber(ue.input.ordersPerCustomer12m),
+    note: 'Repeat purchase cadence',
+  }); // Row 9
+  wsUe.addRow({
+    line: safeXlsxCellText(`12m Contribution LTV (${sym})`),
+    val: { formula: 'ROUND(B6*B9,2)', result: safeXlsxFormulaNumber(ue.ltv12m) },
+    note: 'Contribution x 12m orders',
+  }); // Row 10
+  wsUe.addRow({
+    line: 'LTV:CAC Ratio (Paid CAC)',
+    val: { formula: 'IFERROR(ROUND(B10/B8,2),0)', result: safeXlsxFormulaNumber(ue.ltvToPaidCac) },
+    note: 'Target >= 3.0x',
+  }); // Row 11
+  wsUe.addRow({
+    line: 'Break-Even Orders (Paid CAC)',
+    val: { formula: 'IFERROR(ROUND(B8/B6,2),0)', result: safeXlsxFormulaNumber(ue.breakEvenOrdersPaid) },
+    note: 'Paid CAC / Contribution per order',
+  }); // Row 12
 
   // Tab 4: 8-Year Scaling Model
   const wsScale = wb.addWorksheet('Scaling_Model_8Yr');
@@ -2808,20 +2911,33 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   ];
   wsScale.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
   const [sC, sB, sA] = thesis.scalingModel.scenarios;
-  for (let i = 0; i < thesis.scalingModel.horizonYears; i++) {
+  const horizonYears = Math.max(
+    1,
+    Math.min(30, Math.round(safeXlsxFormulaNumber(thesis.scalingModel.horizonYears, 8)))
+  );
+  for (let i = 0; i < horizonYears; i++) {
     wsScale.addRow({
       year: `Year ${i + 1}`,
-      cons: sC.yearlyRevenue[i] ?? 0,
-      base: sB.yearlyRevenue[i] ?? 0,
-      agg: sA.yearlyRevenue[i] ?? 0,
+      cons: safeXlsxFormulaNumber(sC.yearlyRevenue[i]),
+      base: safeXlsxFormulaNumber(sB.yearlyRevenue[i]),
+      agg: safeXlsxFormulaNumber(sA.yearlyRevenue[i]),
     });
   }
-  const sumEnd = 1 + thesis.scalingModel.horizonYears;
+  const sumEnd = 1 + horizonYears;
   wsScale.addRow({
     year: 'Cumulative',
-    cons: { formula: `SUM(B2:B${sumEnd})`, result: sC.yearlyRevenue.reduce((a, b) => a + b, 0) },
-    base: { formula: `SUM(C2:C${sumEnd})`, result: sB.yearlyRevenue.reduce((a, b) => a + b, 0) },
-    agg: { formula: `SUM(D2:D${sumEnd})`, result: sA.yearlyRevenue.reduce((a, b) => a + b, 0) },
+    cons: {
+      formula: `SUM(B2:B${sumEnd})`,
+      result: sC.yearlyRevenue.slice(0, horizonYears).reduce((a, b) => a + safeXlsxFormulaNumber(b), 0),
+    },
+    base: {
+      formula: `SUM(C2:C${sumEnd})`,
+      result: sB.yearlyRevenue.slice(0, horizonYears).reduce((a, b) => a + safeXlsxFormulaNumber(b), 0),
+    },
+    agg: {
+      formula: `SUM(D2:D${sumEnd})`,
+      result: sA.yearlyRevenue.slice(0, horizonYears).reduce((a, b) => a + safeXlsxFormulaNumber(b), 0),
+    },
   });
 
   // Tab 5: 6-Outcome Venture Returns (LIVE Excel Formulas!)
@@ -2842,29 +2958,36 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   ];
   wsVr.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
   const vr = thesis.ventureReturns;
+  const safeCheckSize = safeXlsxFormulaNumber(vr.input.checkSize, 1);
+  const checkDivisor = safeCheckSize > 0 ? safeCheckSize : 1;
   vr.outcomes.forEach((o, idx) => {
     const r = idx + 2;
+    const liqPrefFrac = safeXlsxFormulaNumber(o.liquidationPrefRecoveryFraction, 0);
+    const liqPrefFloor = liqPrefFrac > 0 ? safeXlsxFormulaNumber(safeCheckSize * liqPrefFrac, 0) : 0;
     wsVr.addRow({
-      outcome: o.outcome,
-      prob: o.probabilityPct / 100,
-      rev: o.exitRevenue,
-      mult: o.evMultiple,
-      ev: { formula: `ROUND(C${r}*D${r},2)`, result: o.enterpriseValue },
-      debt: o.netDebt,
-      eq: { formula: `MAX(0,E${r}-F${r})`, result: o.equityValue },
-      own: o.ownershipAtExitPct / 100,
-      proc: { formula: `ROUND(MAX(G${r}*H${r},${o.liquidationPrefRecoveryFraction ? vr.input.checkSize * o.liquidationPrefRecoveryFraction : 0}),2)`, result: o.proceeds },
-      moic: { formula: `ROUND(I${r}/${vr.input.checkSize},2)`, result: o.moic },
-      wmoic: { formula: `ROUND(B${r}*J${r},4)`, result: Number(((o.probabilityPct / 100) * o.moic).toFixed(4)) },
-      yrs: o.yearsToExit,
+      outcome: safeXlsxCellText(o.outcome),
+      prob: safeXlsxFormulaNumber(o.probabilityPct) / 100,
+      rev: safeXlsxFormulaNumber(o.exitRevenue),
+      mult: safeXlsxFormulaNumber(o.evMultiple),
+      ev: { formula: `ROUND(C${r}*D${r},2)`, result: safeXlsxFormulaNumber(o.enterpriseValue) },
+      debt: safeXlsxFormulaNumber(o.netDebt),
+      eq: { formula: `MAX(0,E${r}-F${r})`, result: safeXlsxFormulaNumber(o.equityValue) },
+      own: safeXlsxFormulaNumber(o.ownershipAtExitPct) / 100,
+      proc: { formula: `ROUND(MAX(G${r}*H${r},${liqPrefFloor}),2)`, result: safeXlsxFormulaNumber(o.proceeds) },
+      moic: { formula: `IF(${checkDivisor}<=0,0,ROUND(I${r}/${checkDivisor},2))`, result: safeXlsxFormulaNumber(o.moic) },
+      wmoic: {
+        formula: `ROUND(B${r}*J${r},4)`,
+        result: Number(((safeXlsxFormulaNumber(o.probabilityPct) / 100) * safeXlsxFormulaNumber(o.moic)).toFixed(4)),
+      },
+      yrs: safeXlsxFormulaNumber(o.yearsToExit),
     });
   });
   const totalRow = vr.outcomes.length + 2;
   wsVr.addRow({
     outcome: 'TOTAL / PROBABILITY-WEIGHTED',
-    prob: { formula: `SUM(B2:B${totalRow - 1})`, result: vr.probabilitySumPct / 100 },
-    proc: { formula: `SUMPRODUCT(B2:B${totalRow - 1},I2:I${totalRow - 1})`, result: vr.expectedProceeds },
-    wmoic: { formula: `ROUND(SUM(K2:K${totalRow - 1}),2)`, result: vr.expectedMoic },
+    prob: { formula: `SUM(B2:B${totalRow - 1})`, result: safeXlsxFormulaNumber(vr.probabilitySumPct) / 100 },
+    proc: { formula: `SUMPRODUCT(B2:B${totalRow - 1},I2:I${totalRow - 1})`, result: safeXlsxFormulaNumber(vr.expectedProceeds) },
+    wmoic: { formula: `ROUND(SUM(K2:K${totalRow - 1}),2)`, result: safeXlsxFormulaNumber(vr.expectedMoic) },
   });
 
   // Tab 6: Company Scoring Matrix (LIVE Excel Weighted Formulas!)
@@ -2886,13 +3009,21 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
     { header: 'Confidence', key: 'conf', width: 12 },
   ];
   wsComp.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
-  const wMap = Object.fromEntries(thesis.rubric.criteria.map((c) => [c.key, c.weightPct]));
+  const rawWMap = Object.fromEntries(thesis.rubric.criteria.map((c) => [c.key, c.weightPct]));
+  const wRQ = safeXlsxFormulaNumber(rawWMap.RQ, 20);
+  const wMO = safeXlsxFormulaNumber(rawWMap.MO, 20);
+  const wUE = safeXlsxFormulaNumber(rawWMap.UE, 15);
+  const wCA = safeXlsxFormulaNumber(rawWMap.CA, 15);
+  const wFM = safeXlsxFormulaNumber(rawWMap.FM, 10);
+  const wDA = safeXlsxFormulaNumber(rawWMap.DA, 10);
+  const wVF = safeXlsxFormulaNumber(rawWMap.VF, 10);
+
   thesis.companies.forEach((c, idx) => {
     const r = idx + 2;
-    const numOrU = (v: number | 'U') => (v === 'U' ? 'U' : v);
+    const numOrU = (v: number | 'U') => (v === 'U' ? 'U' : safeXlsxFormulaNumber(v));
     wsComp.addRow({
-      name: c.companyName,
-      status: c.funnelStatus,
+      name: safeXlsxCellText(c.companyName),
+      status: safeXlsxCellText(c.funnelStatus),
       RQ: numOrU(c.scores.RQ),
       MO: numOrU(c.scores.MO),
       UE: numOrU(c.scores.UE),
@@ -2901,19 +3032,19 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
       DA: numOrU(c.scores.DA),
       VF: numOrU(c.scores.VF),
       centre: {
-        formula: `IFERROR(ROUND(((IF(ISNUMBER(C${r}),C${r}*${wMap.RQ},0)+IF(ISNUMBER(D${r}),D${r}*${wMap.MO},0)+IF(ISNUMBER(E${r}),E${r}*${wMap.UE},0)+IF(ISNUMBER(F${r}),F${r}*${wMap.CA},0)+IF(ISNUMBER(G${r}),G${r}*${wMap.FM},0)+IF(ISNUMBER(H${r}),H${r}*${wMap.DA},0)+IF(ISNUMBER(I${r}),I${r}*${wMap.VF},0))/(IF(ISNUMBER(C${r}),${wMap.RQ},0)+IF(ISNUMBER(D${r}),${wMap.MO},0)+IF(ISNUMBER(E${r}),${wMap.UE},0)+IF(ISNUMBER(F${r}),${wMap.CA},0)+IF(ISNUMBER(G${r}),${wMap.FM},0)+IF(ISNUMBER(H${r}),${wMap.DA},0)+IF(ISNUMBER(I${r}),${wMap.VF},0)))*20,0),50)`,
-        result: c.centreScore,
+        formula: `IFERROR(ROUND(((IF(ISNUMBER(C${r}),C${r}*${wRQ},0)+IF(ISNUMBER(D${r}),D${r}*${wMO},0)+IF(ISNUMBER(E${r}),E${r}*${wUE},0)+IF(ISNUMBER(F${r}),F${r}*${wCA},0)+IF(ISNUMBER(G${r}),G${r}*${wFM},0)+IF(ISNUMBER(H${r}),H${r}*${wDA},0)+IF(ISNUMBER(I${r}),I${r}*${wVF},0))/(IF(ISNUMBER(C${r}),${wRQ},0)+IF(ISNUMBER(D${r}),${wMO},0)+IF(ISNUMBER(E${r}),${wUE},0)+IF(ISNUMBER(F${r}),${wCA},0)+IF(ISNUMBER(G${r}),${wFM},0)+IF(ISNUMBER(H${r}),${wDA},0)+IF(ISNUMBER(I${r}),${wVF},0)))*20,0),50)`,
+        result: safeXlsxFormulaNumber(c.centreScore, 50),
       },
       min: {
-        formula: `ROUND(((IF(ISNUMBER(C${r}),C${r},1)*${wMap.RQ}+IF(ISNUMBER(D${r}),D${r},1)*${wMap.MO}+IF(ISNUMBER(E${r}),E${r},1)*${wMap.UE}+IF(ISNUMBER(F${r}),F${r},1)*${wMap.CA}+IF(ISNUMBER(G${r}),G${r},1)*${wMap.FM}+IF(ISNUMBER(H${r}),H${r},1)*${wMap.DA}+IF(ISNUMBER(I${r}),I${r},1)*${wMap.VF})/100)*20,0)`,
-        result: c.minScore,
+        formula: `ROUND(((IF(ISNUMBER(C${r}),C${r},1)*${wRQ}+IF(ISNUMBER(D${r}),D${r},1)*${wMO}+IF(ISNUMBER(E${r}),E${r},1)*${wUE}+IF(ISNUMBER(F${r}),F${r},1)*${wCA}+IF(ISNUMBER(G${r}),G${r},1)*${wFM}+IF(ISNUMBER(H${r}),H${r},1)*${wDA}+IF(ISNUMBER(I${r}),I${r},1)*${wVF})/100)*20,0)`,
+        result: safeXlsxFormulaNumber(c.minScore, 20),
       },
       max: {
-        formula: `ROUND(((IF(ISNUMBER(C${r}),C${r},5)*${wMap.RQ}+IF(ISNUMBER(D${r}),D${r},5)*${wMap.MO}+IF(ISNUMBER(E${r}),E${r},5)*${wMap.UE}+IF(ISNUMBER(F${r}),F${r},5)*${wMap.CA}+IF(ISNUMBER(G${r}),G${r},5)*${wMap.FM}+IF(ISNUMBER(H${r}),H${r},5)*${wMap.DA}+IF(ISNUMBER(I${r}),I${r},5)*${wMap.VF})/100)*20,0)`,
-        result: c.maxScore,
+        formula: `ROUND(((IF(ISNUMBER(C${r}),C${r},5)*${wRQ}+IF(ISNUMBER(D${r}),D${r},5)*${wMO}+IF(ISNUMBER(E${r}),E${r},5)*${wUE}+IF(ISNUMBER(F${r}),F${r},5)*${wCA}+IF(ISNUMBER(G${r}),G${r},5)*${wFM}+IF(ISNUMBER(H${r}),H${r},5)*${wDA}+IF(ISNUMBER(I${r}),I${r},5)*${wVF})/100)*20,0)`,
+        result: safeXlsxFormulaNumber(c.maxScore, 100),
       },
-      known: c.knownWeightPct,
-      conf: c.evidenceConfidence,
+      known: safeXlsxFormulaNumber(c.knownWeightPct),
+      conf: safeXlsxCellText(c.evidenceConfidence),
     });
   });
 
@@ -2928,7 +3059,13 @@ export async function exportThesisToXlsx(thesis: ThesisDocument): Promise<Buffer
   ];
   wsEv.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
   for (const e of thesis.evidenceRegister) {
-    wsEv.addRow(e);
+    wsEv.addRow({
+      id: safeXlsxCellText(e.id),
+      tag: safeXlsxCellText(e.tag),
+      claim: safeXlsxCellText(e.claim),
+      source: safeXlsxCellText(e.source),
+      period: safeXlsxCellText(e.period),
+    });
   }
 
   const out = await wb.xlsx.writeBuffer();

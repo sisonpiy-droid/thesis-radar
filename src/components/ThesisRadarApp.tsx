@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import gsap from 'gsap';
 import {
   Search,
   Menu,
@@ -121,7 +120,7 @@ import {
   AscensionPlatformDock,
   type PlatformTheme,
 } from './platform/AscensionPlatformDock';
-import type { UxLayer } from '@/lib/platform/types';
+import type { RequestPrincipal, UxLayer } from '@/lib/platform/types';
 
 interface ThesisRadarAppProps {
   evalReport: EvalReport;
@@ -207,7 +206,6 @@ export function ThesisRadarApp({
     ) => {
       setHeaderFundMenuOpen(false);
       setWsDropdownOpen(false);
-      setMoreMenuOpen(false);
       const href = buildAppHref(view, {
         libraryMode: opts?.libraryMode,
         thesisId: opts?.thesisId,
@@ -293,8 +291,13 @@ export function ThesisRadarApp({
   activeThesisIdRef.current = activeThesis?.id ?? null;
   const [loadingThesis, setLoadingThesis] = useState(false);
   const [thesisLoadError, setThesisLoadError] = useState<string | null>(null);
+  const [settledThesisId, setSettledThesisId] = useState<string | null>(null);
   const [thesisRetryNonce, setThesisRetryNonce] = useState(0);
   const [isCloningRef, setIsCloningRef] = useState(false);
+  const [principal, setPrincipal] = useState<RequestPrincipal | null>(null);
+  const [storageMode, setStorageMode] = useState<string | undefined>(undefined);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
   // Institutional Shell & Sauce Ventures First-Class Workspace state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -340,7 +343,8 @@ export function ThesisRadarApp({
     }
   }, [activeView, isSauceActive]);
 
-  // Hydrate Sauce.vc active workspace identity from backend (preserves current deep-link URL!)
+  // Hydrate Sauce.vc active workspace identity from backend once on mount + auth changes
+  // (never re-fires on route navigation!)
   useEffect(() => {
     const syncSauceFirm = async () => {
       try {
@@ -352,7 +356,8 @@ export function ThesisRadarApp({
           } catch {
             /* ignore */
           }
-          if (j.authenticated && (pathname === '/' || pathname === '/dashboard')) {
+          const currentPath = pathnameRef.current;
+          if (j.authenticated && (currentPath === '/' || currentPath === '/dashboard')) {
             router.replace('/sauce');
           }
         }
@@ -363,7 +368,7 @@ export function ThesisRadarApp({
     void syncSauceFirm();
     window.addEventListener('thesisradar-auth-changed', syncSauceFirm);
     return () => window.removeEventListener('thesisradar-auth-changed', syncSauceFirm);
-  }, [pathname, router]);
+  }, [router]);
 
   const [dbHealthBanner, setDbHealthBanner] = useState<{
     durableProduction: boolean;
@@ -385,6 +390,13 @@ export function ThesisRadarApp({
       const me = meRes?.ok ? await meRes.json().catch(() => null) : null;
       const health = healthRes?.ok ? await healthRes.json().catch(() => null) : null;
       const runs = runsRes?.ok ? await runsRes.json().catch(() => null) : null;
+
+      if (me?.principal) {
+        setPrincipal(me.principal as RequestPrincipal);
+      }
+      if (typeof me?.storageMode === 'string') {
+        setStorageMode(me.storageMode);
+      }
 
       const orgId = typeof me?.principal?.orgId === 'string' ? me.principal.orgId : undefined;
       const durable =
@@ -445,6 +457,9 @@ export function ThesisRadarApp({
     const onAuthChanged = () => {
       clearSessionThesisCache();
       setActiveThesis(null);
+      setSettledThesisId(null);
+      setThesisLoadError(null);
+      setThesisRetryNonce((n) => n + 1);
       void syncRuntimeHealthAndOrg();
       void refreshOrgTheses();
     };
@@ -468,11 +483,14 @@ export function ThesisRadarApp({
   useEffect(() => {
     if (activeView !== 'reader' || !urlThesisId) {
       setThesisLoadError(null);
+      setLoadingThesis(false);
+      setSettledThesisId(null);
       return;
     }
     if (activeThesisIdRef.current === urlThesisId && thesisRetryNonce === 0) {
       setThesisLoadError(null);
       setLoadingThesis(false);
+      setSettledThesisId(urlThesisId);
       return;
     }
 
@@ -482,6 +500,7 @@ export function ThesisRadarApp({
       setActiveThesis(cachedDoc);
       setThesisLoadError(null);
       setLoadingThesis(false);
+      setSettledThesisId(urlThesisId);
     }
 
     let cancelled = false;
@@ -503,29 +522,34 @@ export function ThesisRadarApp({
           // Only fall back to session cache when running in degraded ephemeral preview mode (never hide server 404 in durable multi-user mode!)
           if (cachedDoc && !isDurableServerMode()) {
             setThesisLoadError(null);
+            setSettledThesisId(urlThesisId);
             return;
           }
-          if (res.status === 404 && isDurableServerMode()) {
+          if (res.status === 404) {
             removeCachedSessionThesis(urlThesisId);
           }
           const msg = data.error || `Thesis "${urlThesisId}" was not found in this workspace.`;
-          setThesisLoadError(msg);
-          showToast(msg, 'err');
           setActiveThesis(null);
+          setThesisLoadError(msg);
+          setSettledThesisId(urlThesisId);
+          setLoadingThesis(false);
+          showToast(msg, 'err');
           return;
         }
         const loaded = data.thesis as ThesisDocument;
         cacheSessionThesis(loaded);
         setActiveThesis(loaded);
         setThesisLoadError(null);
+        setSettledThesisId(urlThesisId);
       } catch (err) {
         if (!cancelled && !cachedDoc) {
           const isAbort = (err as { name?: string })?.name === 'AbortError';
-          setThesisLoadError(
-            isAbort
-              ? 'Loading this thesis timed out. Please retry or open Thesis Library.'
-              : 'Network error loading thesis document.'
-          );
+          const msg = isAbort
+            ? 'Loading this thesis timed out. Please retry or open Thesis Tracker.'
+            : 'Network error loading thesis document.';
+          setActiveThesis(null);
+          setThesisLoadError(msg);
+          setSettledThesisId(urlThesisId);
           showToast(isAbort ? 'Thesis request timed out.' : 'Network error loading thesis.', 'err');
         }
       } finally {
@@ -544,10 +568,14 @@ export function ThesisRadarApp({
   const handleOpenThesis = useCallback(
     async (id: string, tab?: string | null) => {
       setThesisLoadError(null);
-      setThesisRetryNonce(0);
+      if (activeView === 'reader' && urlThesisId === id) {
+        setThesisRetryNonce((n) => n + 1);
+      } else {
+        setThesisRetryNonce(0);
+      }
       navigateTo('reader', { thesisId: id, tab });
     },
-    [navigateTo]
+    [activeView, navigateTo, urlThesisId]
   );
 
   const handleCloneReference = useCallback(async () => {
@@ -567,6 +595,7 @@ export function ThesisRadarApp({
         const cloned = data.thesis as ThesisDocument;
         cacheSessionThesis(cloned);
         setActiveThesis(cloned);
+        setSettledThesisId(cloned.id);
         await refreshOrgTheses();
         navigateTo('reader', { thesisId: cloned.id });
         const durable = data.storageDurability?.durable === true;
@@ -636,7 +665,6 @@ export function ThesisRadarApp({
   const [uxLayer, setUxLayer] = useState<UxLayer>('executive');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [wsDropdownOpen, setWsDropdownOpen] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newWsModalOpen, setNewWsModalOpen] = useState(false);
 
   // New Workspace Modal form state
@@ -649,8 +677,6 @@ export function ThesisRadarApp({
   const [newWsThesis, setNewWsThesis] = useState('');
 
   const wsDropdownRef = useRef<HTMLDivElement>(null);
-  const moreDropdownRef = useRef<HTMLDivElement>(null);
-  const viewContainerRef = useRef<HTMLDivElement>(null);
 
   const activeWorkspace = useMemo<FundWorkspace>(() => {
     return (
@@ -790,25 +816,27 @@ export function ThesisRadarApp({
     }
   }, []);
 
-  // Close workspace & header fund dropdowns on outside click or Escape
+  // Close workspace dropdowns, header fund dropdown & New Workspace modal on outside click or Escape
   useEffect(() => {
-    if (!wsDropdownOpen && !moreMenuOpen && !headerFundMenuOpen) return;
+    if (!wsDropdownOpen && !headerFundMenuOpen && !newWsModalOpen) return;
     const onClickOutside = (e: MouseEvent) => {
-      if (wsDropdownRef.current && !wsDropdownRef.current.contains(e.target as Node)) {
+      const targetNode = e.target as Node;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const insideWsSwitcher =
+        (wsDropdownRef.current && wsDropdownRef.current.contains(targetNode)) ||
+        Boolean(targetEl?.closest('[data-ws-dropdown-container="true"]'));
+      if (wsDropdownOpen && !insideWsSwitcher) {
         setWsDropdownOpen(false);
       }
-      if (moreDropdownRef.current && !moreDropdownRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-      }
-      if (headerFundMenuRef.current && !headerFundMenuRef.current.contains(e.target as Node)) {
+      if (headerFundMenuRef.current && !headerFundMenuRef.current.contains(targetNode)) {
         setHeaderFundMenuOpen(false);
       }
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setWsDropdownOpen(false);
-        setMoreMenuOpen(false);
         setHeaderFundMenuOpen(false);
+        setNewWsModalOpen(false);
       }
     };
     window.addEventListener('mousedown', onClickOutside);
@@ -817,17 +845,17 @@ export function ThesisRadarApp({
       window.removeEventListener('mousedown', onClickOutside);
       window.removeEventListener('keydown', onEsc);
     };
-  }, [wsDropdownOpen, moreMenuOpen, headerFundMenuOpen]);
+  }, [wsDropdownOpen, headerFundMenuOpen, newWsModalOpen]);
 
   const handleOpenCompare = useCallback(() => {
     navigateTo('library', { libraryMode: 'compare' });
-    setMoreMenuOpen(false);
   }, [navigateTo]);
 
   const handleThesisCreatedFromStream = useCallback(
     (doc: ThesisDocument) => {
       cacheSessionThesis(doc);
       setActiveThesis(doc);
+      setSettledThesisId(doc.id);
       const summary: ThesisSummaryCard = {
         id: doc.id,
         slug: doc.slug,
@@ -890,19 +918,6 @@ export function ThesisRadarApp({
     if (typeof window === 'undefined') return;
     const reduced = prefersReducedMotion();
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
-    if (!reduced && viewContainerRef.current) {
-      gsap.fromTo(
-        viewContainerRef.current,
-        { opacity: 0.92, y: 4 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.2,
-          ease: 'power2.out',
-          clearProps: 'transform,opacity',
-        }
-      );
-    }
   }, [activeView, activeThesis?.id]);
 
   const handleActivateSauceWorkspace = useCallback(
@@ -1810,9 +1825,9 @@ export function ThesisRadarApp({
               </div>
             </div>
 
-            {/* Right: Active Fund Context Pill (First-Class Sauce.vc Identity), Search & CTA */}
+            {/* Right: Active Fund Context Pill on compact screens (<lg; desktop uses authoritative sidebar switcher), Search & CTA */}
             <div className="flex items-center gap-2 shrink-0">
-              <div ref={headerFundMenuRef} className="relative hidden sm:block">
+              <div ref={headerFundMenuRef} className="relative hidden sm:block lg:hidden">
                 <button
                   type="button"
                   data-testid="header-fund-switcher"
@@ -1830,16 +1845,13 @@ export function ThesisRadarApp({
                     <>
                       <span className="h-1.5 w-1.5 rounded-full bg-[#34D399] shrink-0" />
                       <SauceBrandMark tone="light" height={12} />
-                      <span className="hidden xl:inline font-mono text-[10px] text-white/70">
-                        Consumer · India
-                      </span>
                     </>
                   ) : (
                     <>
                       <span className="h-1.5 w-1.5 rounded-full bg-[#0F766E] shrink-0" />
-                      <span className="truncate max-w-[135px]">
+                      <span className="truncate max-w-[155px]">
                         {activeWorkspace.name === 'Primary Investment Workspace'
-                          ? 'General Fund'
+                          ? 'General VC Workspace'
                           : activeWorkspace.name}
                       </span>
                     </>
@@ -2057,7 +2069,7 @@ export function ThesisRadarApp({
 
         {/* Main Content Canvas */}
         <main className="flex-1 min-w-0 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-32">
-          <div ref={viewContainerRef} key={`${activeView}-${urlThesisId ?? ''}`} className="view-enter">
+          <div key={`${activeView}-${urlThesisId ?? ''}`} className="view-enter">
             {activeView === 'guide' && (
               <HowToUseView
                 workspace={activeWorkspace}
@@ -2114,6 +2126,7 @@ export function ThesisRadarApp({
                 onThesisGenerated={(doc) => {
                   cacheSessionThesis(doc);
                   setActiveThesis(doc);
+                  setSettledThesisId(doc.id);
                   void refreshOrgTheses();
                   navigateTo('reader', { thesisId: doc.id });
                 }}
@@ -2139,12 +2152,15 @@ export function ThesisRadarApp({
               thesisLoadError ? (
                 <EmptyState
                   icon={Search}
-                  title="Investment thesis not found"
+                  title="Thesis Not Found"
                   description={thesisLoadError}
                   action={
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button variant="primary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
-                        Open Thesis Library
+                      <Button variant="primary" onClick={() => navigateTo('tracker')}>
+                        Open Thesis Tracker
+                      </Button>
+                      <Button variant="secondary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
+                        Open Research Library
                       </Button>
                       <Button variant="secondary" onClick={() => void handleOpenThesis(referenceCaseSummary.id)}>
                         Open Reference Benchmark
@@ -2155,7 +2171,7 @@ export function ThesisRadarApp({
                     </div>
                   }
                 />
-              ) : loadingThesis || (urlThesisId && activeThesis?.id !== urlThesisId) ? (
+              ) : loadingThesis || (urlThesisId && settledThesisId !== urlThesisId) ? (
                 <ThesisReaderSkeleton />
               ) : activeThesis ? (
                 <ThesisReaderV3View
@@ -2163,6 +2179,7 @@ export function ThesisRadarApp({
                   initialTab={urlReaderTab}
                   onTabChange={handleReaderTabChange}
                   onBack={() => navigateTo('library', { libraryMode: 'saved' })}
+                  onOpenTracker={(id: string) => navigateTo('tracker', { thesisId: id })}
                   onThesisUpdated={(updated) => {
                     cacheSessionThesis(updated);
                     setActiveThesis(updated);
@@ -2171,6 +2188,25 @@ export function ThesisRadarApp({
                   onCloneReference={() => void handleCloneReference()}
                   isCloningRef={isCloningRef}
                   onOpenCrossModule={handleCrossModuleNavigate}
+                />
+              ) : urlThesisId ? (
+                <EmptyState
+                  icon={Search}
+                  title="Thesis Not Found"
+                  description={`Thesis "${urlThesisId}" was not found or is unavailable in this workspace.`}
+                  action={
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Button variant="primary" onClick={() => navigateTo('tracker')}>
+                        Open Thesis Tracker
+                      </Button>
+                      <Button variant="secondary" onClick={() => navigateTo('library', { libraryMode: 'saved' })}>
+                        Open Research Library
+                      </Button>
+                      <Button variant="ghost" onClick={() => setThesisRetryNonce((n) => n + 1)}>
+                        Retry
+                      </Button>
+                    </div>
+                  }
                 />
               ) : (
                 <ResearchLibraryView
@@ -2205,6 +2241,8 @@ export function ThesisRadarApp({
               theses={orgTheses}
               referenceCase={referenceCaseSummary}
               isCloningRef={isCloningRef}
+              initialThesisId={moduleLaunchContext.thesisId || parsedRoute.thesisId}
+              onNavigateModule={handleCrossModuleNavigate}
               onOpenThesis={(id) => void handleOpenThesis(id)}
               onCreateNew={() => navigateTo('new-thesis')}
               onCloneReference={() => void handleCloneReference()}
@@ -2601,6 +2639,9 @@ export function ThesisRadarApp({
         appName="ThesisRadar"
         theme={ARCHIVAL_COBALT_THEME}
         defaultCollapsed={true}
+        principal={principal}
+        storageMode={storageMode}
+        onPrincipalChange={setPrincipal}
         activeEntityId={selectedDossier?.id}
         activeEntityName={selectedDossier?.candidate.companyName ?? activeWorkspace.name}
         activeView={activeView}

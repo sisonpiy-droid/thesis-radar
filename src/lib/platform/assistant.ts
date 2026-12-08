@@ -13,6 +13,7 @@ import {
   isOpenRouterConfigured,
 } from './openrouter';
 import { listOutcomesForOrg } from './outcomes';
+import { hasRoleAtLeast } from './store';
 import type { LoopType, RequestPrincipal } from './types';
 
 export interface AssistantQueryInput {
@@ -114,12 +115,22 @@ export async function runWorkspaceAssistant(
   }
 
   let launchedRunId: string | undefined;
+  let workflowLaunchBlockedByRole = false;
   const lowerQ = query.toLowerCase();
   const wantsWorkflow =
-    input.launchWorkflowIfRequested &&
+    Boolean(input.launchWorkflowIfRequested) &&
     /\b(run|launch|start|investigate|audit|research|monitor|check)\b/.test(lowerQ);
+  const canLaunchWorkflow =
+    !principal.authenticated || hasRoleAtLeast(principal.role, 'analyst');
 
-  if (wantsWorkflow) {
+  if (wantsWorkflow && !canLaunchWorkflow) {
+    workflowLaunchBlockedByRole = true;
+    knowledgeGaps.push(
+      `Workflow launch restricted: authenticated role "${principal.role}" requires analyst or higher to start durable Control Plane runs.`
+    );
+  }
+
+  if (wantsWorkflow && canLaunchWorkflow) {
     const loopType: LoopType = lowerQ.includes('monitor')
       ? 'F_monitoring'
       : lowerQ.includes('challenge') || lowerQ.includes('bear') || lowerQ.includes('debate')
@@ -173,22 +184,28 @@ export async function runWorkspaceAssistant(
 
   if (launchedRunId) {
     lines.push(`\n**Workflow Launched:** Started durable Control Plane run \`${launchedRunId}\`.`);
+  } else if (workflowLaunchBlockedByRole) {
+    lines.push(
+      `\n**Workflow Launch Restricted (RBAC):** Role \`${principal.role}\` is read-only and cannot launch durable Control Plane runs.`
+    );
   }
 
-  const suggestedActions: AssistantResponse['suggestedActions'] = [
-    {
-      label: 'Run Bounded Research Loop (Loop A)',
-      actionType: 'launch_workflow',
-      target: 'A_research',
-      loopType: 'A_research',
-    },
-    {
-      label: 'Run Adversarial Critic Loop (Loop B)',
-      actionType: 'launch_workflow',
-      target: 'B_adversarial',
-      loopType: 'B_adversarial',
-    },
-  ];
+  const suggestedActions: AssistantResponse['suggestedActions'] = canLaunchWorkflow
+    ? [
+        {
+          label: 'Run Bounded Research Loop (Loop A)',
+          actionType: 'launch_workflow',
+          target: 'A_research',
+          loopType: 'A_research',
+        },
+        {
+          label: 'Run Adversarial Critic Loop (Loop B)',
+          actionType: 'launch_workflow',
+          target: 'B_adversarial',
+          loopType: 'B_adversarial',
+        },
+      ]
+    : [];
   if (scoredEvidence[0]) {
     suggestedActions.push({
       label: `Inspect Evidence ${scoredEvidence[0].id}`,

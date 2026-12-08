@@ -20,10 +20,13 @@ import type {
   VentureReturnModel,
 } from './v3Types';
 import type {
+  DevilsAdvocateReviewV5,
   FundDnaMandateV4,
   IndustryVerticalV4,
+  InvestabilityVerdictV4,
   MandateAlignmentReportV5,
   MandateDimensionCheckV5,
+  ThesisAssassinationReportV4,
 } from './v4Types';
 
 export type { MandateAlignmentReportV5, MandateDimensionCheckV5 };
@@ -1165,4 +1168,116 @@ export function evaluateMandateAlignmentV5(
     tailoredIcFocusPoints: tailoredIcFocusPoints.slice(0, 4),
     verdictOverrideReason,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Canonical Mandate + Devil's Advocate Investability Verdict Gate (V5)       */
+/* Single source of truth shared across thesisGenerator, thesisRefiner,       */
+/* primaryDocIngestV5, and /api/assassinate so mandate vetoes can NEVER be    */
+/* bypassed or contradicted across tabs.                                      */
+/* -------------------------------------------------------------------------- */
+
+const VERDICT_SEVERITY_RANK: Record<InvestabilityVerdictV4, number> = {
+  not_investable: 0,
+  monitor_only: 1,
+  investable_conditional: 2,
+  investable_high_conviction: 3,
+};
+
+const RANK_TO_INVESTABILITY_VERDICT: InvestabilityVerdictV4[] = [
+  'not_investable',
+  'monitor_only',
+  'investable_conditional',
+  'investable_high_conviction',
+];
+
+export function applyMandateAndDevilsAdvocateVerdictGate(params: {
+  assassination: ThesisAssassinationReportV4;
+  mandateAlignment?: MandateAlignmentReportV5 | null;
+  devilsAdvocate?: DevilsAdvocateReviewV5 | null;
+}): {
+  effectiveVerdict: InvestabilityVerdictV4;
+  effectiveAssassination: ThesisAssassinationReportV4;
+  downgradedByMandate: boolean;
+} {
+  const { assassination, mandateAlignment, devilsAdvocate } = params;
+  const baseRank = VERDICT_SEVERITY_RANK[assassination.investabilityVerdict] ?? 2;
+  let cappedRank = baseRank;
+
+  // Devil's Advocate pre-finalization gate
+  if (devilsAdvocate?.verdictImpact === 'downgraded_to_not_investable') {
+    cappedRank = Math.min(cappedRank, 0);
+  } else if (devilsAdvocate?.verdictImpact === 'capped_at_monitor_only') {
+    cappedRank = Math.min(cappedRank, 1);
+  } else if (devilsAdvocate?.verdictImpact === 'conditional_with_gates') {
+    cappedRank = Math.min(cappedRank, 2);
+  }
+
+  // Mandate Alignment hard veto / cap gate
+  if (mandateAlignment?.excludedByMandate || mandateAlignment?.alignmentVerdict === 'outside_mandate') {
+    cappedRank = 0;
+  } else if (mandateAlignment?.alignmentVerdict === 'weak_mandate_fit') {
+    cappedRank = Math.min(cappedRank, 1);
+  } else if (mandateAlignment?.alignmentVerdict === 'conditional_mandate_fit') {
+    cappedRank = Math.min(cappedRank, 2);
+  }
+
+  const effectiveVerdict = RANK_TO_INVESTABILITY_VERDICT[cappedRank];
+  const downgradedByMandate =
+    cappedRank < baseRank ||
+    Boolean(mandateAlignment?.excludedByMandate) ||
+    mandateAlignment?.alignmentVerdict === 'outside_mandate';
+
+  if (!downgradedByMandate) {
+    return { effectiveVerdict, effectiveAssassination: assassination, downgradedByMandate: false };
+  }
+
+  const fundLabel = mandateAlignment?.fundName || 'Active VC Mandate';
+  const overrideNote =
+    mandateAlignment?.verdictOverrideReason ||
+    (mandateAlignment
+      ? `Mandate alignment (${mandateAlignment.alignmentVerdict}, ${mandateAlignment.overallFitScore}/100) for ${fundLabel} caps investability verdict at ${effectiveVerdict}.`
+      : `Devil's Advocate skepticism (${devilsAdvocate?.overallSkepticismScore ?? 'n/a'}/100) caps investability verdict at ${effectiveVerdict}.`);
+
+  const updatedFatalFlaws = mandateAlignment?.excludedByMandate
+    ? Array.from(
+        new Set([
+          ...mandateAlignment.exclusionReasons.map((r) => `[mandate_exclusion] ${r}`),
+          ...assassination.fatalFlaws,
+        ])
+      )
+    : mandateAlignment?.alignmentVerdict === 'outside_mandate'
+      ? Array.from(new Set([`[outside_mandate] ${overrideNote}`, ...assassination.fatalFlaws]))
+      : assassination.fatalFlaws;
+
+  const baseRationale = assassination.verdictRationale.includes('Prior sector assassination rationale:')
+    ? assassination.verdictRationale.split('Prior sector assassination rationale:').pop()!.trim()
+    : assassination.verdictRationale;
+
+  const effectiveAssassination: ThesisAssassinationReportV4 = {
+    ...assassination,
+    investabilityVerdict: effectiveVerdict,
+    doNotInvest: effectiveVerdict === 'not_investable',
+    convictionDowngraded: true,
+    revisedConviction:
+      effectiveVerdict === 'not_investable'
+        ? `DO NOT INVEST (Pass — ${
+            mandateAlignment?.excludedByMandate
+              ? `Excluded by Fund Mandate for ${fundLabel}`
+              : mandateAlignment?.alignmentVerdict === 'outside_mandate'
+                ? `Outside Fund Mandate for ${fundLabel}`
+                : "Downgraded by Devil's Advocate Gate"
+          })`
+        : effectiveVerdict === 'monitor_only'
+          ? `Monitor Only (Capped by ${
+              mandateAlignment
+                ? `Weak Mandate Fit — ${mandateAlignment.overallFitScore}/100 for ${fundLabel}`
+                : "Devil's Advocate Gate"
+            })`
+          : assassination.revisedConviction,
+    verdictRationale: `${overrideNote} Prior sector assassination rationale: ${baseRationale}`,
+    fatalFlaws: updatedFatalFlaws,
+  };
+
+  return { effectiveVerdict, effectiveAssassination, downgradedByMandate: true };
 }

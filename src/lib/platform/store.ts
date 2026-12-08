@@ -71,6 +71,7 @@ function parseJson<T>(val: unknown, fallback: T): T {
 
 const ensuredOrgsByDb = new WeakMap<RelationalDb, Set<string>>();
 const ensuredGuestDbHandles = new WeakSet<RelationalDb>();
+const loadedKvBucketsByState = new WeakMap<PlatformState, Map<string, Map<string, string>>>();
 
 /**
  * Lightweight per-DB-handle org existence guard backed by WeakMap/WeakSet caching.
@@ -173,7 +174,7 @@ async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformSt
     db.query('SELECT * FROM monitors ORDER BY created_at DESC'),
     db.query('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500'),
     db.query('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 200'),
-    db.query('SELECT * FROM domain_records ORDER BY updated_at DESC'),
+    db.query("SELECT * FROM domain_records WHERE record_type = 'kv_bucket' ORDER BY updated_at DESC"),
     db.query('SELECT * FROM gateway_metrics'),
   ]);
 
@@ -438,19 +439,21 @@ async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformSt
   }));
 
   const domainData: Record<string, Record<string, unknown>> = {};
+  const loadedKvSnapshot = new Map<string, Map<string, string>>();
   for (const r of domRes.rows) {
     const orgId = String(r.org_id);
     const recType = String(r.record_type);
+    if (recType !== 'kv_bucket') continue;
     const key = String(r.entity_key);
     const payload = parseJson<unknown>(r.payload_json, {});
     if (!domainData[orgId]) domainData[orgId] = {};
-    if (recType === 'kv_bucket') {
-      domainData[orgId][key] = payload;
-    } else {
-      const bucket = (domainData[orgId][recType] as Record<string, unknown> | undefined) ?? {};
-      bucket[key] = payload;
-      domainData[orgId][recType] = bucket;
+    domainData[orgId][key] = payload;
+    let orgKv = loadedKvSnapshot.get(orgId);
+    if (!orgKv) {
+      orgKv = new Map<string, string>();
+      loadedKvSnapshot.set(orgId, orgKv);
     }
+    orgKv.set(key, JSON.stringify(payload ?? {}));
   }
 
   let totalCalls = 0;
@@ -478,7 +481,7 @@ async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformSt
     routes,
   };
 
-  return {
+  const state: PlatformState = {
     schemaVersion: getActiveSchemaVersion(),
     appSlug: APP_PLATFORM_CONFIG.appSlug,
     organisations,
@@ -497,6 +500,8 @@ async function readNormalizedPlatformState(db: RelationalDb): Promise<PlatformSt
     domainData,
     gatewayMetrics,
   };
+  loadedKvBucketsByState.set(state, loadedKvSnapshot);
+  return state;
 }
 
 async function persistNormalizedStateInTx(tx: RelationalDb, state: PlatformState): Promise<void> {
@@ -534,13 +539,8 @@ async function persistNormalizedStateInTx(tx: RelationalDb, state: PlatformState
     );
   }
 
-  const activeTokenHashes = new Set(state.sessions.map((s) => s.tokenHash));
-  const existingSess = await tx.query<{ token_hash: string }>('SELECT token_hash FROM sessions');
-  for (const row of existingSess.rows) {
-    if (!activeTokenHashes.has(String(row.token_hash))) {
-      await tx.query('DELETE FROM sessions WHERE token_hash = $1', [row.token_hash]);
-    }
-  }
+  // Never bulk-delete sessions missing from state.sessions (would wipe concurrent logins).
+  // Targeted session removal uses deleteSessionByTokenHash().
   for (const s of state.sessions) {
     await tx.query(
       `INSERT INTO sessions (id, token_hash, user_id, org_id, csrf_token, expires_at, created_at)
@@ -835,15 +835,38 @@ async function persistNormalizedStateInTx(tx: RelationalDb, state: PlatformState
     );
   }
 
+  // Guard: NEVER mirror normalized domain_records types back as record_type='kv_bucket' rows
+  // (which previously duplicated normalized records and stripped restricted_room_id ACLs).
+  const normalizedTypesRes = await tx.query<{ org_id: string; record_type: string }>(
+    "SELECT DISTINCT org_id, record_type FROM domain_records WHERE record_type <> 'kv_bucket'"
+  );
+  const normalizedTypesByOrg = new Map<string, Set<string>>();
+  for (const row of normalizedTypesRes.rows) {
+    const oId = String(row.org_id);
+    const rt = String(row.record_type);
+    let set = normalizedTypesByOrg.get(oId);
+    if (!set) {
+      set = new Set<string>();
+      normalizedTypesByOrg.set(oId, set);
+    }
+    set.add(rt);
+  }
+  const loadedKvByOrg = loadedKvBucketsByState.get(state);
+
   for (const [orgId, bag] of Object.entries(state.domainData)) {
     if (!bag || typeof bag !== 'object') continue;
+    const normalizedTypes = normalizedTypesByOrg.get(orgId);
+    const loadedKv = loadedKvByOrg?.get(orgId);
     for (const [key, val] of Object.entries(bag)) {
+      if (key === 'kv_bucket' || normalizedTypes?.has(key)) continue;
+      const serialized = JSON.stringify(val ?? {});
+      if (loadedKv && loadedKv.get(key) === serialized) continue;
       await tx.query(
         `INSERT INTO domain_records (id, org_id, record_type, entity_key, version, payload_json, created_by, created_at, updated_at)
          VALUES ($1,$2,'kv_bucket',$3,1,$4::jsonb,'system',$5,$6)
          ON CONFLICT (org_id, record_type, entity_key) DO UPDATE SET
            payload_json=EXCLUDED.payload_json, version=domain_records.version + 1, updated_at=EXCLUDED.updated_at`,
-        [`dom_${orgId}_${key}`, orgId, key, JSON.stringify(val ?? {}), now, now]
+        [`dom_${orgId}_${key}`, orgId, key, serialized, now, now]
       );
     }
   }
@@ -1169,6 +1192,317 @@ export async function insertSingleAuditLogRow(
   );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Targeted Session, Org Directory & Audit SQL Helpers (O(1) Point Queries)   */
+/* -------------------------------------------------------------------------- */
+
+export async function upsertSessionRow(session: AuthSession): Promise<void> {
+  const db = await getDb();
+  await db.query(
+    `INSERT INTO sessions (id, token_hash, user_id, org_id, csrf_token, expires_at, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (id) DO UPDATE SET
+       org_id=EXCLUDED.org_id, expires_at=EXCLUDED.expires_at`,
+    [
+      session.id,
+      session.tokenHash,
+      session.userId,
+      session.orgId,
+      session.csrfToken || crypto.randomBytes(16).toString('hex'),
+      session.expiresAt,
+      session.createdAt,
+    ]
+  );
+}
+
+export async function deleteSessionByTokenHash(
+  tokenHash: string
+): Promise<{ id: string; userId: string; orgId: string } | null> {
+  const db = await getDb();
+  const existing = await db.query<{ id: string; user_id: string; org_id: string }>(
+    'SELECT id, user_id, org_id FROM sessions WHERE token_hash = $1 LIMIT 1',
+    [tokenHash]
+  );
+  if (existing.rows.length === 0) return null;
+  await db.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+  const row = existing.rows[0];
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    orgId: String(row.org_id),
+  };
+}
+
+export async function updateSessionOrgId(tokenHash: string, orgId: string): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.query(
+    'UPDATE sessions SET org_id = $1 WHERE token_hash = $2',
+    [orgId, tokenHash]
+  );
+  return res.rowCount > 0;
+}
+
+export interface OrgMemberView {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: OrgRole;
+  restrictedRoomIds: string[];
+  joinedAt: string;
+}
+
+export async function listOrgMembers(orgId: string): Promise<OrgMemberView[]> {
+  const db = await getDb();
+  const res = await db.query<Record<string, unknown>>(
+    `SELECT m.user_id, m.role, m.restricted_room_ids_json, m.joined_at, u.email, u.display_name
+     FROM memberships m
+     LEFT JOIN users u ON u.id = m.user_id
+     WHERE m.org_id = $1
+     ORDER BY m.joined_at ASC`,
+    [orgId]
+  );
+  return res.rows.map((r) => ({
+    userId: String(r.user_id),
+    email: r.email ? String(r.email) : 'unknown',
+    displayName: r.display_name ? String(r.display_name) : 'Member',
+    role: String(r.role) as OrgRole,
+    restrictedRoomIds: parseJson<string[]>(r.restricted_room_ids_json, []),
+    joinedAt: String(r.joined_at),
+  }));
+}
+
+export async function listOrgAuditLogs(orgId: string, limit = 60): Promise<AuditLogEntry[]> {
+  const db = await getDb();
+  const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+  const res = await db.query<Record<string, unknown>>(
+    `SELECT id, org_id, actor_id, actor_role, action, resource_type, resource_id, details_json, created_at
+     FROM audit_logs
+     WHERE org_id = $1
+     ORDER BY created_at DESC
+     LIMIT $2`,
+    [orgId, safeLimit]
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    actorId: String(r.actor_id),
+    actorRole: String(r.actor_role) as OrgRole,
+    action: String(r.action),
+    resourceType: String(r.resource_type),
+    resourceId: r.resource_id ? String(r.resource_id) : undefined,
+    details: parseJson<Record<string, unknown>>(r.details_json, {}),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export async function listAuditLogsForResource(
+  orgId: string,
+  resourceType: string,
+  resourceId: string,
+  limit = 50
+): Promise<AuditLogEntry[]> {
+  const db = await getDb();
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  const res = await db.query<Record<string, unknown>>(
+    `SELECT id, org_id, actor_id, actor_role, action, resource_type, resource_id, details_json, created_at
+     FROM audit_logs
+     WHERE org_id = $1 AND resource_type = $2 AND resource_id = $3
+     ORDER BY created_at DESC
+     LIMIT $4`,
+    [orgId, resourceType, resourceId, safeLimit]
+  );
+  return res.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    actorId: String(r.actor_id),
+    actorRole: String(r.actor_role) as OrgRole,
+    action: String(r.action),
+    resourceType: String(r.resource_type),
+    resourceId: r.resource_id ? String(r.resource_id) : undefined,
+    details: parseJson<Record<string, unknown>>(r.details_json, {}),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export async function getOrganisationById(orgId: string): Promise<Organisation | null> {
+  const db = await getDb();
+  const res = await db.query<Record<string, unknown>>(
+    'SELECT * FROM organisations WHERE id = $1 LIMIT 1',
+    [orgId]
+  );
+  const r = res.rows[0];
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    slug: String(r.slug),
+    name: String(r.name),
+    appSlug: String(r.app_slug),
+    retentionDays: Number(r.retention_days ?? 365),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+    settings: parseJson<Record<string, unknown>>(r.settings_json, {}),
+  };
+}
+
+export async function getGatewayMetricsSummary(): Promise<ModelGatewayMetrics> {
+  const db = await getDb();
+  const gwRes = await db.query<Record<string, unknown>>('SELECT * FROM gateway_metrics');
+  let totalCalls = 0;
+  let cacheHits = 0;
+  let fallbackCount = 0;
+  let failureCount = 0;
+  let totalLatencyMs = 0;
+  const routes: Record<string, number> = {};
+  for (const r of gwRes.rows) {
+    const calls = Number(r.calls ?? 0);
+    totalCalls += calls;
+    cacheHits += Number(r.cache_hits ?? 0);
+    fallbackCount += Number(r.fallbacks ?? 0);
+    failureCount += Number(r.failures ?? 0);
+    totalLatencyMs += Number(r.total_latency_ms ?? 0);
+    routes[String(r.route_key)] = calls;
+  }
+  return {
+    totalCalls,
+    cacheHits,
+    fallbackCount,
+    failureCount,
+    avgLatencyMs: totalCalls > 0 ? Math.round(totalLatencyMs / totalCalls) : 0,
+    routes,
+  };
+}
+
+export async function listOrgExportSnapshot(orgId: string): Promise<{
+  runs: AgentRunRecord[];
+  entities: EntityNode[];
+  memories: MemoryRecord[];
+  evidence: EvidenceRecord[];
+  outcomes: OutcomeRecord[];
+}> {
+  const db = await getDb();
+  const [runsRes, stepsRes, entRes, memoryRes, evRes, outRes] = await Promise.all([
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM agent_runs WHERE org_id = $1 ORDER BY created_at DESC LIMIT 200',
+      [orgId]
+    ),
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM agent_run_steps WHERE org_id = $1 ORDER BY step_index ASC',
+      [orgId]
+    ),
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM entities WHERE org_id = $1 ORDER BY updated_at DESC',
+      [orgId]
+    ),
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM memory_items WHERE org_id = $1 ORDER BY created_at DESC LIMIT 500',
+      [orgId]
+    ),
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM evidence_ledger WHERE org_id = $1 ORDER BY retrieved_at DESC LIMIT 500',
+      [orgId]
+    ),
+    db.query<Record<string, unknown>>(
+      'SELECT * FROM outcomes WHERE org_id = $1 ORDER BY created_at DESC LIMIT 300',
+      [orgId]
+    ),
+  ]);
+
+  const stepsByRun = new Map<string, WorkflowStepRecord[]>();
+  for (const row of stepsRes.rows) {
+    const runId = String(row.run_id);
+    const arr = stepsByRun.get(runId) ?? [];
+    arr.push(hydrateStepRow(row));
+    stepsByRun.set(runId, arr);
+  }
+
+  const runs: AgentRunRecord[] = runsRes.rows.map((r) =>
+    hydrateRunRow(r, stepsByRun.get(String(r.id)) ?? [])
+  );
+
+  const entities: EntityNode[] = entRes.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    canonicalKey: String(r.canonical_key),
+    entityType: String(r.entity_type),
+    name: String(r.name),
+    aliases: parseJson(r.aliases_json, []),
+    restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+    attributes: parseJson(r.attributes_json, {}),
+    snapshots: parseJson(r.snapshots_json, []),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  }));
+
+  const memories: MemoryRecord[] = memoryRes.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    layer: String(r.layer) as MemoryRecord['layer'],
+    entityId: r.entity_id ? String(r.entity_id) : undefined,
+    restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+    title: String(r.title),
+    content: String(r.content),
+    tags: parseJson(r.tags_json, []),
+    sourceRef: String(r.source_ref),
+    immutableOriginal: Boolean(r.immutable_original),
+    supersededBy: r.superseded_by ? String(r.superseded_by) : undefined,
+    createdBy: String(r.created_by),
+    createdAt: String(r.created_at),
+  }));
+
+  const evidence: EvidenceRecord[] = evRes.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    entityId: r.entity_id ? String(r.entity_id) : undefined,
+    restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+    claim: String(r.claim),
+    classification: String(r.classification) as EvidenceRecord['classification'],
+    sourceUrl: r.source_url ? String(r.source_url) : undefined,
+    documentRef: String(r.document_ref),
+    excerpt: String(r.excerpt),
+    sourceType: String(r.source_type) as EvidenceRecord['sourceType'],
+    sourceReliability: Number(r.source_reliability ?? 50),
+    sectionRef: r.section_ref ? String(r.section_ref) : undefined,
+    extractionMethod: String(r.extraction_method),
+    evidenceVersion: Number(r.evidence_version ?? 1),
+    publishedAt: r.published_at ? String(r.published_at) : undefined,
+    retrievedAt: String(r.retrieved_at),
+    citedEvidenceIds: parseJson(r.cited_evidence_ids_json, []),
+    contradictsEvidenceIds: parseJson(r.contradicts_evidence_ids_json, []),
+    reviewStatus: (r.review_status ? String(r.review_status) : 'unreviewed') as EvidenceRecord['reviewStatus'],
+    contentHash: String(r.content_hash),
+  }));
+
+  const outcomes: OutcomeRecord[] = outRes.rows.map((r) => ({
+    id: String(r.id),
+    orgId: String(r.org_id),
+    runId: r.run_id ? String(r.run_id) : undefined,
+    entityId: r.entity_id ? String(r.entity_id) : undefined,
+    category: String(r.category),
+    metricBasis: String(r.metric_basis) as OutcomeRecord['metricBasis'],
+    recommendationAccepted:
+      r.recommendation_accepted === null || r.recommendation_accepted === undefined
+        ? undefined
+        : Boolean(r.recommendation_accepted),
+    reworkRequired: Boolean(r.rework_required),
+    baselineMinutes:
+      r.baseline_minutes !== null && r.baseline_minutes !== undefined
+        ? Number(r.baseline_minutes)
+        : undefined,
+    actualMinutes:
+      r.actual_minutes !== null && r.actual_minutes !== undefined
+        ? Number(r.actual_minutes)
+        : undefined,
+    expectedOutcome: String(r.expected_outcome),
+    actualOutcome: String(r.actual_outcome),
+    userCorrection: r.user_correction ? String(r.user_correction) : undefined,
+    suggestedImprovement: r.suggested_improvement ? String(r.suggested_improvement) : undefined,
+    recordedBy: String(r.recorded_by),
+    createdAt: String(r.created_at),
+  }));
+
+  return { runs, entities, memories, evidence, outcomes };
+}
+
 export async function listDomainRecords<T = Record<string, unknown>>(
   principal: Pick<RequestPrincipal, 'orgId' | 'role' | 'restrictedRoomIds'>,
   recordType: string
@@ -1227,62 +1561,146 @@ export async function upsertDomainRecord<T = Record<string, unknown>>(
   entityKey: string,
   payload: T,
   restrictedRoomId?: string,
-  opts?: { expectedVersion?: number }
+  opts?: { expectedVersion?: number; preserveVersion?: boolean }
 ): Promise<DomainRecordRow<T>> {
   const db = await getDb();
   await ensureOrgExists(db, principal.orgId);
 
-  // Pre-write ACL + optimistic concurrency verification
-  const preRes = await db.query<Record<string, unknown>>(
-    `SELECT id, restricted_room_id, version FROM domain_records
-     WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1`,
-    [principal.orgId, recordType, entityKey]
-  );
-  const existingRow = preRes.rows[0];
-  let effectiveRoomId: string | null = restrictedRoomId ?? null;
-  if (existingRow) {
-    const existingRoom = existingRow.restricted_room_id
-      ? String(existingRow.restricted_room_id)
-      : undefined;
+  return db.transaction(async (tx) => {
+    // Pre-write ACL + optimistic concurrency verification inside atomic transaction
+    const preRes = await tx.query<Record<string, unknown>>(
+      `SELECT id, restricted_room_id, version FROM domain_records
+       WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1`,
+      [principal.orgId, recordType, entityKey]
+    );
+    const existingRow = preRes.rows[0];
+    let effectiveRoomId: string | null = restrictedRoomId ?? null;
+
+    if (existingRow) {
+      const existingRoom = existingRow.restricted_room_id
+        ? String(existingRow.restricted_room_id)
+        : undefined;
+      if (
+        !canPrincipalAccessRecord(principal, {
+          orgId: principal.orgId,
+          restrictedRoomId: existingRoom,
+        })
+      ) {
+        throw new Error('FORBIDDEN: Access denied to restricted room record.');
+      }
+      // Preserve existing restricted room ACL when caller omits restrictedRoomId
+      if (restrictedRoomId === undefined && existingRoom) {
+        effectiveRoomId = existingRoom;
+      }
+    }
+
+    // Enforce ACL on target effectiveRoomId BEFORE writing (blocks unauthorized orphan inserts or room re-tagging)
     if (
+      effectiveRoomId &&
       !canPrincipalAccessRecord(principal, {
         orgId: principal.orgId,
-        restrictedRoomId: existingRoom,
+        restrictedRoomId: effectiveRoomId,
       })
     ) {
-      throw new Error('FORBIDDEN: Access denied to restricted room record.');
+      throw new Error('FORBIDDEN: Access denied to target restricted room.');
     }
-    // Preserve existing restricted room ACL when caller omits restrictedRoomId
-    if (restrictedRoomId === undefined && existingRoom) {
-      effectiveRoomId = existingRoom;
-    }
-    const currentVersion = Number(existingRow.version ?? 1);
-    if (
-      typeof opts?.expectedVersion === 'number' &&
-      Number.isFinite(opts.expectedVersion) &&
-      currentVersion !== opts.expectedVersion
-    ) {
-      throw new Error(
-        `VERSION_CONFLICT: Record was updated by another session (expected v${opts.expectedVersion}, current v${currentVersion}). Reload latest version before saving.`
+
+    const now = new Date().toISOString();
+    const serializedPayload = JSON.stringify(payload);
+    const hasExpectedVersion =
+      typeof opts?.expectedVersion === 'number' && Number.isFinite(opts.expectedVersion);
+
+    if (existingRow) {
+      const currentVersion = Number(existingRow.version ?? 1);
+      if (hasExpectedVersion && currentVersion !== opts!.expectedVersion) {
+        throw new Error(
+          `VERSION_CONFLICT: Record was updated by another session (expected v${opts!.expectedVersion}, current v${currentVersion}). Reload latest version before saving.`
+        );
+      }
+
+      const nextVersionExpr = opts?.preserveVersion ? 'version' : 'version + 1';
+      if (hasExpectedVersion) {
+        const expectedVer = opts!.expectedVersion!;
+        const updateRes = await tx.query(
+          `UPDATE domain_records
+           SET restricted_room_id = $1,
+               payload_json = $2::jsonb,
+               version = ${nextVersionExpr},
+               updated_at = $3
+           WHERE org_id = $4 AND record_type = $5 AND entity_key = $6 AND version = $7`,
+          [
+            effectiveRoomId,
+            serializedPayload,
+            now,
+            principal.orgId,
+            recordType,
+            entityKey,
+            expectedVer,
+          ]
+        );
+        if (updateRes.rowCount === 0) {
+          throw new Error(
+            `VERSION_CONFLICT: Record was updated concurrently by another session (expected v${expectedVer}). Reload latest version before saving.`
+          );
+        }
+      } else {
+        await tx.query(
+          `UPDATE domain_records
+           SET restricted_room_id = $1,
+               payload_json = $2::jsonb,
+               version = ${nextVersionExpr},
+               updated_at = $3
+           WHERE org_id = $4 AND record_type = $5 AND entity_key = $6`,
+          [effectiveRoomId, serializedPayload, now, principal.orgId, recordType, entityKey]
+        );
+      }
+    } else {
+      if (hasExpectedVersion && opts!.expectedVersion! > 0) {
+        throw new Error(
+          `VERSION_CONFLICT: Record does not exist at expected v${opts!.expectedVersion}. Reload before saving.`
+        );
+      }
+      const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
+      await tx.query(
+        `INSERT INTO domain_records (id, org_id, record_type, entity_key, restricted_room_id, version, payload_json, created_by, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,1,$6::jsonb,$7,$8,$9)`,
+        [
+          id,
+          principal.orgId,
+          recordType,
+          entityKey,
+          effectiveRoomId,
+          serializedPayload,
+          principal.userId,
+          now,
+          now,
+        ]
       );
     }
-  }
 
-  const now = new Date().toISOString();
-  const id = `rec_${crypto.randomBytes(6).toString('hex')}`;
-  await db.query(
-    `INSERT INTO domain_records (id, org_id, record_type, entity_key, restricted_room_id, version, payload_json, created_by, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,1,$6::jsonb,$7,$8,$9)
-     ON CONFLICT (org_id, record_type, entity_key) DO UPDATE SET
-       restricted_room_id=EXCLUDED.restricted_room_id,
-       payload_json=EXCLUDED.payload_json,
-       version=domain_records.version + 1,
-       updated_at=EXCLUDED.updated_at`,
-    [id, principal.orgId, recordType, entityKey, effectiveRoomId, JSON.stringify(payload), principal.userId, now, now]
-  );
-  const saved = await getDomainRecord<T>(principal, recordType, entityKey);
-  if (!saved) throw new Error('Domain record saved but inaccessible to caller.');
-  return saved;
+    const postRes = await tx.query<Record<string, unknown>>(
+      'SELECT * FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
+      [principal.orgId, recordType, entityKey]
+    );
+    const r = postRes.rows[0];
+    if (!r) throw new Error('Domain record saved but missing after write.');
+    const saved: DomainRecordRow<T> = {
+      id: String(r.id),
+      orgId: String(r.org_id),
+      recordType: String(r.record_type),
+      entityKey: String(r.entity_key),
+      restrictedRoomId: r.restricted_room_id ? String(r.restricted_room_id) : undefined,
+      version: Number(r.version ?? 1),
+      payload: parseJson<T>(r.payload_json, {} as T),
+      createdBy: String(r.created_by),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+    if (!canPrincipalAccessRecord(principal, saved)) {
+      throw new Error('FORBIDDEN: Domain record saved but inaccessible to caller.');
+    }
+    return saved;
+  });
 }
 
 export async function deleteDomainRecord(
@@ -1292,32 +1710,34 @@ export async function deleteDomainRecord(
   entityKey: string
 ): Promise<boolean> {
   const db = await getDb();
-  const existing = await db.query<Record<string, unknown>>(
-    'SELECT restricted_room_id FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
-    [principal.orgId, recordType, entityKey]
-  );
-  if (existing.rows.length === 0) return false;
-  const room = existing.rows[0].restricted_room_id
-    ? String(existing.rows[0].restricted_room_id)
-    : undefined;
-  if (
-    room &&
-    !canPrincipalAccessRecord(
-      {
-        orgId: principal.orgId,
-        role: principal.role ?? 'viewer',
-        restrictedRoomIds: principal.restrictedRoomIds ?? [],
-      },
-      { orgId: principal.orgId, restrictedRoomId: room }
-    )
-  ) {
-    throw new Error('FORBIDDEN: Access denied to delete restricted room record.');
-  }
-  const res = await db.query(
-    'DELETE FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3',
-    [principal.orgId, recordType, entityKey]
-  );
-  return res.rowCount > 0;
+  return db.transaction(async (tx) => {
+    const existing = await tx.query<Record<string, unknown>>(
+      'SELECT restricted_room_id FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3 LIMIT 1',
+      [principal.orgId, recordType, entityKey]
+    );
+    if (existing.rows.length === 0) return false;
+    const room = existing.rows[0].restricted_room_id
+      ? String(existing.rows[0].restricted_room_id)
+      : undefined;
+    if (
+      room &&
+      !canPrincipalAccessRecord(
+        {
+          orgId: principal.orgId,
+          role: principal.role ?? 'viewer',
+          restrictedRoomIds: principal.restrictedRoomIds ?? [],
+        },
+        { orgId: principal.orgId, restrictedRoomId: room }
+      )
+    ) {
+      throw new Error('FORBIDDEN: Access denied to delete restricted room record.');
+    }
+    const res = await tx.query(
+      'DELETE FROM domain_records WHERE org_id = $1 AND record_type = $2 AND entity_key = $3',
+      [principal.orgId, recordType, entityKey]
+    );
+    return res.rowCount > 0;
+  });
 }
 
 export async function recordMonitorSnapshotRow(snap: MonitorSnapshot): Promise<void> {

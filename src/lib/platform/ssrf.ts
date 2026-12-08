@@ -18,18 +18,43 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 export function isPrivateIpAddress(ip: string): boolean {
-  const clean = ip.trim().toLowerCase();
+  const clean = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!clean) return true;
-  if (clean === '::1' || clean === '::' || clean.startsWith('fc') || clean.startsWith('fd') || clean.startsWith('fe80:')) {
+  if (
+    clean === '::1' ||
+    clean === '::' ||
+    /^0(:0)*(:0|:1)?$/.test(clean) ||
+    clean.startsWith('fc') ||
+    clean.startsWith('fd') ||
+    /^fe[89ab][0-9a-f]:/.test(clean) ||
+    clean.startsWith('fe80:') ||
+    clean.startsWith('ff')
+  ) {
     return true;
   }
-  // IPv4-mapped IPv6
-  const v4 = clean.startsWith('::ffff:') ? clean.slice(7) : clean;
+  // IPv4-mapped IPv6 (both dotted ::ffff:a.b.c.d and hex ::ffff:xxxx:xxxx forms)
+  let v4 = clean;
+  if (clean.startsWith('::ffff:')) {
+    const suffix = clean.slice(7);
+    if (net.isIPv4(suffix)) {
+      v4 = suffix;
+    } else {
+      const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(suffix);
+      if (hexMatch) {
+        const hi = parseInt(hexMatch[1], 16);
+        const lo = parseInt(hexMatch[2], 16);
+        v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+      } else {
+        return true;
+      }
+    }
+  }
   if (net.isIPv4(v4)) {
     const parts = v4.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
     const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 0) return true; // 0.0.0.0/8 unspecified / current network
+    if (a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true; // AWS/GCP link-local metadata
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
@@ -51,14 +76,15 @@ export async function assertSafeExternalUrl(rawUrl: string): Promise<URL> {
     throw new Error(`SSRF_BLOCKED: Protocol "${parsed.protocol}" is not permitted (HTTP/HTTPS only).`);
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (
+    !host ||
     BLOCKED_HOSTNAMES.has(host) ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
     host.endsWith('.localhost')
   ) {
-    throw new Error(`SSRF_BLOCKED: Host "${host}" is restricted.`);
+    throw new Error(`SSRF_BLOCKED: Host "${host || parsed.hostname}" is restricted.`);
   }
 
   if (net.isIP(host)) {
@@ -132,35 +158,120 @@ export async function safeFetchExternal(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options?.timeoutMs ?? 9000);
   const maxBytes = options?.maxBytes ?? 350_000;
+  const maxRedirects = 3;
+
+  let currentUrl = parsed;
+  let currentMethod: 'GET' | 'HEAD' | 'POST' = options?.method ?? 'GET';
+  let currentBody = options?.body;
 
   try {
-    const res = await fetch(parsed.toString(), {
-      method: options?.method ?? 'GET',
-      headers: {
-        'User-Agent': 'AscensionResearchBot/3.0 (+https://github.com/sisonpiy-droid; public-metadata-check)',
-        Accept: 'text/html,application/json,application/xml,text/plain;q=0.9,*/*;q=0.5',
-        ...(options?.headers ?? {}),
-      },
-      body: options?.body,
-      redirect: 'follow',
-      signal: controller.signal,
-    });
+    let res: Response | null = null;
+    for (let hop = 0; hop <= maxRedirects; hop += 1) {
+      res = await fetch(currentUrl.toString(), {
+        method: currentMethod,
+        headers: {
+          'User-Agent': 'AscensionResearchBot/3.0 (+https://github.com/sisonpiy-droid; public-metadata-check)',
+          Accept: 'text/html,application/json,application/xml,text/plain;q=0.9,*/*;q=0.5',
+          ...(options?.headers ?? {}),
+        },
+        body: currentMethod === 'GET' || currentMethod === 'HEAD' ? undefined : currentBody,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
 
-    // Re-validate final redirect target against SSRF
-    if (res.url && res.url !== parsed.toString()) {
-      await assertSafeExternalUrl(res.url);
+      const isRedirect = res.status >= 300 && res.status < 400;
+      const location = res.headers.get('location');
+      if (isRedirect && location) {
+        if (hop >= maxRedirects) {
+          try {
+            await res.body?.cancel();
+          } catch {
+            // ignore cancellation errors
+          }
+          const msg = `SSRF_BLOCKED: Exceeded maximum redirects (${maxRedirects}).`;
+          return {
+            ok: false,
+            url: parsed.toString(),
+            finalUrl: currentUrl.toString(),
+            status: res.status,
+            contentType: res.headers.get('content-type') || '',
+            body: '',
+            latencyMs: Math.round(performance.now() - started),
+            blockedReason: msg,
+            error: msg,
+          };
+        }
+        try {
+          await res.body?.cancel();
+        } catch {
+          // ignore cancellation errors
+        }
+        let nextResolved: string;
+        try {
+          nextResolved = new URL(location, currentUrl).toString();
+        } catch {
+          throw new Error('SSRF_BLOCKED: Malformed redirect Location header.');
+        }
+        // Validate every redirect hop BEFORE fetching the next URL
+        currentUrl = await assertSafeExternalUrl(nextResolved);
+        if (
+          res.status === 303 ||
+          ((res.status === 301 || res.status === 302) && currentMethod === 'POST')
+        ) {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!res) {
+      throw new Error('No response received from external host.');
     }
 
     const contentType = res.headers.get('content-type') || '';
-    const buf = await res.arrayBuffer();
-    const sliced = buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf;
+    let sliced: Uint8Array;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      try {
+        while (received < maxBytes) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          const remaining = maxBytes - received;
+          if (value.byteLength > remaining) {
+            chunks.push(value.subarray(0, remaining));
+            received += remaining;
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          chunks.push(value);
+          received += value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.byteLength;
+      }
+      sliced = merged;
+    } else {
+      const buf = await res.arrayBuffer();
+      sliced = new Uint8Array(buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf);
+    }
+
     const text = new TextDecoder('utf-8', { fatal: false }).decode(sliced);
     const latencyMs = Math.round(performance.now() - started);
 
     return {
       ok: res.ok,
       url: parsed.toString(),
-      finalUrl: res.url || parsed.toString(),
+      finalUrl: currentUrl.toString(),
       status: res.status,
       contentType,
       body: text,
@@ -170,19 +281,22 @@ export async function safeFetchExternal(
   } catch (err) {
     const latencyMs = Math.round(performance.now() - started);
     const isAbort = err instanceof Error && err.name === 'AbortError';
+    const isSsrfBlock = err instanceof Error && err.message.startsWith('SSRF_BLOCKED:');
+    const msg = isAbort
+      ? `Request timed out after ${options?.timeoutMs ?? 9000}ms`
+      : err instanceof Error
+        ? err.message
+        : 'Network error fetching external URL';
     return {
       ok: false,
       url: parsed.toString(),
-      finalUrl: parsed.toString(),
+      finalUrl: currentUrl.toString(),
       status: 0,
       contentType: '',
       body: '',
       latencyMs,
-      error: isAbort
-        ? `Request timed out after ${options?.timeoutMs ?? 9000}ms`
-        : err instanceof Error
-          ? err.message
-          : 'Network error fetching external URL',
+      ...(isSsrfBlock ? { blockedReason: msg } : {}),
+      error: msg,
     };
   } finally {
     clearTimeout(timer);

@@ -34,6 +34,7 @@ import {
   MessageSquare,
   PanelRight,
   Presentation,
+  Radar,
   Radio,
   RefreshCw,
   Scale,
@@ -52,7 +53,11 @@ import type {
   EvidenceGraphNode,
   RevisionProposal,
 } from '@/lib/platform/evidenceGraph';
-import { evaluateResearchQualityGateV5 } from '@/lib/radar/researchQualityGateV5';
+import { isSafeHttpUrl } from '@/lib/platform/uploadGuard';
+import {
+  classifySourceFreshness,
+  evaluateResearchQualityGateV5,
+} from '@/lib/radar/researchQualityGateV5';
 import {
   computeMarketSizingModel,
   computeUnitEconomicsModel,
@@ -97,6 +102,8 @@ import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence'
 interface ThesisReaderV3ViewProps {
   thesis: ThesisDocument;
   onBack: () => void;
+  backLabel?: string;
+  onOpenTracker?: (thesisId: string) => void;
   onThesisUpdated: (updated: ThesisDocument) => void;
   onCloneReference: () => void;
   isCloningRef: boolean;
@@ -231,7 +238,8 @@ interface LiveCatalystScanResponse {
   }>;
   triggeredSafeBucket: Array<{
     companyName: string;
-    trigger: string;
+    bringBackTrigger?: string;
+    trigger?: string;
     signalTitle: string;
     sourceUrl: string;
   }>;
@@ -246,16 +254,6 @@ const PRIMARY_DOC_TYPE_LABELS: Record<PrimaryDocType, string> = {
   survey_csv: 'Survey CSV',
   financial_filing: 'Audited Financial Filing',
 };
-
-function isSafeHttpUrl(url?: string): url is string {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
 
 function normalizeEvidenceTag(raw?: string): EvidenceTag {
   const clean = (raw ?? '').replace(/[\[\]\s]/g, '').toUpperCase();
@@ -356,6 +354,8 @@ const VALID_READER_TABS = new Set<ReaderTab>([
 export function ThesisReaderV3View({
   thesis,
   onBack,
+  backLabel,
+  onOpenTracker,
   onThesisUpdated,
   onCloneReference,
   isCloningRef,
@@ -730,9 +730,19 @@ export function ThesisReaderV3View({
       const res = await fetch(`/api/theses/${encodeURIComponent(thesis.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({
+          expectedVersion: thesis.version,
+          ...patch,
+        }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        setMutationNotice(
+          data.error ||
+            'Version conflict (409): This thesis was edited concurrently in another session. Reload the latest version before applying your changes.'
+        );
+        return;
+      }
       if (!res.ok) {
         setMutationNotice(data.error || 'Could not save mutation.');
         return;
@@ -1409,7 +1419,7 @@ export function ThesisReaderV3View({
               onClick={onBack}
               className="inline-flex items-center gap-1 text-xs font-mono text-[#1D4ED8] hover:text-[#1E40AF] transition"
             >
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to Research Library
+              <ArrowLeft className="h-3.5 w-3.5" /> {backLabel || 'Back to Research Library'}
             </button>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="px-2 py-0.5 rounded-md bg-[#1D4ED8]/10 border border-[#1D4ED8]/25 text-[#1D4ED8] font-mono text-[10px] font-medium uppercase">
@@ -1438,6 +1448,16 @@ export function ThesisReaderV3View({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenTracker && (
+              <button
+                type="button"
+                onClick={() => onOpenTracker(thesis.id)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-semibold shadow-sm transition"
+              >
+                <Radar className="h-3.5 w-3.5" />
+                Open in Thesis Tracker
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRefineDrawerOpen(true)}
@@ -1519,9 +1539,12 @@ export function ThesisReaderV3View({
               <span>
                 Gateway:{' '}
                 <strong className="text-[#1D4ED8]">
-                  {thesis.v5Telemetry.gatewayMode === 'openrouter_google_only'
-                    ? 'OpenRouter Google'
-                    : 'Deterministic Local'}
+                  {thesis.v5Telemetry.gatewayMode === 'gemini_direct_primary' ||
+                  String(thesis.v5Telemetry.gatewayMode) === 'gemini_direct'
+                    ? 'Gemini Direct'
+                    : thesis.v5Telemetry.gatewayMode === 'openrouter_google_only'
+                      ? 'OpenRouter Google'
+                      : 'Deterministic Local'}
                 </strong>
               </span>
             </div>
@@ -3041,7 +3064,7 @@ export function ThesisReaderV3View({
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">Company</th>
                     <th className="px-3 py-2">Disposition &amp; Funnel</th>
-                    <th className="px-3 py-2">Thesis Alignment</th>
+                    <th className="px-3 py-2">Live Rubric Score</th>
                     <th className="px-3 py-2">Evidence Confidence</th>
                     <th className="px-3 py-2">Revenue / Funding</th>
                     <th className="px-3 py-2 text-right">Actions</th>
@@ -3054,9 +3077,12 @@ export function ThesisReaderV3View({
                     const dispMeta = DISPOSITION_META[disp];
                     const isSelected = c.id === selectedCompanyId;
                     const isComparing = compareCompanyIds.includes(c.id);
-                    const alignmentScore = Math.round(
-                      v4?.decisionRationaleV5?.thesisAlignmentScore ?? v4?.dimensions.fundFit ?? c.centreScore
-                    );
+                    const liveRubricScore = Math.round(c.centreScore);
+                    const v4AlignmentScore = v4
+                      ? Math.round(
+                          v4.decisionRationaleV5?.thesisAlignmentScore ?? v4.dimensions.fundFit
+                        )
+                      : null;
                     const confidenceScore = Math.round(
                       v4?.dimensions.evidenceConfidence ?? c.knownWeightPct
                     );
@@ -3087,8 +3113,13 @@ export function ThesisReaderV3View({
                           </div>
                         </td>
                         <td className="px-3 py-2 font-mono font-bold text-[#1D4ED8] tabular-nums">
-                          {alignmentScore}/100
-                          <div className="text-[9.5px] font-normal text-[#64748B]">[{c.minScore}–{c.maxScore}]</div>
+                          {liveRubricScore}/100
+                          <div className="text-[9.5px] font-normal text-[#64748B]">
+                            [{c.minScore}–{c.maxScore}]
+                            {v4AlignmentScore !== null && (
+                              <span className="ml-1.5 text-[#475569]">· V4 Align {v4AlignmentScore}</span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-3 py-2 font-mono font-semibold text-[#0F766E] tabular-nums">
                           {confidenceScore}/100
@@ -3934,20 +3965,50 @@ export function ThesisReaderV3View({
             </div>
 
             <div className="space-y-2">
-              {filteredEvidence.map((item) => (
-                <div key={item.id} className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 text-xs space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] text-[#64748B]">
-                      {item.id} · {item.period}
-                    </span>
-                    <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[item.tag]}`}>
-                      [{item.tag}] {EVIDENCE_TAG_LABELS[item.tag]}
-                    </span>
+              {filteredEvidence.map((item) => {
+                const freshness = classifySourceFreshness(item.period);
+                const freshnessBadge =
+                  freshness === 'fresh'
+                    ? { label: 'Fresh', cls: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/30' }
+                    : freshness === 'aging'
+                      ? { label: 'Aging', cls: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/30' }
+                      : freshness === 'stale'
+                        ? { label: 'Stale', cls: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/30' }
+                        : null;
+                return (
+                  <div key={item.id} className="rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] text-[#64748B]">
+                        {item.id} · {item.period || 'Period unstated'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {freshnessBadge && (
+                          <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] font-semibold uppercase ${freshnessBadge.cls}`}>
+                            {freshnessBadge.label}
+                          </span>
+                        )}
+                        <span className={`px-1.5 py-0.5 rounded border font-mono text-[9px] ${EVIDENCE_TAG_COLORS[item.tag]}`}>
+                          [{item.tag}] {EVIDENCE_TAG_LABELS[item.tag]}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[#0F172A]">{item.claim}</div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                      <span>Source: {item.source}</span>
+                      {isSafeHttpUrl(item.url) && (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-[10px] text-[#1D4ED8] hover:underline"
+                        >
+                          Verify Source <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-[#0F172A]">{item.claim}</div>
-                  <div className="text-[11px] text-[#64748B]">Source: {item.source}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -4121,7 +4182,8 @@ export function ThesisReaderV3View({
                               <strong>Signal:</strong> {item.signalTitle}
                             </div>
                             <div className="text-[11px] text-[#B45309]">
-                              <strong>Trigger Matched:</strong> {item.trigger}
+                              <strong>Trigger Matched:</strong>{' '}
+                              {item.bringBackTrigger ?? item.trigger ?? 'Re-entry milestone matched'}
                             </div>
                             {isSafeHttpUrl(item.sourceUrl) && (
                               <a

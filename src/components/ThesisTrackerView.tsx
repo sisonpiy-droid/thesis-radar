@@ -9,18 +9,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
+  Briefcase,
+  Calculator,
   Check,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Loader2,
   Radar,
+  Radio,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
+import type { CrossModuleLaunchContext } from '@/lib/modules/sharedIntelligence';
 import type { EpistemicClassV4, RevisionProposal } from '@/lib/platform/evidenceGraph';
+import { isSafeHttpUrl, sanitizeExportFilename } from '@/lib/platform/uploadGuard';
 import { getCachedSessionThesis } from '@/lib/navigation/sessionThesisCache';
-import type { ThesisEvolutionEventV4 } from '@/lib/radar/v4Types';
+import { evaluateResearchQualityGateV5 } from '@/lib/radar/researchQualityGateV5';
+import type {
+  InvestabilityVerdictV4,
+  ResearchQualityAuditV5,
+  ThesisEvolutionEventV4,
+} from '@/lib/radar/v4Types';
 import type { ThesisSummaryCard } from './HomeWorkspaceView';
 
 type CondStatus = 'untested' | 'holding' | 'triggered';
@@ -31,12 +44,60 @@ interface Tracker {
   lastReviewedAt?: string;
 }
 interface Status { state: 'broken' | 'challenged' | 'stale' | 'holding'; headline: string; reasons: string[]; daysSinceActivity: number | null }
+interface QualityAuditSummaryUi {
+  overallQualityScore: number;
+  readinessStatus: ResearchQualityAuditV5['readinessStatus'];
+  reviewerSummary: string;
+  flaggedWeaknessesCount: number;
+  flaggedWeaknesses: string[];
+  staleSourcesCount: number;
+  suspectedEntityIssuesCount: number;
+}
 interface Payload {
-  thesis: { id: string; title: string; version: number; preparedDate: string; readOnlyReference: boolean };
+  thesis: {
+    id: string;
+    title: string;
+    version: number;
+    preparedDate: string;
+    readOnlyReference: boolean;
+    convictionLevel?: string;
+    investabilityVerdict?: InvestabilityVerdictV4;
+    mandateFitScore?: number | null;
+    skepticismScore?: number | null;
+  };
+  investabilityVerdict?: InvestabilityVerdictV4;
+  qualityAuditSummary?: QualityAuditSummaryUi | null;
+  mandateFitScore?: number | null;
+  skepticismScore?: number | null;
+  trackerVersion?: number;
   conditions: string[];
   record: Tracker;
   status: Status;
   events: { id?: string; createdAt: string; materiality: string; whatChanged?: string }[];
+}
+
+export type TrackerCrossModuleTarget =
+  | 'commercial-signals'
+  | 'deal-intelligence'
+  | 'financial-modelling'
+  | 'ic-pack'
+  | 'reader'
+  | 'tracker'
+  | 'security';
+
+export interface ThesisTrackerViewProps {
+  theses: ThesisSummaryCard[];
+  referenceCase?: ThesisSummaryCard;
+  isCloningRef?: boolean;
+  initialThesisId?: string | null;
+  onOpenThesis: (id: string) => void;
+  onCreateNew?: () => void;
+  onCloneReference?: () => void;
+  onOpenReference?: () => void;
+  onNavigateModule?: (
+    target: TrackerCrossModuleTarget,
+    ctx: CrossModuleLaunchContext
+  ) => void;
 }
 
 interface CatalystSourceStatusUi {
@@ -109,6 +170,46 @@ const MATERIALITY_BADGE: Record<string, string> = {
   low: 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1]',
 };
 
+const VERDICT_BADGE: Record<
+  InvestabilityVerdictV4,
+  { label: string; cls: string }
+> = {
+  not_investable: {
+    label: 'NOT INVESTABLE',
+    cls: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/40',
+  },
+  monitor_only: {
+    label: 'MONITOR ONLY',
+    cls: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/40',
+  },
+  investable_conditional: {
+    label: 'CONDITIONAL',
+    cls: 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/35',
+  },
+  investable_high_conviction: {
+    label: 'HIGH CONVICTION',
+    cls: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35',
+  },
+};
+
+const QUALITY_GATE_BADGE: Record<
+  ResearchQualityAuditV5['readinessStatus'],
+  { label: string; cls: string }
+> = {
+  ic_ready: {
+    label: 'Quality Gate: IC-Ready',
+    cls: 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35',
+  },
+  needs_verification: {
+    label: 'Quality Gate: Needs Verification',
+    cls: 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/35',
+  },
+  weak_research_flagged: {
+    label: 'Quality Gate: Weak Research Flagged',
+    cls: 'bg-[#B91C1C]/10 text-[#B91C1C] border-[#B91C1C]/35',
+  },
+};
+
 // Same hash as the server (sha1, 10 hex) is not needed: the server keys by text, so we look up by text via a map the API returns.
 async function sha1Key(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text.trim()));
@@ -120,19 +221,13 @@ export function ThesisTrackerView({
   theses,
   referenceCase,
   isCloningRef = false,
+  initialThesisId,
   onOpenThesis,
   onCreateNew,
   onCloneReference,
   onOpenReference,
-}: {
-  theses: ThesisSummaryCard[];
-  referenceCase?: ThesisSummaryCard;
-  isCloningRef?: boolean;
-  onOpenThesis: (id: string) => void;
-  onCreateNew?: () => void;
-  onCloneReference?: () => void;
-  onOpenReference?: () => void;
-}) {
+  onNavigateModule,
+}: ThesisTrackerViewProps) {
   const selectableTheses = React.useMemo(() => {
     const map = new Map<string, ThesisSummaryCard>();
     // Put session-cached theses first, then canonical reference benchmark, then server list
@@ -151,6 +246,11 @@ export function ThesisTrackerView({
   }, [theses, referenceCase]);
 
   const preferredInitialId =
+    (initialThesisId && selectableTheses.some((t) => t.id === initialThesisId)
+      ? initialThesisId
+      : initialThesisId && getCachedSessionThesis(initialThesisId)
+        ? initialThesisId
+        : null) ??
     selectableTheses.find((t) => Boolean(getCachedSessionThesis(t.id)))?.id ??
     referenceCase?.id ??
     selectableTheses[0]?.id ??
@@ -163,6 +263,12 @@ export function ThesisTrackerView({
   const [busy, setBusy] = useState(false);
   const [cat, setCat] = useState({ date: '', event: '', expectedImpact: 'unknown' });
   const [conv, setConv] = useState({ conviction: 'Medium', note: '' });
+  // Non-blocking inline condition note editor (replaces window.prompt — Cancel never mutates state)
+  const [editingCondition, setEditingCondition] = useState<{
+    conditionText: string;
+    status: CondStatus;
+    note: string;
+  } | null>(null);
 
   // Feature #8: Live Catalyst Monitor & Revision Proposals state
   const [scanning, setScanning] = useState(false);
@@ -170,7 +276,23 @@ export function ThesisTrackerView({
   const [evolutionEvents, setEvolutionEvents] = useState<ThesisEvolutionEventV4[]>([]);
   const [pendingProposals, setPendingProposals] = useState<RevisionProposal[]>([]);
   const [reviewingProposalId, setReviewingProposalId] = useState<string | null>(null);
-  const [scanNotice, setScanNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [scanNotice, setScanNotice] = useState<{
+    text: string;
+    tone: 'ok' | 'err';
+    showRefineLink?: boolean;
+  } | null>(null);
+
+  // Auto-select initialThesisId whenever caller passes or updates it
+  useEffect(() => {
+    const target = initialThesisId?.trim();
+    if (!target) return;
+    if (
+      selectableTheses.some((t) => t.id === target) ||
+      Boolean(getCachedSessionThesis(target))
+    ) {
+      setThesisId(target);
+    }
+  }, [initialThesisId, selectableTheses]);
 
   const load = useCallback(async (id: string, opts?: { preserveScan?: boolean }) => {
     if (!id) return;
@@ -203,6 +325,11 @@ export function ThesisTrackerView({
           }
           const triggeredCount = Object.values(savedRecord.conditions).filter((c) => c.status === 'triggered').length;
           const untestedCount = Math.max(0, conditions.length - Object.keys(savedRecord.conditions).length);
+          const cachedAudit = cached.v5QualityAudit ?? evaluateResearchQualityGateV5(cached);
+          const cachedVerdict: InvestabilityVerdictV4 =
+            cached.investabilityVerdict ??
+            cached.v4Assassination?.investabilityVerdict ??
+            'investable_conditional';
           const fallbackPayload: Payload = {
             thesis: {
               id: cached.id,
@@ -210,6 +337,22 @@ export function ThesisTrackerView({
               version: cached.version,
               preparedDate: cached.preparedDate,
               readOnlyReference: Boolean(cached.readOnlyReference),
+              convictionLevel: cached.executiveSummary?.convictionLevel,
+              investabilityVerdict: cachedVerdict,
+              mandateFitScore: cached.v5MandateAlignment?.overallFitScore ?? null,
+              skepticismScore: cached.v5DevilsAdvocate?.overallSkepticismScore ?? null,
+            },
+            investabilityVerdict: cachedVerdict,
+            mandateFitScore: cached.v5MandateAlignment?.overallFitScore ?? null,
+            skepticismScore: cached.v5DevilsAdvocate?.overallSkepticismScore ?? null,
+            qualityAuditSummary: {
+              overallQualityScore: cachedAudit.overallQualityScore,
+              readinessStatus: cachedAudit.readinessStatus,
+              reviewerSummary: cachedAudit.reviewerSummary,
+              flaggedWeaknessesCount: cachedAudit.flaggedWeaknesses.length,
+              flaggedWeaknesses: cachedAudit.flaggedWeaknesses.slice(0, 4),
+              staleSourcesCount: cachedAudit.staleSourcesCount,
+              suspectedEntityIssuesCount: cachedAudit.suspectedEntityIssuesCount,
             },
             conditions,
             record: savedRecord,
@@ -286,21 +429,34 @@ export function ThesisTrackerView({
     setBusy(true);
     setError(null);
     try {
+      const payloadWithVersion =
+        typeof data?.trackerVersion === 'number' && data.trackerVersion > 0
+          ? { thesisId, expectedVersion: data.trackerVersion, ...body }
+          : { thesisId, ...body };
       const res = await fetch('/api/thesis-tracker', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ thesisId, ...body }),
+        body: JSON.stringify(payloadWithVersion),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        setError(
+          json.error ||
+            'Version conflict (409): Tracker was modified in another session. Refreshing latest state.'
+        );
+        await load(thesisId, { preserveScan: true });
+        return false;
+      }
       if (!res.ok) {
         // Session-fallback mutation when serverless instance did not have the ephemeral thesis row
         if (data && getCachedSessionThesis(thesisId)) {
           const nextRec: Tracker = JSON.parse(JSON.stringify(data.record));
           const nowIso = new Date().toISOString();
-          if (body.action === 'set_condition' && typeof body.key === 'string') {
-            nextRec.conditions[body.key] = {
+          if (body.action === 'set_condition' && typeof body.conditionText === 'string') {
+            const condKey = await sha1Key(body.conditionText);
+            nextRec.conditions[condKey] = {
               status: (body.status as CondStatus) || 'untested',
-              note: typeof body.note === 'string' ? body.note : undefined,
+              note: typeof body.note === 'string' && body.note.trim() ? body.note.trim() : undefined,
               updatedAt: nowIso,
             };
           } else if (body.action === 'add_catalyst' && typeof body.event === 'string') {
@@ -315,15 +471,15 @@ export function ThesisTrackerView({
             ].sort((a, b) => a.date.localeCompare(b.date));
           } else if (body.action === 'remove_catalyst' && typeof body.id === 'string') {
             nextRec.catalysts = nextRec.catalysts.filter((c) => c.id !== body.id);
-          } else if (body.action === 'add_conviction' && typeof body.note === 'string') {
+          } else if (body.action === 'log_conviction' && typeof body.note === 'string') {
             nextRec.convictionLog = [
+              ...nextRec.convictionLog,
               {
                 id: `conv_${Date.now()}`,
                 date: nowIso.slice(0, 10),
                 conviction: String(body.conviction || 'Medium'),
                 note: body.note,
               },
-              ...nextRec.convictionLog,
             ];
           } else if (body.action === 'mark_reviewed') {
             nextRec.lastReviewedAt = nowIso;
@@ -355,7 +511,19 @@ export function ThesisTrackerView({
         }
         throw new Error(json.error || 'Update failed.');
       }
-      setData((d) => (d ? { ...d, record: json.record, status: json.status } : d));
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              record: json.record,
+              status: json.status,
+              trackerVersion:
+                typeof json.trackerVersion === 'number'
+                  ? json.trackerVersion
+                  : (d.trackerVersion ?? 0) + 1,
+            }
+          : d
+      );
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Update failed.');
@@ -414,9 +582,10 @@ export function ThesisTrackerView({
       setScanNotice({
         text:
           decision === 'accepted'
-            ? `Approved Revision Proposal ${proposalId} — queued for next thesis version.`
+            ? `Approved Revision Proposal ${proposalId} — queued for the next thesis version. Open the thesis Refine Drawer to apply & publish the new version.`
             : `Dismissed Revision Proposal ${proposalId} — audit trail preserved.`,
         tone: 'ok',
+        showRefineLink: decision === 'accepted',
       });
     } catch (e) {
       setScanNotice({
@@ -429,8 +598,46 @@ export function ThesisTrackerView({
   }
 
   const readOnly = data?.thesis.readOnlyReference ?? false;
-  const field = 'w-full border border-[#B8C2BD] bg-white px-2.5 py-2 text-xs text-[#14171A]';
-  const btn = 'inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-[#14171A] text-[#14171A] hover:bg-[#14171A] hover:text-white disabled:opacity-50';
+  const field =
+    'w-full rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-2 text-xs text-[#111318] focus:border-[#111318] focus:outline-none';
+  const btn =
+    'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border border-[#E2DFD7] bg-white text-[#111318] hover:border-[#111318] hover:bg-[#111318] hover:text-white transition disabled:opacity-50';
+
+  const activeVerdict: InvestabilityVerdictV4 =
+    data?.investabilityVerdict ??
+    data?.thesis.investabilityVerdict ??
+    'investable_conditional';
+  const verdictBadge = VERDICT_BADGE[activeVerdict] ?? VERDICT_BADGE.investable_conditional;
+  const qualitySummary = data?.qualityAuditSummary ?? null;
+  const qualityBadge = qualitySummary
+    ? QUALITY_GATE_BADGE[qualitySummary.readinessStatus]
+    : null;
+  const mandateFitScore = data?.mandateFitScore ?? data?.thesis.mandateFitScore ?? null;
+  const skepticismScore = data?.skepticismScore ?? data?.thesis.skepticismScore ?? null;
+  const isUninvestableOrWeak =
+    activeVerdict === 'not_investable' || activeVerdict === 'monitor_only';
+  const effectiveHeaderAccent =
+    data?.status.state === 'broken' || activeVerdict === 'not_investable'
+      ? 'border-t-[#B3261E]'
+      : data?.status.state === 'challenged' || activeVerdict === 'monitor_only'
+        ? 'border-t-[#B45309]'
+        : data?.status.state === 'stale'
+          ? 'border-t-[#475569]'
+          : 'border-t-[#17694A]';
+  const exportDownloadName = data
+    ? `thesis-check-${sanitizeExportFilename(data.thesis.title || data.thesis.id, 'thesis')}.md`
+    : 'thesis-check.md';
+
+  const handleCrossModuleLaunch = (
+    target: TrackerCrossModuleTarget,
+    extra?: { companyName?: string }
+  ) => {
+    if (!onNavigateModule || !data) return;
+    onNavigateModule(target, {
+      thesisId: data.thesis.id,
+      companyName: extra?.companyName,
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -534,28 +741,140 @@ export function ThesisTrackerView({
       {scanNotice && (
         <div
           role="status"
-          className={`rounded-xl px-3.5 py-2.5 text-xs border ${
+          className={`rounded-xl px-3.5 py-2.5 text-xs border flex flex-wrap items-center justify-between gap-2 ${
             scanNotice.tone === 'ok'
               ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#0F172A]'
               : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#0F172A]'
           }`}
         >
-          {scanNotice.text}
+          <span>{scanNotice.text}</span>
+          {scanNotice.showRefineLink && data && (
+            <button
+              type="button"
+              onClick={() => onOpenThesis(data.thesis.id)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-semibold transition shrink-0"
+            >
+              Open Thesis &amp; Refine Drawer
+              <ArrowUpRight className="h-3 w-3" />
+            </button>
+          )}
         </div>
       )}
-      {loading && <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading tracker...</div>}
+      {loading && !data && (
+        <div className="rounded-2xl bg-white border border-[#E6E4DE] p-6 flex items-center gap-2 text-xs text-[#3F4542]">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading tracker...
+        </div>
+      )}
 
-      {data && !loading && (
+      {data && (
         <>
-          <section className={`espresso-card border-l-0 p-5 border-t-2 ${STATE_STYLE[data.status.state]}`} aria-live="polite">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide">{STATE_LABEL[data.status.state]}</div>
-                <div className="font-display text-lg font-bold text-[#14171A] mt-1">{data.status.headline}</div>
-                <ul className="mt-2 space-y-1 text-xs text-[#3F4542] list-disc pl-4">
-                  {data.status.reasons.map((r, i) => <li key={i}>{r}</li>)}
+          <section
+            className={`rounded-2xl bg-white border border-[#E6E4DE] border-t-4 ${effectiveHeaderAccent} p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)] space-y-4`}
+            aria-live="polite"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold uppercase tracking-wide ${
+                      data.status.state === 'holding' && isUninvestableOrWeak
+                        ? 'border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]'
+                        : STATE_STYLE[data.status.state]
+                    }`}
+                  >
+                    {STATE_LABEL[data.status.state]}
+                    {data.status.state === 'holding' && activeVerdict === 'not_investable'
+                      ? ' · Verdict Override'
+                      : ''}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold uppercase ${verdictBadge.cls}`}
+                  >
+                    {activeVerdict === 'not_investable' ? (
+                      <ShieldAlert className="h-3 w-3" />
+                    ) : null}
+                    Verdict: {verdictBadge.label}
+                  </span>
+                  {qualityBadge && qualitySummary && (
+                    <span
+                      title={qualitySummary.reviewerSummary}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${qualityBadge.cls}`}
+                    >
+                      {qualityBadge.label} ({qualitySummary.overallQualityScore}/100)
+                    </span>
+                  )}
+                  {mandateFitScore !== null && (
+                    <span className="px-2 py-0.5 rounded-md border border-[#E6E4DE] bg-[#F8F7F4] font-mono text-[10px] text-[#3F3F46]">
+                      Mandate Fit {mandateFitScore}/100
+                    </span>
+                  )}
+                  {skepticismScore !== null && (
+                    <span className="px-2 py-0.5 rounded-md border border-[#E6E4DE] bg-[#F8F7F4] font-mono text-[10px] text-[#3F3F46]">
+                      Skepticism {skepticismScore}/100
+                    </span>
+                  )}
+                  {loading && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#1D4ED8]/25 bg-[#1D4ED8]/5 font-mono text-[10px] text-[#1D4ED8]">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Refreshing
+                    </span>
+                  )}
+                </div>
+
+                <div className="font-display text-lg font-bold text-[#14171A]">
+                  {data.status.headline}
+                </div>
+
+                {isUninvestableOrWeak && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs flex items-start gap-2 ${
+                      activeVerdict === 'not_investable'
+                        ? 'border-[#B91C1C]/35 bg-[#B91C1C]/[0.05] text-[#991B1B]'
+                        : 'border-[#B45309]/35 bg-[#B45309]/[0.06] text-[#92400E]'
+                    }`}
+                  >
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>
+                        {activeVerdict === 'not_investable'
+                          ? 'Investability Gate: NOT INVESTABLE.'
+                          : 'Investability Gate: MONITOR ONLY.'}
+                      </strong>{' '}
+                      Falsification tracking status ({STATE_LABEL[data.status.state]}) reflects kill-condition monitoring only and does not override the investment verdict.
+                    </div>
+                  </div>
+                )}
+
+                {qualitySummary &&
+                  (qualitySummary.readinessStatus === 'weak_research_flagged' ||
+                    qualitySummary.readinessStatus === 'needs_verification' ||
+                    qualitySummary.flaggedWeaknessesCount > 0) && (
+                    <div className="rounded-xl border border-[#B45309]/30 bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] space-y-1">
+                      <div className="font-semibold flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        Research Quality Gate Warning ({qualitySummary.flaggedWeaknessesCount} flag
+                        {qualitySummary.flaggedWeaknessesCount === 1 ? '' : 's'}
+                        {qualitySummary.staleSourcesCount > 0
+                          ? ` · ${qualitySummary.staleSourcesCount} stale source(s)`
+                          : ''}
+                        )
+                      </div>
+                      {qualitySummary.flaggedWeaknesses.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                          {qualitySummary.flaggedWeaknesses.slice(0, 2).map((w, i) => (
+                            <li key={i}>{w}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                <ul className="space-y-1 text-xs text-[#3F4542] list-disc pl-4">
+                  {data.status.reasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
                 </ul>
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -563,25 +882,92 @@ export function ThesisTrackerView({
                   onClick={() => void handleScanLiveCatalysts()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition"
                 >
-                  {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
+                  {scanning ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Radar className="h-3.5 w-3.5" />
+                  )}
                   {scanning ? 'Scanning Live Catalysts...' : 'Check for New Signals (Exa + Tavily)'}
                 </button>
-                <button type="button" className={btn} disabled={busy || readOnly} onClick={() => void act({ action: 'mark_reviewed' })}>Mark reviewed</button>
-                <button type="button" className={btn} onClick={() => onOpenThesis(data.thesis.id)}>Open thesis</button>
-                <a className={btn} href={`/api/thesis-tracker?thesisId=${encodeURIComponent(data.thesis.id)}&format=markdown`}>
+                <button
+                  type="button"
+                  className={btn}
+                  disabled={busy || readOnly}
+                  onClick={() => void act({ action: 'mark_reviewed' })}
+                >
+                  Mark reviewed
+                </button>
+                <button
+                  type="button"
+                  className={btn}
+                  onClick={() => onOpenThesis(data.thesis.id)}
+                >
+                  Open thesis
+                </button>
+                <a
+                  className={btn}
+                  download={exportDownloadName}
+                  href={`/api/thesis-tracker?thesisId=${encodeURIComponent(data.thesis.id)}&format=markdown`}
+                >
                   <Download className="h-3.5 w-3.5" /> Export
                 </a>
               </div>
             </div>
-            <div className="mt-3 text-[11px] text-[#3F4542]">
-              {data.status.daysSinceActivity !== null && <>Last activity {data.status.daysSinceActivity} days ago. </>}
-              {data.record.lastReviewedAt && <>Last reviewed {data.record.lastReviewedAt.slice(0, 10)}.</>}
+
+            {/* Contextual Cross-Module Handoffs across all connected ThesisRadar modules */}
+            {onNavigateModule && (
+              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E6E4DE]">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] mr-1">
+                  Continue in Module:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCrossModuleLaunch('commercial-signals')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] hover:text-[#0F766E] text-xs font-medium text-[#111318] transition"
+                >
+                  <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
+                  Commercial Signals
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCrossModuleLaunch('deal-intelligence')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-medium text-[#111318] transition"
+                >
+                  <Briefcase className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                  Deal Room
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCrossModuleLaunch('financial-modelling')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-xs font-medium text-[#111318] transition"
+                >
+                  <Calculator className="h-3.5 w-3.5 text-[#B45309]" />
+                  Model Returns
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCrossModuleLaunch('ic-pack')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  IC Pack
+                </button>
+              </div>
+            )}
+
+            <div className="text-[11px] text-[#3F4542]">
+              {data.status.daysSinceActivity !== null && (
+                <>Last activity {data.status.daysSinceActivity} days ago. </>
+              )}
+              {data.record.lastReviewedAt && (
+                <>Last reviewed {data.record.lastReviewedAt.slice(0, 10)}.</>
+              )}
             </div>
           </section>
 
           {/* Feature #8: Live Catalyst Scan Results — Crimson Falsification Alerts & Emerald Safe-Bucket Bring-Back Triggers */}
           {(scanning || scanResult) && (
-            <section className="espresso-card rounded-2xl p-5 space-y-4">
+            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {scanning ? (
@@ -673,14 +1059,20 @@ export function ThesisTrackerView({
                               {alert.evidenceSummary}
                             </p>
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                              <a
-                                href={alert.sourceUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-mono text-[10px] text-[#B91C1C] hover:underline break-all"
-                              >
-                                Verify Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                              </a>
+                              {isSafeHttpUrl(alert.sourceUrl) ? (
+                                <a
+                                  href={alert.sourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono text-[10px] text-[#B91C1C] hover:underline break-all"
+                                >
+                                  Verify Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                </a>
+                              ) : (
+                                <span className="font-mono text-[10px] text-[#64748B]">
+                                  Source URL unverified
+                                </span>
+                              )}
                               {!readOnly && (
                                 <button
                                   type="button"
@@ -690,10 +1082,10 @@ export function ThesisTrackerView({
                                       action: 'set_condition',
                                       conditionText: alert.condition,
                                       status: 'triggered',
-                                      note: `${alert.signalTitle} (${alert.sourceUrl})`,
+                                      note: `${alert.signalTitle}${isSafeHttpUrl(alert.sourceUrl) ? ` (${alert.sourceUrl})` : ''}`,
                                     })
                                   }
-                                  className="px-2.5 py-1 rounded bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold text-[10px] disabled:opacity-50 transition"
+                                  className="px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold text-[10px] disabled:opacity-50 transition"
                                 >
                                   Mark Condition Triggered
                                 </button>
@@ -725,7 +1117,7 @@ export function ThesisTrackerView({
                         {scanResult.triggeredSafeBucket.map((sb, idx) => (
                           <div
                             key={`${sb.companyName}-${idx}`}
-                            className="rounded-lg bg-white border border-[#0F766E]/30 p-3 space-y-1.5 text-xs"
+                            className="rounded-xl bg-white border border-[#0F766E]/30 p-3 space-y-2 text-xs"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-semibold text-[#0F766E]">
@@ -744,14 +1136,70 @@ export function ThesisTrackerView({
                             <p className="text-[11px] text-[#334155] leading-relaxed">
                               {sb.evidenceSummary}
                             </p>
-                            <a
-                              href={sb.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0F766E] hover:underline break-all"
-                            >
-                              Inspect Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                            </a>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              {isSafeHttpUrl(sb.sourceUrl) ? (
+                                <a
+                                  href={sb.sourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono text-[10px] text-[#0F766E] hover:underline break-all"
+                                >
+                                  Inspect Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                </a>
+                              ) : (
+                                <span className="font-mono text-[10px] text-[#64748B]">
+                                  Source URL unverified
+                                </span>
+                              )}
+                              {onNavigateModule && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCrossModuleLaunch('commercial-signals', {
+                                        companyName: sb.companyName,
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] text-[10px] font-medium text-[#0F766E] transition"
+                                  >
+                                    Commercial Signals →
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCrossModuleLaunch('deal-intelligence', {
+                                        companyName: sb.companyName,
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] text-[10px] font-medium text-[#1D4ED8] transition"
+                                  >
+                                    Deal Room →
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCrossModuleLaunch('financial-modelling', {
+                                        companyName: sb.companyName,
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-[10px] font-medium text-[#111318] transition"
+                                  >
+                                    Model Returns →
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCrossModuleLaunch('ic-pack', {
+                                        companyName: sb.companyName,
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded-md bg-[#111318] hover:bg-[#27272A] text-[10px] font-medium text-white transition"
+                                  >
+                                    IC Pack →
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -764,7 +1212,7 @@ export function ThesisTrackerView({
 
           {/* Pending Revision Proposals — 1-Click Approve / Dismiss */}
           {pendingProposals.length > 0 && (
-            <section className="espresso-card rounded-2xl p-5 space-y-3">
+            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
               <div>
                 <h2 className="font-display text-base font-bold text-[#14171A]">
                   Pending Revision Proposals ({pendingProposals.length})
@@ -834,39 +1282,107 @@ export function ThesisTrackerView({
             </section>
           )}
 
-          <section className="espresso-card p-5">
+          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
             <h2 className="font-display text-base font-bold text-[#14171A]">Falsification scorecard</h2>
             <p className="text-xs text-[#3F4542] mt-1">These are the conditions the thesis itself says would prove it wrong.</p>
             {data.conditions.length === 0 ? (
               <p className="mt-3 text-xs text-[#3F4542]">This thesis lists no falsification conditions.</p>
             ) : (
-              <ul className="mt-3 divide-y divide-[#B8C2BD]">
+              <ul className="mt-3 divide-y divide-[#E6E4DE]">
                 {data.conditions.map((c) => {
                   const mark = data.record.conditions[keys[c]];
                   const status = mark?.status ?? 'untested';
+                  const isEditingThis = editingCondition?.conditionText === c;
                   return (
-                    <li key={c} className="py-3 grid gap-2 md:grid-cols-[1fr_auto] items-start">
-                      <div>
-                        <div className="text-sm text-[#14171A]">{c}</div>
-                        {mark?.note && <div className="text-xs text-[#3F4542] mt-1">{mark.note}</div>}
+                    <li key={c} className="py-3 space-y-2.5">
+                      <div className="grid gap-2 md:grid-cols-[1fr_auto] items-start">
+                        <div>
+                          <div className="text-sm text-[#14171A]">{c}</div>
+                          {mark?.note && (
+                            <div className="text-xs text-[#3F4542] mt-1">{mark.note}</div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Status of: ${c}`}>
+                          {(['untested', 'holding', 'triggered'] as CondStatus[]).map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              aria-pressed={status === s}
+                              disabled={busy || readOnly}
+                              onClick={() => {
+                                if (s === 'untested') {
+                                  setEditingCondition(null);
+                                  void act({
+                                    action: 'set_condition',
+                                    conditionText: c,
+                                    status: 'untested',
+                                    note: '',
+                                  });
+                                } else {
+                                  setEditingCondition({
+                                    conditionText: c,
+                                    status: s,
+                                    note: mark?.note ?? '',
+                                  });
+                                }
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs border capitalize transition ${
+                                status === s
+                                  ? 'bg-[#111318] text-white border-[#111318]'
+                                  : isEditingThis && editingCondition.status === s
+                                    ? 'bg-[#F4F2EC] text-[#111318] border-[#111318]'
+                                    : 'border-[#E2DFD7] text-[#111318] hover:border-[#111318]'
+                              } disabled:opacity-50`}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Status of: ${c}`}>
-                        {(['untested', 'holding', 'triggered'] as CondStatus[]).map((s) => (
+                      {isEditingThis && !readOnly && (
+                        <form
+                          className="rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-3 flex flex-wrap items-center gap-2"
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const ok = await act({
+                              action: 'set_condition',
+                              conditionText: editingCondition.conditionText,
+                              status: editingCondition.status,
+                              note: editingCondition.note.trim(),
+                            });
+                            if (ok) setEditingCondition(null);
+                          }}
+                        >
+                          <span className="font-mono text-[10px] uppercase font-semibold text-[#52525B]">
+                            Mark as {editingCondition.status}:
+                          </span>
+                          <input
+                            type="text"
+                            aria-label="Evidence or note (optional)"
+                            placeholder="Attach primary evidence or rationale (optional)"
+                            value={editingCondition.note}
+                            onChange={(e) =>
+                              setEditingCondition({ ...editingCondition, note: e.target.value })
+                            }
+                            className="flex-1 min-w-[14rem] rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-1.5 text-xs text-[#111318] focus:border-[#111318] focus:outline-none"
+                          />
                           <button
-                            key={s}
-                            type="button"
-                            aria-pressed={status === s}
-                            disabled={busy || readOnly}
-                            onClick={() => {
-                              const note = s === 'untested' ? '' : window.prompt('Evidence or note (optional)', mark?.note ?? '') ?? mark?.note ?? '';
-                              void act({ action: 'set_condition', conditionText: c, status: s, note });
-                            }}
-                            className={`px-2.5 py-1.5 text-xs border capitalize ${status === s ? 'bg-[#14171A] text-white border-[#14171A]' : 'border-[#B8C2BD] text-[#14171A] hover:border-[#14171A]'} disabled:opacity-50`}
+                            type="submit"
+                            disabled={busy}
+                            className="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-semibold disabled:opacity-50 transition"
                           >
-                            {s}
+                            Save
                           </button>
-                        ))}
-                      </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setEditingCondition(null)}
+                            className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#111318] text-[#3F4542] text-xs font-medium transition"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      )}
                     </li>
                   );
                 })}
@@ -875,12 +1391,12 @@ export function ThesisTrackerView({
           </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="espresso-card p-5">
+            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
               <h2 className="font-display text-base font-bold text-[#14171A]">Catalyst calendar</h2>
               {data.record.catalysts.length === 0 ? (
                 <p className="mt-2 text-xs text-[#3F4542]">No catalysts logged. Add the dated events that would confirm or challenge the thesis.</p>
               ) : (
-                <ul className="mt-3 divide-y divide-[#B8C2BD]">
+                <ul className="mt-3 divide-y divide-[#E6E4DE]">
                   {data.record.catalysts.map((k) => (
                     <li key={k.id} className="py-2 flex items-start justify-between gap-3 text-xs">
                       <div>
@@ -912,14 +1428,14 @@ export function ThesisTrackerView({
               )}
             </section>
 
-            <section className="espresso-card p-5">
+            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
               <h2 className="font-display text-base font-bold text-[#14171A]">Conviction log</h2>
               {data.record.convictionLog.length === 0 ? (
                 <p className="mt-2 text-xs text-[#3F4542]">
                   No entries. The thesis was prepared with its own stated conviction; log a change here when evidence moves it.
                 </p>
               ) : (
-                <ul className="mt-3 divide-y divide-[#B8C2BD]">
+                <ul className="mt-3 divide-y divide-[#E6E4DE]">
                   {[...data.record.convictionLog].reverse().map((c) => (
                     <li key={c.id} className="py-2 text-xs">
                       <span className="font-mono">{c.date}</span> <strong className="text-[#14171A]">{c.conviction}</strong>
@@ -946,7 +1462,7 @@ export function ThesisTrackerView({
             </section>
           </div>
 
-          <section className="espresso-card p-5">
+          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[#14171A]">
                 Thesis Evolution &amp; Evidence Log ({evolutionEvents.length || data.events.length})

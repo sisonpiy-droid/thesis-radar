@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import {
   DEFAULT_FINANCIAL_MODEL_INPUTS,
@@ -11,6 +12,8 @@ import {
 } from '@/lib/modules/financialModelling';
 
 export const runtime = 'nodejs';
+
+const VALID_ACTIVE_CASES = new Set(['Bear', 'Base', 'Bull', 'Custom']);
 
 export async function GET(req: NextRequest) {
   const principal = await resolvePrincipal(req);
@@ -36,6 +39,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const originCheck = verifySameOriginRequest(req);
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { error: originCheck.reason || 'Forbidden cross-origin request.' },
+      { status: 403 }
+    );
+  }
+
   const principal = await resolvePrincipal(req);
   if (principal.authenticated) {
     try {
@@ -55,6 +66,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
   }
 
+  if (body.activeCase !== undefined && !VALID_ACTIVE_CASES.has(String(body.activeCase))) {
+    return NextResponse.json(
+      { error: 'Invalid activeCase. Expected Bear, Base, Bull, or Custom.' },
+      { status: 400 }
+    );
+  }
+
   try {
     const model = await saveFinancialModel(principal, {
       id: typeof body.id === 'string' ? body.id : undefined,
@@ -64,8 +82,14 @@ export async function POST(req: NextRequest) {
       companyName: typeof body.companyName === 'string' ? body.companyName : undefined,
       linkedThesisId: typeof body.linkedThesisId === 'string' ? body.linkedThesisId : undefined,
       linkedDealId: typeof body.linkedDealId === 'string' ? body.linkedDealId : undefined,
-      activeCase: (body.activeCase as 'Bear' | 'Base' | 'Bull' | 'Custom') || 'Base',
-      inputs: (body.inputs as Partial<FinancialModelInputs>) || {},
+      activeCase:
+        typeof body.activeCase === 'string' && VALID_ACTIVE_CASES.has(body.activeCase)
+          ? (body.activeCase as 'Bear' | 'Base' | 'Bull' | 'Custom')
+          : undefined,
+      inputs:
+        body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
+          ? (body.inputs as Partial<FinancialModelInputs>)
+          : {},
       provenance: Array.isArray(body.provenance)
         ? (body.provenance as ModelAssumptionSource[])
         : undefined,
@@ -77,7 +101,13 @@ export async function POST(req: NextRequest) {
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to save financial model.';
-    const status = msg.startsWith('VERSION_CONFLICT') ? 409 : msg.startsWith('FORBIDDEN') ? 403 : 400;
+    const status = msg.startsWith('VERSION_CONFLICT')
+      ? 409
+      : msg.startsWith('FORBIDDEN')
+        ? 403
+        : msg.startsWith('NOT_FOUND')
+          ? 404
+          : 400;
     return NextResponse.json({ error: msg }, { status });
   }
 }

@@ -106,8 +106,15 @@ export function killFlags(i: KillInputs): KillFlag[] {
     f(1, 'Unprompted recall below 20% among repeat buyers', i.recallPct === undefined ? undefined : i.recallPct < 20, i.recallPct === undefined ? 'Needs about 100 customer conversations' : `${i.recallPct}% recall`),
     f(2, 'Fewer than 1.5 orders per customer in 12 months', i.ordersPerCustomer12m === undefined ? undefined : i.ordersPerCustomer12m < 1.5, i.ordersPerCustomer12m === undefined ? 'Needs cohort data' : `${i.ordersPerCustomer12m} orders`),
     f(3, 'Payback beyond 18 months, or gross margin below 45%',
-      i.paybackMonths === undefined && i.grossMarginPct === undefined ? undefined : (i.paybackMonths ?? 0) > 18 || (i.grossMarginPct ?? 100) < 45,
-      i.paybackMonths === undefined && i.grossMarginPct === undefined ? 'Needs channel P&L' : `payback ${i.paybackMonths ?? '?'} mo, margin ${i.grossMarginPct ?? '?'}%`),
+      (i.paybackMonths !== undefined && i.paybackMonths > 18) ||
+        (i.grossMarginPct !== undefined && i.grossMarginPct < 45)
+        ? true
+        : i.paybackMonths !== undefined && i.grossMarginPct !== undefined
+          ? false
+          : undefined,
+      i.paybackMonths === undefined && i.grossMarginPct === undefined
+        ? 'Needs channel P&L'
+        : `payback ${i.paybackMonths ?? '?'} mo, margin ${i.grossMarginPct ?? '?'}%`),
     f(4, 'Revenue mix is mostly a trading business', i.mostlyTrading, i.mostlyTrading === undefined ? 'Needs revenue by own brand vs resale' : i.mostlyTrading ? 'Mostly trading' : 'Mostly own brand'),
     f(5, 'Valuation above Rs 100 cr without proof of repeat',
       i.valuationCr === undefined ? undefined : i.valuationCr > SAUCE_MANDATE.valuationCapCr && !i.repeatProven,

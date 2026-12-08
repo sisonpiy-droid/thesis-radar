@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isAuthSecretConfigured } from '@/lib/platform/auth';
+import { isAuthSecretConfigured, resolvePrincipal } from '@/lib/platform/auth';
 import { listRegisteredStepHandlers } from '@/lib/platform/controlPlane';
+import { isAuthorizedSchedulerRequest } from '@/lib/platform/crypto';
 import { getActiveSchemaVersion, getStorageDurabilityMeta, verifyDatabaseRoundTrip } from '@/lib/platform/db';
 import { isGeminiDirectConfigured } from '@/lib/platform/geminiDirect';
 import { getGatewayUsageSnapshot } from '@/lib/platform/modelGateway';
@@ -17,18 +18,84 @@ export const runtime = 'nodejs';
 export async function GET(req: NextRequest) {
   ensureThesisHandlersRegistered();
 
-  const searchParams = req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
+  const searchParams =
+    req?.nextUrl?.searchParams ?? (req?.url ? new URL(req.url).searchParams : undefined);
   const probeRequested = searchParams?.get('probe') === '1';
-  const forceRetry = searchParams?.get('retry') === '1';
-  const databaseProbe = probeRequested
+  const retryRequested = searchParams?.get('retry') === '1';
+
+  const isCron = req ? isAuthorizedSchedulerRequest(req) : false;
+  let isAdmin = isCron;
+  if (!isAdmin && req) {
+    const hasCookieHeader = Boolean(
+      ('cookies' in req && typeof req.cookies?.get === 'function') ||
+        req.headers?.get('cookie')
+    );
+    if (hasCookieHeader || retryRequested) {
+      const principal = await resolvePrincipal(req);
+      isAdmin = principal.authenticated && principal.role === 'admin';
+    }
+  }
+
+  // Gate ?retry=1 (forceRetry) strictly to authenticated admin or valid CRON_SECRET bearer token
+  const forceRetry = retryRequested && (isAdmin || isCron);
+
+  const rawDatabaseProbe = probeRequested
     ? await verifyDatabaseRoundTrip({ forceRetry })
     : undefined;
 
-  const databaseStatus = getDbStatusSummary();
-  const storageDurability = getStorageDurabilityMeta();
+  const rawDatabaseStatus = getDbStatusSummary();
+  const rawStorageDurability = getStorageDurabilityMeta();
   const providerMatrix = getProviderReadinessMatrix();
   const perfCacheStats = getPerfCacheStats();
   const gatewayUsage = getGatewayUsageSnapshot();
+
+  const sanitizedWarning = rawDatabaseStatus.durableProduction
+    ? undefined
+    : rawDatabaseStatus.engine === 'sqlite-local-dev'
+      ? 'Using local normalized SQLite database for development/testing.'
+      : 'PostgreSQL unavailable; running in non-durable ephemeral preview mode.';
+
+  // Sanitize raw DB host and low-level error messages for unauthenticated / non-admin callers
+  const databaseStatus = isAdmin
+    ? rawDatabaseStatus
+    : {
+        engine: rawDatabaseStatus.engine,
+        databaseConfigured: rawDatabaseStatus.databaseConfigured,
+        durableProduction: rawDatabaseStatus.durableProduction,
+        schemaVersion: rawDatabaseStatus.schemaVersion,
+        writeIntegrityMode: rawDatabaseStatus.writeIntegrityMode,
+        connectionHost: null,
+        appliedMigrations: rawDatabaseStatus.appliedMigrations,
+        ...(sanitizedWarning ? { warning: sanitizedWarning } : {}),
+      };
+
+  const storageDurability = isAdmin
+    ? rawStorageDurability
+    : {
+        durable: rawStorageDurability.durable,
+        engine: rawStorageDurability.engine,
+        writeIntegrityMode: rawStorageDurability.writeIntegrityMode,
+        ...(rawStorageDurability.durable
+          ? {}
+          : sanitizedWarning
+            ? { warning: sanitizedWarning }
+            : {}),
+      };
+
+  const databaseProbe = rawDatabaseProbe
+    ? isAdmin
+      ? rawDatabaseProbe
+      : {
+          checkedAt: rawDatabaseProbe.checkedAt,
+          ok: rawDatabaseProbe.ok,
+          engine: rawDatabaseProbe.engine,
+          latencyMs: rawDatabaseProbe.latencyMs,
+          writeReadVerified: rawDatabaseProbe.writeReadVerified,
+          appliedMigrations: rawDatabaseProbe.appliedMigrations,
+          errorCode: rawDatabaseProbe.ok ? null : 'DATABASE_UNAVAILABLE',
+          error: rawDatabaseProbe.ok ? null : 'Database connectivity probe failed.',
+        }
+    : undefined;
 
   const providerReadiness = {
     summary: providerMatrix.summary,
@@ -54,6 +121,7 @@ export async function GET(req: NextRequest) {
       databaseStatus,
       storageDurability,
       ...(databaseProbe ? { databaseProbe } : {}),
+      ...(retryRequested ? { retryApplied: forceRetry } : {}),
       storageMode: getStorageMode(),
       durableProduction: databaseStatus.durableProduction,
       authSecretConfigured: isAuthSecretConfigured(),

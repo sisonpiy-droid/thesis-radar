@@ -24,27 +24,31 @@ const PAGE_TITLE_PREFIX_PATTERN = /^(?:about|home|welcome\s+to|shop|buy|official
 
 const DUPLICATE_WORD_PATTERN = /\b([a-z]{4,})\s+\1\b/i;
 
-function parseYear(raw?: string): number | null {
+function parseYear(raw?: string, referenceYear = new Date().getUTCFullYear()): number | null {
   if (!raw) return null;
   const years: number[] = [];
-  for (const m of raw.matchAll(/\b(19|20)(\d{2})\b/g)) {
-    years.push(Number(m[0]));
+  for (const m of raw.matchAll(/(?:^|[^\d])((?:19|20)\d{2})(?!\d)/g)) {
+    years.push(Number(m[1]));
   }
   for (const m of raw.matchAll(/\bFY\s*'?(\d{2})\b/gi)) {
     const yy = Number(m[1]);
     if (Number.isFinite(yy)) years.push(yy >= 80 ? 1900 + yy : 2000 + yy);
   }
   if (years.length === 0) return null;
-  return Math.max(...years);
+  // Prefer publication years <= referenceYear so forecast ranges like "2019–2030" do NOT parse as 2030 (fresh)
+  const publishedYears = years.filter((y) => y <= referenceYear);
+  if (publishedYears.length === 0) return null;
+  return Math.max(...publishedYears);
 }
 
 export function classifySourceFreshness(
   periodOrDate?: string,
   referenceYear = new Date().getUTCFullYear()
 ): 'fresh' | 'aging' | 'stale' | 'unknown' {
-  const year = parseYear(periodOrDate);
+  const year = parseYear(periodOrDate, referenceYear);
   if (!year) return 'unknown';
   const age = referenceYear - year;
+  if (age < 0) return 'unknown';
   if (age <= 2) return 'fresh';
   if (age <= 5) return 'aging';
   return 'stale';
@@ -128,16 +132,20 @@ export function evaluateResearchQualityGateV5(
   const claimsRequiringVerification: ClaimVerificationTargetV5[] = [];
 
   // 1. Source Reliability & Primary Authority
+  // STRICT EPISTEMIC SEPARATION: Only independently verified [V] items qualify as primary/statutory
+  // authority (never [F] founder/company-reported, never non-[V] user_verified, never press-article claim bodies).
+  const STATUTORY_AUTHORITY_REGEX =
+    /\b(sec|edgar|mca|roc|rbi|mospi|fssai|bis|census|annual\s+report|drhp|statutory|filing|government|mohfw|sebi|fda|uspto|wipo|audited)\b/i;
+
   const totalEv = evidence.length;
-  const primaryCount = evidence.filter(
-    (e) =>
-      e.tag === 'V' ||
-      e.status === 'user_verified' ||
-      (e.reliability ?? 0) >= 80 ||
-      /\b(sec|edgar|mca|roc|rbi|mospi|fssai|bis|census|annual report|drhp|filing|government)\b/i.test(
-        `${e.source} ${e.claim}`
-      )
-  ).length;
+  const primaryCount = evidence.filter((e) => {
+    if (e.tag !== 'V') return false;
+    const sourceAndUrl = `${e.source || ''} ${e.url || ''}`;
+    if (STATUTORY_AUTHORITY_REGEX.test(sourceAndUrl)) return true;
+    // Allow verified [V] primary non-press sources (e.g. government/academic/audited briefs),
+    // but never grant primary authority to press/blog publishers lacking statutory authority.
+    return !PUBLISHER_LEAK_PATTERNS.test(sourceAndUrl);
+  }).length;
   const citedUrlCount = evidence.filter((e) => Boolean(e.url && /^https?:\/\//i.test(e.url))).length;
   const primaryAuthorityPct = totalEv > 0 ? Math.round((primaryCount / totalEv) * 100) : 0;
   const urlTraceabilityPct = totalEv > 0 ? Math.round((citedUrlCount / totalEv) * 100) : 0;
@@ -315,12 +323,45 @@ export function evaluateResearchQualityGateV5(
     );
   }
 
-  // 6. Internal Consistency & Contradiction Check
+  // 6. Internal Consistency, Mandate-Veto Invariant & Duplicate Evidence Check
   const verdict = thesis.investabilityVerdict ?? thesis.v4Assassination?.investabilityVerdict;
   const skepticism = thesis.v5DevilsAdvocate?.overallSkepticismScore ?? 50;
   const mandateFit = thesis.v5MandateAlignment?.overallFitScore ?? 70;
   const fatalFlaws = thesis.v5DevilsAdvocate?.fatalFlawsCount ?? 0;
+  const isInvestableVerdict =
+    verdict === 'investable_high_conviction' || verdict === 'investable_conditional';
   const consistencyIssues: string[] = [];
+  let mandateVetoContradiction = false;
+
+  if (thesis.v5MandateAlignment?.excludedByMandate && isInvestableVerdict) {
+    mandateVetoContradiction = true;
+    consistencyIssues.push(
+      `Mandate-veto contradiction: Thesis triggers explicit fund exclusion (excludedByMandate=true) yet carries an investable verdict (${verdict}).`
+    );
+  }
+  if (thesis.v5MandateAlignment?.alignmentVerdict === 'outside_mandate' && isInvestableVerdict) {
+    mandateVetoContradiction = true;
+    consistencyIssues.push(
+      `Mandate-veto contradiction: Thesis is outside_mandate (${mandateFit}/100) yet carries an investable verdict (${verdict}).`
+    );
+  }
+  if (
+    thesis.v5MandateAlignment?.alignmentVerdict === 'weak_mandate_fit' &&
+    verdict === 'investable_high_conviction'
+  ) {
+    consistencyIssues.push(
+      `High-conviction verdict conflicts with weak fund mandate alignment (${mandateFit}/100).`
+    );
+  }
+  if (
+    thesis.v4Assassination?.investabilityVerdict &&
+    thesis.investabilityVerdict &&
+    thesis.v4Assassination.investabilityVerdict !== thesis.investabilityVerdict
+  ) {
+    consistencyIssues.push(
+      `Verdict mismatch: Thesis investabilityVerdict (${thesis.investabilityVerdict}) contradicts assassination verdict (${thesis.v4Assassination.investabilityVerdict}).`
+    );
+  }
   if (verdict === 'investable_high_conviction' && (skepticism >= 75 || fatalFlaws >= 2)) {
     consistencyIssues.push(
       `High-conviction verdict conflicts with severe Devil's Advocate skepticism (${skepticism}/100, ${fatalFlaws} fatal flaw(s)).`
@@ -336,7 +377,32 @@ export function evaluateResearchQualityGateV5(
       `High-conviction call issued despite ${unknownVars.length} unverified core financial inputs.`
     );
   }
-  const consistencyScore = clamp(100 - consistencyIssues.length * 32);
+
+  // Flag duplicate evidence claims or duplicate verifiable URLs in the Evidence Register
+  const seenClaims = new Set<string>();
+  const seenUrls = new Set<string>();
+  let duplicateEvidenceCount = 0;
+  for (const e of evidence) {
+    const normClaim = (e.claim || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normUrl = (e.url || '').trim().toLowerCase().replace(/\/+$/, '');
+    const dupClaim = normClaim.length >= 20 && seenClaims.has(normClaim);
+    const dupUrl = normUrl.length >= 12 && /^https?:\/\//.test(normUrl) && seenUrls.has(normUrl);
+    if (dupClaim || dupUrl) {
+      duplicateEvidenceCount += 1;
+    }
+    if (normClaim.length >= 20) seenClaims.add(normClaim);
+    if (normUrl.length >= 12 && /^https?:\/\//.test(normUrl)) seenUrls.add(normUrl);
+  }
+  if (duplicateEvidenceCount > 0) {
+    consistencyIssues.push(
+      `Evidence register contains ${duplicateEvidenceCount} duplicate claim/URL record(s); deduplicate to prevent inflated coverage.`
+    );
+  }
+
+  const rawConsistencyScore = clamp(
+    100 - consistencyIssues.length * 30 - (duplicateEvidenceCount > 0 ? Math.min(20, duplicateEvidenceCount * 6) : 0)
+  );
+  const consistencyScore = mandateVetoContradiction ? Math.min(rawConsistencyScore, 25) : rawConsistencyScore;
   const consStatus = statusForScore(consistencyScore, 75, 50);
   checks.push({
     checkId: 'internal_consistency',

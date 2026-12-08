@@ -1,5 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { assertRole, resolvePrincipal } from '@/lib/platform/auth';
+import { verifySameOriginRequest } from '@/lib/platform/crypto';
+import { insertSingleAuditLogRow } from '@/lib/platform/store';
 import { DEFAULT_MANDATE } from '@/lib/radar/presets';
 import { buildWebhookPayload } from '@/lib/radar/exporter';
 import {
@@ -16,6 +19,9 @@ import type {
 } from '@/lib/radar/types';
 
 export const runtime = 'nodejs';
+
+// Ephemeral per-process signing key strictly for non-delivering dryRun: true previews
+const DRY_RUN_PREVIEW_KEY = randomBytes(32).toString('hex');
 
 interface WebhookRequestBody {
   url?: string;
@@ -89,11 +95,11 @@ export async function POST(request: Request) {
       runId,
     });
     const serialized = JSON.stringify(payload);
-    const signingSecret =
-      body.secret?.trim() || process.env.THESIS_RADAR_WEBHOOK_SECRET || 'thesis-radar-hmac-v1';
-    const signature = signWebhookPayload(serialized, signingSecret);
 
     if (dryRun) {
+      const drySecret =
+        body.secret?.trim() || process.env.THESIS_RADAR_WEBHOOK_SECRET?.trim() || DRY_RUN_PREVIEW_KEY;
+      const signature = signWebhookPayload(serialized, drySecret);
       const log: WebhookDeliveryLog = {
         id: logId,
         timestamp,
@@ -117,6 +123,55 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     }
+
+    // Live outbound delivery: enforce CSRF same-origin, authenticated partner RBAC, and explicit signing secret
+    const originCheck = verifySameOriginRequest(request);
+    if (!originCheck.ok) {
+      return NextResponse.json(
+        {
+          ok: false,
+          dryRun: false,
+          httpStatus: 403,
+          message: originCheck.reason || 'CSRF_BLOCKED: Cross-origin live webhook dispatch rejected.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const principal = await resolvePrincipal(request);
+    try {
+      assertRole(principal, 'partner');
+    } catch (err) {
+      const status = principal.authenticated ? 403 : 401;
+      return NextResponse.json(
+        {
+          ok: false,
+          dryRun: false,
+          httpStatus: status,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Partner role required for live outbound webhook delivery.',
+        },
+        { status }
+      );
+    }
+
+    const signingSecret =
+      body.secret?.trim() || process.env.THESIS_RADAR_WEBHOOK_SECRET?.trim() || '';
+    if (!signingSecret) {
+      return NextResponse.json(
+        {
+          ok: false,
+          dryRun: false,
+          httpStatus: 400,
+          message:
+            'Live webhook dispatch requires an explicit signing secret (body.secret or THESIS_RADAR_WEBHOOK_SECRET). Refusing to sign with a default fallback secret.',
+        },
+        { status: 400 }
+      );
+    }
+    const signature = signWebhookPayload(serialized, signingSecret);
 
     // Live dispatch: enforce full DNS rebinding check before sending outbound request
     const dnsCheck = await validateExternalUrlWithDns(staticCheck.normalizedUrl, 2500);
@@ -172,6 +227,16 @@ export async function POST(request: Request) {
           ? `Delivered ${format.toUpperCase()} payload (HTTP ${res.status}, signed).`
           : `Remote webhook endpoint returned HTTP ${res.status}.`,
       };
+
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'webhook.live_dispatch',
+        resourceType: 'webhook',
+        resourceId: logId,
+        details: { format, httpStatus: res.status, ok: res.ok },
+      }).catch(() => {});
 
       return NextResponse.json(
         {

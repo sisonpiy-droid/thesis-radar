@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
 import { hasRoleAtLeast } from '@/lib/platform/store';
 import {
+  DEFAULT_MAX_UPLOAD_BYTES,
+  validateRawTextUpload,
+  validateUploadedFile,
+} from '@/lib/platform/uploadGuard';
+import {
   createDefaultRubric,
   extractMandateProposalFromText,
   extractTextFromUploadedBuffer,
@@ -41,9 +46,25 @@ export async function POST(req: NextRequest) {
       if (!(file instanceof File)) {
         return NextResponse.json({ error: 'Upload a file field (.pdf, .txt, .md).' }, { status: 400 });
       }
+      if (file.size <= 0) {
+        return NextResponse.json({ error: 'Uploaded file is empty (0 bytes).' }, { status: 400 });
+      }
+      if (file.size > DEFAULT_MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: 'Uploaded file exceeds maximum allowed size of 12 MB.' },
+          { status: 413 }
+        );
+      }
       const buf = Buffer.from(await file.arrayBuffer());
-      const text = await extractTextFromUploadedBuffer(buf, file.name);
-      const proposal = extractMandateProposalFromText(text, file.name);
+      const check = await validateUploadedFile(
+        { name: file.name, type: file.type, size: file.size, buffer: buf },
+        { allowedExtensions: ['.pdf', '.txt', '.md'], maxBytes: DEFAULT_MAX_UPLOAD_BYTES }
+      );
+      if (!check.ok) {
+        return NextResponse.json({ error: check.error }, { status: check.status });
+      }
+      const text = await extractTextFromUploadedBuffer(buf, check.safeName);
+      const proposal = extractMandateProposalFromText(text, check.safeName);
       return NextResponse.json({ proposal }, { status: 200 });
     } catch (err) {
       return NextResponse.json(
@@ -66,11 +87,19 @@ export async function POST(req: NextRequest) {
   }
 
   if (body.action === 'extract_from_document') {
-    const rawText = (body.rawText ?? '').trim();
-    if (!rawText) {
-      return NextResponse.json({ error: 'rawText is required for mandate document extraction.' }, { status: 400 });
+    const textCheck = validateRawTextUpload(body.rawText ?? '');
+    if (!textCheck.ok) {
+      return NextResponse.json(
+        {
+          error:
+            textCheck.status === 413
+              ? textCheck.error
+              : 'rawText is required for mandate document extraction.',
+        },
+        { status: textCheck.status }
+      );
     }
-    const proposal = extractMandateProposalFromText(rawText, body.filename || 'pasted-mandate.txt');
+    const proposal = extractMandateProposalFromText(textCheck.text, body.filename || 'pasted-mandate.txt');
     return NextResponse.json({ proposal }, { status: 200 });
   }
 
