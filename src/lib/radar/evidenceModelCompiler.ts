@@ -735,59 +735,73 @@ export async function persistCompiledModel(
   const db = await getRelationalDb();
   const now = new Date().toISOString();
   const modelId = `fm_${crypto.randomBytes(6).toString('hex')}`;
+  const numericInputs = bundle.inputs.filter((inp) => inp.numericValue !== null);
+  const OBS_CHUNK_SIZE = 50; // 50 * 17 = 850 params (safe for both PostgreSQL & SQLite)
 
-  await db.query(
-    `INSERT INTO financial_models (
-      id, org_id, entity_scope_id, model_type, version, compiled_inputs_json,
-      outputs_json, unknown_inputs_json, created_by, created_at, updated_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [
-      modelId,
-      principal.orgId,
-      entityScopeId,
-      bundle.archetype,
-      1,
-      JSON.stringify(bundle.inputs),
-      JSON.stringify(bundle.deterministicOutputs),
-      JSON.stringify(bundle.unknownVariables),
-      principal.email,
-      now,
-      now,
-    ]
-  );
-
-  let observationsSaved = 0;
-  for (const inp of bundle.inputs) {
-    if (inp.numericValue === null) continue;
-    const obsId = `fo_${crypto.randomBytes(5).toString('hex')}`;
-    await db.query(
-      `INSERT INTO financial_observations (
-        id, org_id, company_id, research_project_id, variable_name, numeric_value,
-        range_low, range_high, unit, currency, period_label, geography,
-        epistemic_class, extraction_accuracy, verification_status, source_ref, observed_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO financial_models (
+        id, org_id, entity_scope_id, model_type, version, compiled_inputs_json,
+        outputs_json, unknown_inputs_json, created_by, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
-        obsId,
+        modelId,
         principal.orgId,
-        null,
         entityScopeId,
-        inp.variableName,
-        inp.numericValue,
-        inp.rangeLow,
-        inp.rangeHigh,
-        inp.unit,
-        inp.currency,
-        inp.period,
-        inp.geography,
-        inp.epistemicClass,
-        inp.confidence >= 80 ? 'high' : inp.confidence >= 50 ? 'medium' : 'low',
-        inp.epistemicClass === 'independently_verified_fact' ? 'independently_verified' : 'unverified_extracted',
-        inp.source,
+        bundle.archetype,
+        1,
+        JSON.stringify(bundle.inputs),
+        JSON.stringify(bundle.deterministicOutputs),
+        JSON.stringify(bundle.unknownVariables),
+        principal.email,
+        now,
         now,
       ]
     );
-    observationsSaved += 1;
-  }
 
-  return { modelId, observationsSaved };
+    for (let i = 0; i < numericInputs.length; i += OBS_CHUNK_SIZE) {
+      const chunk = numericInputs.slice(i, i + OBS_CHUNK_SIZE);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+      for (let rowIdx = 0; rowIdx < chunk.length; rowIdx++) {
+        const inp = chunk[rowIdx];
+        const obsId = `fo_${crypto.randomBytes(5).toString('hex')}`;
+        const base = rowIdx * 17;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16},$${base + 17})`
+        );
+        values.push(
+          obsId,
+          principal.orgId,
+          null,
+          entityScopeId,
+          inp.variableName,
+          inp.numericValue,
+          inp.rangeLow,
+          inp.rangeHigh,
+          inp.unit,
+          inp.currency,
+          inp.period,
+          inp.geography,
+          inp.epistemicClass,
+          inp.confidence >= 80 ? 'high' : inp.confidence >= 50 ? 'medium' : 'low',
+          inp.epistemicClass === 'independently_verified_fact'
+            ? 'independently_verified'
+            : 'unverified_extracted',
+          inp.source,
+          now
+        );
+      }
+      await tx.query(
+        `INSERT INTO financial_observations (
+          id, org_id, company_id, research_project_id, variable_name, numeric_value,
+          range_low, range_high, unit, currency, period_label, geography,
+          epistemic_class, extraction_accuracy, verification_status, source_ref, observed_at
+        ) VALUES ${placeholders.join(', ')}`,
+        values
+      );
+    }
+  });
+
+  return { modelId, observationsSaved: numericInputs.length };
 }

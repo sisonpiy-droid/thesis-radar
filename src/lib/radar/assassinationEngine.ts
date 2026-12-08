@@ -9,8 +9,9 @@
 //  5. Explicit capability to downgrade conviction AND conclude 'not_investable' (DO_NOT_INVEST)
 //     whenever fatal structural economics, regulatory, or fund-return failures exist.
 
+import crypto from 'node:crypto';
 import { runBoundedLoop } from '../platform/agentContracts';
-import { linkEvidenceGraphNodes, upsertEvidenceGraphNode } from '../platform/evidenceGraph';
+import { upsertEvidenceGraphBatch } from '../platform/evidenceGraph';
 import {
   callGeminiDirect,
   isGeminiDirectConfigured,
@@ -87,6 +88,7 @@ export interface RunAssassinationParams {
   }>;
   enableLiveCounterSearch?: boolean;
   disableLiveLlm?: boolean;
+  llmTimeoutMs?: number;
   principal?: RequestPrincipal;
   entityScopeId?: string;
 }
@@ -351,8 +353,8 @@ export async function runThesisAssassination(
             params.researchPlan?.queriesByPhase.counterEvidenceQueries[0] ||
             `${params.industry} ${params.geography} recall failure margin compression`;
           const [sec, tav] = await Promise.all([
-            searchSecEdgar(`${params.industry} risk factors`, { limit: 2 }),
-            queryLicensedProviderIfConfigured('tavily_search', counterQ, { limit: 3 }),
+            searchSecEdgar(`${params.industry} risk factors`, { limit: 2, timeoutMs: 4_500 }),
+            queryLicensedProviderIfConfigured('tavily_search', counterQ, { limit: 3, timeoutMs: 4_500 }),
           ]);
           state.counterSourcesFound.push(...sec.items, ...tav.items);
           allSources.push(...sec.items, ...tav.items);
@@ -464,11 +466,19 @@ export async function runThesisAssassination(
   }
 
   // Optional Google AI Studio (primary) -> Google-only OpenRouter (secondary) counter-thesis note
+  const rawLlmTimeout = params.llmTimeoutMs ?? 5_000;
+  const effectiveLlmTimeout =
+    Number.isFinite(rawLlmTimeout) && rawLlmTimeout > 0
+      ? Math.min(9_000, Math.round(rawLlmTimeout))
+      : 0;
+
   let llmCounterAnalysis: string | undefined;
   if (
     params.disableLiveLlm !== true &&
+    effectiveLlmTimeout > 0 &&
     (isGeminiDirectConfigured() || isOpenRouterConfigured())
   ) {
+    const llmStartedAt = Date.now();
     const systemPrompt =
       'You are an adversarial VC Investment Committee partner trying to kill a sector thesis. In 3 crisp sentences, state the single sharpest structural reason NOT to invest based ONLY on the provided findings. Never invent statistics.';
     const userPrompt = `Industry: ${params.industry} (${params.geography}). Verdict: ${investabilityVerdict}. Fatal flaws: ${fatalChallenges.length}. Severe challenges: ${severeChallenges.map((s) => s.pillar).join(', ')}. Stressed CM: ${finalState.stressedContributionMarginPct ?? 'unknown'}%. Stressed MOIC: ${finalState.stressedExpectedMoic ?? 'unknown'}x.`;
@@ -481,21 +491,25 @@ export async function runThesisAssassination(
         userPrompt,
         maxTokens: 220,
         temperature: 0.15,
-        timeoutMs: 9000,
+        timeoutMs: effectiveLlmTimeout,
       });
       if (directCall.ok && directCall.text) {
         llmCounterAnalysis = directCall.text;
       }
     }
 
-    if (!llmCounterAnalysis && isOpenRouterConfigured()) {
+    if (
+      !llmCounterAnalysis &&
+      isOpenRouterConfigured() &&
+      Date.now() - llmStartedAt < effectiveLlmTimeout * 0.85
+    ) {
       const call = await callGoogleViaOpenRouter({
         model: VERIFIED_GOOGLE_MODELS.default,
         systemPrompt,
         userPrompt,
         maxTokens: 200,
         temperature: 0.15,
-        timeoutMs: 9000,
+        timeoutMs: effectiveLlmTimeout,
       });
       if (call.ok && call.text) {
         llmCounterAnalysis = call.text;
@@ -503,20 +517,31 @@ export async function runThesisAssassination(
     }
   }
 
-  // Optional persistence into Evidence Graph as challenge nodes
+  // Optional persistence into Evidence Graph as challenge nodes (single batched DB round-trip)
   if (params.principal && params.entityScopeId) {
     try {
-      const verdictNode = await upsertEvidenceGraphNode(params.principal, {
-        entityScopeId: params.entityScopeId,
-        nodeType: 'recommendation',
-        label: `Assassination Verdict: ${investabilityVerdict}`,
-        content: verdictRationale,
-        epistemicClass: 'analytical_inference',
-        reliabilityScore: 80,
-        metadata: { investabilityVerdict, fatalCount: fatalChallenges.length },
-      });
-      for (const ch of finalState.challenges.slice(0, 6)) {
-        const riskNode = await upsertEvidenceGraphNode(params.principal, {
+      const batchSuffix = crypto.randomBytes(6).toString('hex');
+      const verdictNodeId = `egn_assn_verdict_${batchSuffix}`;
+      const nodes: Parameters<typeof upsertEvidenceGraphBatch>[1] = [
+        {
+          id: verdictNodeId,
+          entityScopeId: params.entityScopeId,
+          nodeType: 'recommendation',
+          label: `Assassination Verdict: ${investabilityVerdict}`,
+          content: verdictRationale,
+          epistemicClass: 'analytical_inference',
+          reliabilityScore: 80,
+          metadata: { investabilityVerdict, fatalCount: fatalChallenges.length },
+        },
+      ];
+      const edges: Parameters<typeof upsertEvidenceGraphBatch>[2] = [];
+
+      const topChallenges = finalState.challenges.slice(0, 6);
+      for (let i = 0; i < topChallenges.length; i += 1) {
+        const ch = topChallenges[i];
+        const riskNodeId = `egn_assn_risk_${batchSuffix}_${i + 1}`;
+        nodes.push({
+          id: riskNodeId,
           entityScopeId: params.entityScopeId,
           nodeType: 'risk',
           label: `Challenge [${ch.pillar}]: ${ch.severity.toUpperCase()}`,
@@ -524,13 +549,15 @@ export async function runThesisAssassination(
           epistemicClass: ch.counterEvidence[0]?.epistemicClass ?? 'analytical_inference',
           reliabilityScore: ch.severity === 'fatal' ? 90 : 75,
         });
-        await linkEvidenceGraphNodes(params.principal, {
-          fromNodeId: riskNode.id,
-          toNodeId: verdictNode.id,
+        edges.push({
+          fromNodeId: riskNodeId,
+          toNodeId: verdictNodeId,
           edgeType: ch.severity === 'fatal' ? 'contradicts' : 'challenges',
           rationale: ch.financialImplication,
         });
       }
+
+      await upsertEvidenceGraphBatch(params.principal, nodes, edges);
     } catch {
       // Non-fatal graph logging safeguard
     }
@@ -1254,7 +1281,7 @@ export async function enrichDevilsAdvocateWithGeminiV5(
     .filter(Boolean)
     .join('\n\n');
 
-  const timeoutMs = Math.max(3_000, Math.min(15_000, params.timeoutMs ?? 12_000));
+  const timeoutMs = Math.max(2_000, Math.min(15_000, params.timeoutMs ?? 12_000));
   let rawText: string | undefined;
 
   if (isGeminiDirectConfigured()) {

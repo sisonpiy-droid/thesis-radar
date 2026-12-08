@@ -1,0 +1,497 @@
+// Thesis Streaming Reliability & Checkpointed Auto-Resume Regression Suite (R1–R5)
+// Verifies:
+//   R1. Full 7-Stage Streaming Run + Batched Persistence (25 sections, evidence_graph_nodes/edges, financial_models)
+//   R2. Mid-Run Interruption & Checkpointed Stream Resume via { resumeRunId } (replays 0–4, executes 5–6)
+//   R3. Already-Completed Run Instant Reconnect on BOTH POST /api/theses/stream & POST /api/theses (zero duplicates)
+//   R4. Cross-Tenant Resume Security Isolation (Org B attempting Org A's resumeRunId -> HTTP 404, zero leak)
+//   R5. Tight Wall-Clock Deadline Safety (deadlineAtMs: Date.now() + 3_000 completes all 7 stages deterministically)
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Isolated temp SQLite database for deterministic offline test execution
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thesis-stream-reliability-'));
+process.env.ASCENSION_DATA_DIR = tmpDir;
+process.env.AUTH_SECRET = 'thesis-stream-reliability-secret-2026';
+delete process.env.DATABASE_URL;
+delete process.env.OPENROUTER_API_KEY;
+delete process.env.GEMINI_API_KEY;
+delete process.env.TAVILY_API_KEY;
+delete process.env.EXA_API_KEY;
+delete process.env.FIRECRAWL_API_KEY;
+
+const { registerUserAndOrg, getSessionCookieName } = await import('../src/lib/platform/auth.ts');
+const { getDb } = await import('../src/lib/platform/db.ts');
+const { createControlPlaneRun, executeRunWithLease } = await import(
+  '../src/lib/platform/controlPlane.ts'
+);
+const {
+  ensureThesisHandlersRegistered,
+  generateAutonomousThesis,
+  getOrgThesis,
+  listOrgTheses,
+  THESIS_PIPELINE_STEPS,
+} = await import('../src/lib/radar/thesisGenerator.ts');
+
+const { POST: streamPOST } = await import('../src/app/api/theses/stream/route.ts');
+const { POST: thesesPOST } = await import('../src/app/api/theses/route.ts');
+
+test.after(() => {
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    // Windows node:sqlite may hold WAL lock until process exit
+  }
+});
+
+function uniqId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function authPostReq(url, { signedToken, body, headers: extra } = {}) {
+  const headers = new Headers(extra);
+  headers.set('content-type', 'application/json');
+  if (signedToken) {
+    headers.set('cookie', `${getSessionCookieName()}=${signedToken}`);
+  }
+  return new Request(url, {
+    method: 'POST',
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function parseNdjsonEvents(res) {
+  const raw = await res.text();
+  const lines = raw
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return lines.map((line) => JSON.parse(line));
+}
+
+function assertTwentyFiveSections(thesis) {
+  assert.ok(thesis && typeof thesis === 'object', 'Expected thesis object');
+  assert.ok(thesis.id && typeof thesis.id === 'string', 'Expected thesis.id');
+  assert.ok(thesis.title && typeof thesis.title === 'string', 'Expected thesis.title');
+
+  // Sections 1–25 structural presence checks matching ThesisDocument contract
+  const sectionChecks = [
+    ['1. executiveSummary', Boolean(thesis.executiveSummary && thesis.executiveSummary.revisedAnswer)],
+    ['2. centralThesis', Boolean(thesis.centralThesis && thesis.centralThesis.nonConsensusView)],
+    ['3. geographyAnalysis', Boolean(thesis.geographyAnalysis && thesis.geographyAnalysis.verdict)],
+    ['4. marketSizing', Boolean(thesis.marketSizing && Array.isArray(thesis.marketSizing.scenarios))],
+    ['5. distribution', Boolean(thesis.distribution && Array.isArray(thesis.distribution.channelWaterfalls))],
+    ['6. consumerEvidence', Boolean(thesis.consumerEvidence && Array.isArray(thesis.consumerEvidence.segments))],
+    ['7. retentionAnalysis', Boolean(thesis.retentionAnalysis && thesis.retentionAnalysis.summary)],
+    ['8. unitEconomics', Boolean(thesis.unitEconomics && thesis.unitEconomics.input)],
+    ['8b. sectorFramework', Boolean(thesis.sectorFramework && Array.isArray(thesis.sectorFramework.gates))],
+    ['9. defensibility', Boolean(thesis.defensibility && Array.isArray(thesis.defensibility.moatMatrix))],
+    ['10. screeningFunnel', Boolean(thesis.screeningFunnel && Array.isArray(thesis.screeningFunnel.stages))],
+    ['11. companies', Array.isArray(thesis.companies)],
+    ['12. rankingAnalysis', Boolean(thesis.rankingAnalysis && Array.isArray(thesis.rankingAnalysis.safeBucket))],
+    ['13–15. investmentMemos', Array.isArray(thesis.investmentMemos)],
+    ['16. scalingModel', Boolean(thesis.scalingModel && Array.isArray(thesis.scalingModel.scenarios))],
+    ['17. ventureReturns', Boolean(thesis.ventureReturns && Array.isArray(thesis.ventureReturns.outcomes))],
+    ['17b. exitComparables', Array.isArray(thesis.exitComparables)],
+    ['18. robustnessLab', Boolean(thesis.robustnessLab && typeof thesis.robustnessLab.iterations === 'number')],
+    ['19. redTeamReview', Boolean(thesis.redTeamReview && Array.isArray(thesis.redTeamReview.questions) && thesis.redTeamReview.questions.length > 0)],
+    ['20. evidenceRegister', Array.isArray(thesis.evidenceRegister)],
+    ['20b. unresolvedContradictions', Array.isArray(thesis.unresolvedContradictions)],
+    ['21. revisionLog & scorecard', Array.isArray(thesis.revisionLog) && Array.isArray(thesis.scorecard) && thesis.scorecard.length > 0],
+    ['22. primaryResearchPlan', Boolean(thesis.primaryResearchPlan && Array.isArray(thesis.primaryResearchPlan.fourWeekToolkit))],
+    ['23. primaryResearchEntries', Array.isArray(thesis.primaryResearchEntries)],
+    ['24. analystIcPrepPack', Boolean(thesis.analystIcPrepPack && typeof thesis.analystIcPrepPack === 'object')],
+    ['25. versionHistory', Array.isArray(thesis.versionHistory) && thesis.versionHistory.length >= 1],
+  ];
+
+  for (const [label, ok] of sectionChecks) {
+    assert.ok(ok, `Expected section ${label} to be populated on persisted ThesisDocument`);
+  }
+}
+
+const EXPECTED_STEP_IDS = THESIS_PIPELINE_STEPS.map((s) => s.stepId);
+
+// Shared tenant fixtures & cross-test run references
+let orgA = null;
+let orgB = null;
+let checkpointedRunId = '';
+let checkpointedThesisId = '';
+
+test.before(async () => {
+  ensureThesisHandlersRegistered();
+  const suffix = uniqId('rel');
+  orgA = await registerUserAndOrg({
+    email: `partner.a.${suffix}@reliability.vc`,
+    password: 'StrongPassword#2026',
+    displayName: 'Org A Partner',
+    orgName: `Reliability Fund A ${suffix}`,
+  });
+  orgB = await registerUserAndOrg({
+    email: `partner.b.${suffix}@isolated.vc`,
+    password: 'StrongPassword#2026',
+    displayName: 'Org B Partner',
+    orgName: `Isolated Fund B ${suffix}`,
+  });
+});
+
+test('R1. Full 7-Stage Streaming Run + Batched Persistence (Indian Sports Wear)', async () => {
+  const res = await streamPOST(
+    authPostReq('http://localhost/api/theses/stream', {
+      signedToken: orgA.signedToken,
+      body: {
+        industry: 'Indian Sports Wear',
+        subSector: 'Performance athleisure, technical activewear & running footwear',
+        geography: 'India',
+        currency: 'INR_CR',
+        researchMode: 'deep_research',
+        enableLivePublicDiscovery: false,
+        disableLiveNetwork: true,
+        disableLiveLlm: true,
+        seed: 20261208,
+      },
+    })
+  );
+
+  assert.equal(res.status, 200, `Expected HTTP 200 from POST /api/theses/stream, got ${res.status}`);
+  const contentType = res.headers.get('content-type') || '';
+  assert.ok(
+    contentType.includes('application/x-ndjson'),
+    `Expected application/x-ndjson content-type, got ${contentType}`
+  );
+
+  const events = await parseNdjsonEvents(res);
+  assert.ok(events.length >= 9, `Expected start + 7 steps + complete events, got ${events.length}`);
+
+  const startEvent = events.find((e) => e.type === 'start');
+  assert.ok(startEvent && startEvent.runId, 'Expected start event with runId');
+  assert.equal(startEvent.totalSteps, 7);
+
+  const errorEvents = events.filter((e) => e.type === 'error');
+  assert.equal(errorEvents.length, 0, `Unexpected stream error events: ${JSON.stringify(errorEvents)}`);
+
+  const completedEvents = events.filter((e) => e.type === 'step_completed');
+  assert.equal(completedEvents.length, 7, `Expected 7 step_completed events, got ${completedEvents.length}`);
+  assert.deepEqual(
+    completedEvents.map((e) => e.stepId),
+    EXPECTED_STEP_IDS,
+    'Expected all 7 ordered pipeline steps to complete'
+  );
+  for (const ev of completedEvents) {
+    assert.equal(ev.status, 'completed', `Step ${ev.stepId} should have status completed`);
+  }
+
+  const completeEvent = events[events.length - 1];
+  assert.equal(completeEvent.type, 'complete', 'Final NDJSON event must be complete');
+  assert.equal(completeEvent.runId, startEvent.runId);
+  assert.equal(completeEvent.runState, 'completed');
+  assert.ok(completeEvent.thesis && completeEvent.thesis.id, 'Expected complete event with persisted thesis.id');
+
+  const persisted = await getOrgThesis(orgA.principal, completeEvent.thesis.id);
+  assert.ok(persisted, 'Expected thesis to reload from domain_records storage');
+  assert.equal(persisted.id, completeEvent.thesis.id);
+  assertTwentyFiveSections(persisted);
+
+  // Verify batched persistence in SQLite tables: evidence_graph_nodes, evidence_graph_edges, financial_models
+  const db = await getDb();
+  const nodesRes = await db.query(
+    'SELECT COUNT(*) AS cnt FROM evidence_graph_nodes WHERE org_id = $1 AND entity_scope_id = $2',
+    [orgA.principal.orgId, persisted.id]
+  );
+  const nodesCount = Number(nodesRes.rows[0]?.cnt ?? 0);
+  assert.ok(nodesCount > 0, `Expected persisted evidence_graph_nodes for thesis ${persisted.id}, got ${nodesCount}`);
+
+  const edgesRes = await db.query(
+    `SELECT COUNT(*) AS cnt
+     FROM evidence_graph_edges e
+     INNER JOIN evidence_graph_nodes n ON n.id = e.from_node_id
+     WHERE e.org_id = $1 AND n.entity_scope_id = $2`,
+    [orgA.principal.orgId, persisted.id]
+  );
+  const edgesCount = Number(edgesRes.rows[0]?.cnt ?? 0);
+  assert.ok(edgesCount > 0, `Expected persisted evidence_graph_edges for thesis ${persisted.id}, got ${edgesCount}`);
+
+  const modelsRes = await db.query(
+    `SELECT COUNT(*) AS cnt
+     FROM financial_models
+     WHERE org_id = $1 AND (entity_scope_id = $2 OR entity_scope_id = $3)`,
+    [orgA.principal.orgId, startEvent.runId, persisted.id]
+  );
+  const modelsCount = Number(modelsRes.rows[0]?.cnt ?? 0);
+  assert.ok(modelsCount >= 1, `Expected persisted financial_models row for run ${startEvent.runId}, got ${modelsCount}`);
+});
+
+test('R2. Mid-Run Interruption & Checkpointed Stream Resume via { resumeRunId }', async () => {
+  ensureThesisHandlersRegistered();
+
+  const created = await createControlPlaneRun(orgA.principal, {
+    workflowType: 'autonomous_industry_thesis',
+    loopType: 'A_research',
+    trigger: 'manual',
+    objective: 'Generate Ascension V4 (deep_research) investment thesis for Indian Sports Wear (India)',
+    approvalRequired: false,
+    queueOnly: true,
+    inputRefs: {
+      industry: 'Indian Sports Wear',
+      subSector: 'Performance athleisure & running gear',
+      geography: 'India',
+      currency: 'INR_CR',
+      researchMode: 'deep_research',
+      enableLivePublicDiscovery: false,
+      disableLiveNetwork: true,
+      disableLiveLlm: true,
+      seed: 20261209,
+    },
+    budget: {
+      maxIterations: 8,
+      maxElapsedMs: 90_000,
+      maxToolCalls: 40,
+    },
+    customSteps: [
+      { stepId: 'tr_plan', handlerKey: 'tr.plan_research', agentId: 'tr_thesis_architect', name: 'Plan Dynamic Research Strategy (deep_research)', dependsOn: [] },
+      { stepId: 'tr_harvest', handlerKey: 'tr.harvest_industry_sources', agentId: 'tr_multi_source_scout', name: 'Research Engine 2.0 Multi-Source Harvest', dependsOn: ['tr_plan'] },
+      { stepId: 'tr_discover', handlerKey: 'tr.discover_startups', agentId: 'tr_multi_source_scout', name: 'Startup Discovery 2.0 & Living Profiles', dependsOn: ['tr_plan', 'tr_harvest'] },
+      { stepId: 'tr_finance', handlerKey: 'tr.build_financial_models', agentId: 'tr_financial_lab', name: 'Evidence-to-Model Compiler (Zero Hardcoded Facts)', dependsOn: ['tr_plan', 'tr_harvest'] },
+      { stepId: 'tr_score', handlerKey: 'tr.score_and_rank', agentId: 'tr_financial_lab', name: 'Evidence Scoring 2.0 (5-Axis) & Monte Carlo', dependsOn: ['tr_plan', 'tr_discover', 'tr_finance'] },
+      { stepId: 'tr_redteam', handlerKey: 'tr.red_team_adversarial', agentId: 'tr_red_team_ic', name: 'Thesis Assassination Engine & VOI Prioritization', dependsOn: ['tr_plan', 'tr_harvest', 'tr_finance', 'tr_score'] },
+      { stepId: 'tr_synth', handlerKey: 'tr.synthesize_thesis', agentId: 'tr_thesis_architect', name: 'Synthesise V4 Thesis, Evidence Graph & IC Prep Pack', dependsOn: ['tr_plan', 'tr_harvest', 'tr_discover', 'tr_finance', 'tr_score', 'tr_redteam'] },
+    ],
+  });
+
+  // Simulate a 60s Vercel serverless kill after Steps 0–4 complete
+  const partialRun = await executeRunWithLease(created.run.id, 'sim_killed_lambda', {
+    maxStepsPerTick: 5,
+  });
+  assert.ok(partialRun, 'Expected partial run after executing Steps 0–4');
+  assert.notEqual(partialRun.state, 'completed', 'Partial run must not be completed yet');
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(
+      partialRun.steps[i].status,
+      'completed',
+      `Step ${i} (${partialRun.steps[i].stepId}) should be checkpointed as completed`
+    );
+  }
+  assert.equal(partialRun.steps[5].stepId, 'tr_redteam');
+  assert.equal(partialRun.steps[5].status, 'pending', 'Step 5 (tr_redteam) should remain unfinished');
+  assert.equal(partialRun.steps[6].stepId, 'tr_synth');
+  assert.equal(partialRun.steps[6].status, 'pending', 'Step 6 (tr_synth) should remain unfinished');
+
+  // Resume cleanly via POST /api/theses/stream with { resumeRunId }
+  const resumeRes = await streamPOST(
+    authPostReq('http://localhost/api/theses/stream', {
+      signedToken: orgA.signedToken,
+      body: { resumeRunId: created.run.id },
+    })
+  );
+
+  assert.equal(resumeRes.status, 200, `Expected HTTP 200 when resuming run ${created.run.id}, got ${resumeRes.status}`);
+  const events = await parseNdjsonEvents(resumeRes);
+
+  const startEvent = events.find((e) => e.type === 'start');
+  assert.ok(startEvent, 'Expected start event on resumed stream');
+  assert.equal(startEvent.runId, created.run.id);
+
+  const errorEvents = events.filter((e) => e.type === 'error');
+  assert.equal(errorEvents.length, 0, `Unexpected resume stream error: ${JSON.stringify(errorEvents)}`);
+
+  const startedStepIds = events.filter((e) => e.type === 'step_started').map((e) => e.stepId);
+  const completedEvents = events.filter((e) => e.type === 'step_completed');
+  const completedStepIds = completedEvents.map((e) => e.stepId);
+
+  // Steps 0–4 replayed as completed without re-execution
+  const preCompletedIds = ['tr_plan', 'tr_harvest', 'tr_discover', 'tr_finance', 'tr_score'];
+  for (const sid of preCompletedIds) {
+    assert.ok(
+      completedEvents.some((e) => e.stepId === sid && e.status === 'completed'),
+      `Expected checkpointed step ${sid} to be replayed as completed`
+    );
+    assert.ok(
+      !startedStepIds.includes(sid),
+      `Checkpointed step ${sid} must NOT be re-executed on resume`
+    );
+  }
+
+  // Steps 5 & 6 executed live on the resumed stream
+  for (const sid of ['tr_redteam', 'tr_synth']) {
+    assert.ok(startedStepIds.includes(sid), `Expected remaining step ${sid} to emit step_started on resume`);
+    assert.ok(
+      completedEvents.some((e) => e.stepId === sid && e.status === 'completed'),
+      `Expected remaining step ${sid} to complete cleanly on resume`
+    );
+  }
+
+  assert.deepEqual(completedStepIds, EXPECTED_STEP_IDS, 'All 7 steps should report completed in order');
+
+  const completeEvent = events[events.length - 1];
+  assert.equal(completeEvent.type, 'complete', 'Resumed stream must terminate with complete event');
+  assert.equal(completeEvent.runId, created.run.id);
+  assert.equal(completeEvent.runState, 'completed');
+  assert.ok(completeEvent.thesis && completeEvent.thesis.id, 'Resumed complete event must include thesis.id');
+
+  const persisted = await getOrgThesis(orgA.principal, completeEvent.thesis.id);
+  assert.ok(persisted, 'Expected resumed thesis to be persisted in storage');
+  assertTwentyFiveSections(persisted);
+
+  checkpointedRunId = created.run.id;
+  checkpointedThesisId = persisted.id;
+});
+
+test('R3. Already-Completed Run Instant Reconnect via { resumeRunId } (Zero Duplicates)', async () => {
+  assert.ok(checkpointedRunId && checkpointedThesisId, 'Requires completed run from R2');
+
+  const thesesBefore = await listOrgTheses(orgA.principal);
+
+  // 1. Stream endpoint instant reconnect
+  const streamRes = await streamPOST(
+    authPostReq('http://localhost/api/theses/stream', {
+      signedToken: orgA.signedToken,
+      body: { resumeRunId: checkpointedRunId },
+    })
+  );
+  assert.equal(streamRes.status, 200, `Expected HTTP 200 on stream instant reconnect, got ${streamRes.status}`);
+  const streamEvents = await parseNdjsonEvents(streamRes);
+  assert.equal(
+    streamEvents.filter((e) => e.type === 'error').length,
+    0,
+    'Instant reconnect stream must not emit errors'
+  );
+  assert.equal(
+    streamEvents.filter((e) => e.type === 'step_started').length,
+    0,
+    'Already-completed run must not re-execute any step on stream reconnect'
+  );
+  const completeEv = streamEvents.find((e) => e.type === 'complete');
+  assert.ok(completeEv, 'Expected complete event on already-completed stream reconnect');
+  assert.equal(completeEv.runId, checkpointedRunId);
+  assert.equal(completeEv.thesis.id, checkpointedThesisId);
+
+  // 2. Sync endpoint instant reconnect
+  const syncRes = await thesesPOST(
+    authPostReq('http://localhost/api/theses', {
+      signedToken: orgA.signedToken,
+      body: { resumeRunId: checkpointedRunId },
+    })
+  );
+  assert.ok(
+    syncRes.status === 200 || syncRes.status === 201,
+    `Expected HTTP 200/201 on sync instant reconnect, got ${syncRes.status}`
+  );
+  const syncData = await syncRes.json();
+  assert.equal(syncData.runId, checkpointedRunId);
+  assert.ok(syncData.thesis, 'Expected persisted thesis in sync reconnect response');
+  assert.equal(syncData.thesis.id, checkpointedThesisId);
+
+  // Verify zero duplicate theses created in storage
+  const thesesAfter = await listOrgTheses(orgA.principal);
+  assert.equal(
+    thesesAfter.length,
+    thesesBefore.length,
+    `Expected thesis count to remain ${thesesBefore.length} without duplicates, got ${thesesAfter.length}`
+  );
+});
+
+test('R4. Cross-Tenant Resume Security Isolation (Org B -> Org A resumeRunId returns 404)', async () => {
+  assert.ok(checkpointedRunId && checkpointedThesisId, 'Requires run from R2');
+
+  // 1. Cross-tenant resume attempt on POST /api/theses/stream
+  const streamCrossRes = await streamPOST(
+    authPostReq('http://localhost/api/theses/stream', {
+      signedToken: orgB.signedToken,
+      body: { resumeRunId: checkpointedRunId },
+    })
+  );
+  assert.equal(
+    streamCrossRes.status,
+    404,
+    `Expected HTTP 404 for cross-tenant stream resume, got ${streamCrossRes.status}`
+  );
+  const streamCrossText = await streamCrossRes.text();
+  assert.ok(!streamCrossText.includes(checkpointedThesisId), '404 response must not leak Org A thesisId');
+  assert.ok(!streamCrossText.includes('Indian Sports Wear'), '404 response must not leak Org A industry');
+  const streamCrossJson = JSON.parse(streamCrossText);
+  assert.equal(streamCrossJson.thesis, undefined, '404 response must not include thesis payload');
+
+  // 2. Cross-tenant resume attempt on POST /api/theses
+  const syncCrossRes = await thesesPOST(
+    authPostReq('http://localhost/api/theses', {
+      signedToken: orgB.signedToken,
+      body: { resumeRunId: checkpointedRunId },
+    })
+  );
+  assert.equal(
+    syncCrossRes.status,
+    404,
+    `Expected HTTP 404 for cross-tenant sync resume, got ${syncCrossRes.status}`
+  );
+  const syncCrossText = await syncCrossRes.text();
+  assert.ok(!syncCrossText.includes(checkpointedThesisId), '404 response must not leak Org A thesisId');
+  assert.ok(!syncCrossText.includes('Indian Sports Wear'), '404 response must not leak Org A industry');
+  const syncCrossJson = JSON.parse(syncCrossText);
+  assert.equal(syncCrossJson.thesis, undefined, '404 response must not include thesis payload');
+
+  // 3. Nonexistent runId also returns HTTP 404 on both endpoints
+  const missingRunId = `run_nonexistent_${uniqId('404')}`;
+  const missingStreamRes = await streamPOST(
+    authPostReq('http://localhost/api/theses/stream', {
+      signedToken: orgA.signedToken,
+      body: { resumeRunId: missingRunId },
+    })
+  );
+  assert.equal(missingStreamRes.status, 404, 'Nonexistent runId must return 404 on stream endpoint');
+
+  const missingSyncRes = await thesesPOST(
+    authPostReq('http://localhost/api/theses', {
+      signedToken: orgA.signedToken,
+      body: { resumeRunId: missingRunId },
+    })
+  );
+  assert.equal(missingSyncRes.status, 404, 'Nonexistent runId must return 404 on sync endpoint');
+});
+
+test('R5. Tight Wall-Clock Deadline Safety (deadlineAtMs: Date.now() + 3_000)', async () => {
+  const progressEvents = [];
+  const tightDeadlineMs = Date.now() + 3_000;
+
+  const result = await generateAutonomousThesis(
+    orgA.principal,
+    {
+      industry: 'Indian Sports Wear',
+      subSector: 'Direct-to-consumer technical activewear',
+      geography: 'India',
+      currency: 'INR_CR',
+      researchMode: 'deep_research',
+      enableLivePublicDiscovery: false,
+      disableLiveNetwork: true,
+      disableLiveLlm: true,
+      seed: 20261210,
+    },
+    {
+      deadlineAtMs: tightDeadlineMs,
+      onProgress: (ev) => {
+        progressEvents.push(ev);
+      },
+    }
+  );
+
+  assert.equal(result.runState, 'completed', 'Tight-deadline run must complete cleanly');
+  assert.ok(result.runId, 'Expected runId');
+  assert.ok(result.thesis && result.thesis.id, 'Expected persisted thesis under tight deadline');
+
+  const completedSteps = progressEvents.filter((e) => e.type === 'step_completed');
+  assert.equal(completedSteps.length, 7, `Expected all 7 stages to complete under tight deadline, got ${completedSteps.length}`);
+  assert.deepEqual(
+    completedSteps.map((e) => e.stepId),
+    EXPECTED_STEP_IDS
+  );
+  for (const stepEv of completedSteps) {
+    assert.equal(stepEv.status, 'completed', `Stage ${stepEv.stepId} must complete cleanly under tight deadline`);
+  }
+
+  const persisted = await getOrgThesis(orgA.principal, result.thesis.id);
+  assert.ok(persisted, 'Tight-deadline thesis must be durably persisted');
+  assertTwentyFiveSections(persisted);
+});

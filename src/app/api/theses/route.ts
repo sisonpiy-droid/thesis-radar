@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
+import { loadAgentRunForPrincipal } from '@/lib/platform/controlPlane';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import { getGatewayUsageSnapshot } from '@/lib/platform/modelGateway';
 import {
@@ -13,6 +14,7 @@ import {
   ensureThesisHandlersRegistered,
   generateAutonomousThesis,
   listOrgTheses,
+  resumeAutonomousThesis,
   type GenerateThesisInput,
 } from '@/lib/radar/thesisGenerator';
 import { getToysReferenceCaseSummary } from '@/lib/radar/toysReferenceCase';
@@ -162,6 +164,7 @@ export async function POST(req: NextRequest) {
     let body: {
       action?: 'generate' | 'clone_reference';
       customTitle?: string;
+      resumeRunId?: string;
     } & Partial<GenerateThesisInput>;
 
     try {
@@ -210,6 +213,70 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const resumeRunId = typeof body.resumeRunId === 'string' ? body.resumeRunId.trim() : '';
+    if (resumeRunId) {
+      const existingRun = await loadAgentRunForPrincipal(principal, resumeRunId);
+      if (!existingRun) {
+        return NextResponse.json(
+          {
+            error: 'Research run not found or access denied.',
+            code: 'RUN_NOT_FOUND',
+            recoverable: false,
+          },
+          { status: 404, headers: rateHeaders }
+        );
+      }
+
+      const result = await resumeAutonomousThesis(principal, resumeRunId, {
+        deadlineAtMs: Date.now() + 46_000,
+      });
+
+      const resolvedIndustry = result.thesis.industry || 'unknown';
+      requestedIndustry = resolvedIndustry;
+      const durationMs = Math.max(1, Date.now() - startedAt);
+      const verdict = result.thesis.investabilityVerdict ?? 'investable_conditional';
+      const gatewayMode =
+        result.thesis.v5Telemetry?.gatewayMode ?? getGatewayUsageSnapshot().gatewayMode;
+
+      logStructuredEvent('info', 'theses.resumed', {
+        durationMs,
+        industry: resolvedIndustry,
+        geography: result.thesis.geography,
+        researchMode: result.thesis.researchMode ?? 'deep_research',
+        verdict,
+        mandateFitScore: result.thesis.v5MandateAlignment?.overallFitScore ?? null,
+        gatewayMode,
+        runId: result.runId,
+        thesisId: result.thesis.id,
+        orgId: principal.orgId,
+      });
+
+      const storageDurability = getStorageDurabilityMeta();
+      await insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'thesis.generated',
+        resourceType: 'thesis_document',
+        resourceId: result.thesis.id,
+        details: {
+          industry: resolvedIndustry,
+          geography: result.thesis.geography,
+          runId: result.runId,
+          resumed: true,
+          durable: storageDurability.durable,
+        },
+      }).catch(() => {});
+
+      return NextResponse.json(
+        { ...result, storageDurability },
+        {
+          status: 201,
+          headers: { ...rateHeaders, 'X-Storage-Durability': storageDurability.writeIntegrityMode },
+        }
+      );
+    }
+
     const industry = (body.industry ?? '').trim();
     requestedIndustry = industry;
     if (!industry) {
@@ -223,28 +290,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await generateAutonomousThesis(principal, {
-      industry,
-      subSector: body.subSector,
-      geography: body.geography,
-      businessModelArchetype: body.businessModelArchetype,
-      currency: body.currency,
-      researchMode: body.researchMode,
-      fundParameters: body.fundParameters,
-      fundDna: body.fundDna,
-      fundDnaMandate: body.fundDnaMandate,
-      rubric: body.rubric,
-      targetUrls: body.targetUrls,
-      rssFeedUrls: body.rssFeedUrls,
-      seedCompaniesCsv: body.seedCompaniesCsv,
-      seedCompaniesJson: body.seedCompaniesJson,
-      userAssumptions: body.userAssumptions,
-      explicitScenarioAssumptions: body.explicitScenarioAssumptions,
-      enableLivePublicDiscovery: body.enableLivePublicDiscovery,
-      primaryContextNotes: body.primaryContextNotes,
-      disableLiveLlm: body.disableLiveLlm,
-      seed: body.seed,
-    });
+    const result = await generateAutonomousThesis(
+      principal,
+      {
+        industry,
+        subSector: body.subSector,
+        geography: body.geography,
+        businessModelArchetype: body.businessModelArchetype,
+        currency: body.currency,
+        researchMode: body.researchMode,
+        fundParameters: body.fundParameters,
+        fundDna: body.fundDna,
+        fundDnaMandate: body.fundDnaMandate,
+        rubric: body.rubric,
+        targetUrls: body.targetUrls,
+        rssFeedUrls: body.rssFeedUrls,
+        seedCompaniesCsv: body.seedCompaniesCsv,
+        seedCompaniesJson: body.seedCompaniesJson,
+        userAssumptions: body.userAssumptions,
+        explicitScenarioAssumptions: body.explicitScenarioAssumptions,
+        enableLivePublicDiscovery: body.enableLivePublicDiscovery,
+        primaryContextNotes: body.primaryContextNotes,
+        disableLiveLlm: body.disableLiveLlm,
+        seed: body.seed,
+      },
+      { deadlineAtMs: Date.now() + 46_000 }
+    );
 
     const durationMs = Math.max(1, Date.now() - startedAt);
     const verdict = result.thesis.investabilityVerdict ?? 'investable_conditional';
@@ -296,23 +367,28 @@ export async function POST(req: NextRequest) {
       error: message,
     });
 
+    const isRunNotFound = /^RUN_NOT_FOUND:/i.test(message);
     const isClientError =
       /required|INVALID_|validation/i.test(message) && !/DATABASE_NOT_CONFIGURED/i.test(message);
-    const status = /DATABASE_NOT_CONFIGURED/i.test(message)
-      ? 503
-      : isClientError
-        ? 400
-        : 500;
+    const status = isRunNotFound
+      ? 404
+      : /DATABASE_NOT_CONFIGURED/i.test(message)
+        ? 503
+        : isClientError
+          ? 400
+          : 500;
 
     return NextResponse.json(
       {
         error: message,
-        code: /DATABASE_NOT_CONFIGURED/i.test(message)
-          ? 'DATABASE_NOT_CONFIGURED'
-          : isClientError
-            ? 'INVALID_REQUEST'
-            : 'THESIS_GENERATION_FAILED',
-        recoverable: true,
+        code: isRunNotFound
+          ? 'RUN_NOT_FOUND'
+          : /DATABASE_NOT_CONFIGURED/i.test(message)
+            ? 'DATABASE_NOT_CONFIGURED'
+            : isClientError
+              ? 'INVALID_REQUEST'
+              : 'THESIS_GENERATION_FAILED',
+        recoverable: !isRunNotFound,
         durationMs,
       },
       { status }

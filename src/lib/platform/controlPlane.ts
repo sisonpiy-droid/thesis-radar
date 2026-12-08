@@ -8,6 +8,7 @@ import { extractCanonicalReadableText, safeFetchExternal } from './ssrf';
 import {
   appendAuditLog,
   canPrincipalAccessRecord,
+  ensureOrgExists,
   findRunByIdempotencyKey,
   hasRoleAtLeast,
   insertSingleAuditLogRow,
@@ -38,6 +39,7 @@ export interface StepExecutionContext {
   dependencyOutputs: Record<string, Record<string, unknown>>;
   scopedMemories: MemoryRecord[];
   scopedEvidence: EvidenceRecord[];
+  deadlineAtMs?: number;
   recordEvidence: (input: {
     claim: string;
     classification: EvidenceRecord['classification'];
@@ -73,7 +75,8 @@ export type ExecutableStepHandler = (ctx: StepExecutionContext) => Promise<StepE
 
 const stepHandlerRegistry = new Map<string, ExecutableStepHandler>();
 const MAX_CONCURRENT_RUNS_PER_ORG = 4;
-const DEFAULT_LEASE_MS = 60_000;
+const DEFAULT_LEASE_MS = 240_000;
+const LEASE_RENEW_THRESHOLD_MS = 120_000;
 
 export function registerStepHandler(handlerKey: string, handler: ExecutableStepHandler): void {
   stepHandlerRegistry.set(handlerKey, handler);
@@ -543,6 +546,18 @@ export async function listControlPlaneRuns(
   };
 }
 
+export async function loadAgentRunForPrincipal(
+  principal: RequestPrincipal,
+  runId: string
+): Promise<AgentRunRecord | null> {
+  const run = await loadSingleAgentRun(runId);
+  if (!run) return null;
+  if (run.orgId !== principal.orgId || !canPrincipalAccessRecord(principal, run)) {
+    return null;
+  }
+  return run;
+}
+
 export async function createControlPlaneRun(
   principal: RequestPrincipal,
   input: {
@@ -579,13 +594,16 @@ export async function createControlPlaneRun(
 
     const db = await getDb();
     const nowIso = new Date().toISOString();
-    const activeRes = await db.query<{ cnt: number }>(
-      `SELECT COUNT(*) AS cnt FROM agent_runs
-       WHERE org_id = $1
-         AND state = 'running'
-         AND (lease_expires_at IS NULL OR lease_expires_at > $2)`,
-      [principal.orgId, nowIso]
-    );
+    const [activeRes] = await Promise.all([
+      db.query<{ cnt: number }>(
+        `SELECT COUNT(*) AS cnt FROM agent_runs
+         WHERE org_id = $1
+           AND state = 'running'
+           AND (lease_expires_at IS NULL OR lease_expires_at > $2)`,
+        [principal.orgId, nowIso]
+      ),
+      ensureOrgExists(db, principal.orgId),
+    ]);
     const activeCount = Number(activeRes.rows[0]?.cnt ?? 0);
     if (activeCount >= MAX_CONCURRENT_RUNS_PER_ORG) {
       throw new Error(
@@ -683,21 +701,24 @@ export async function createControlPlaneRun(
       updatedAt: now,
     };
 
-    await upsertSingleAgentRun(run);
-    await insertSingleAuditLogRow({
-      orgId: principal.orgId,
-      actorId: principal.userId,
-      actorRole: principal.role,
-      action: 'control_plane.run_created',
-      resourceType: 'agent_run',
-      resourceId: run.id,
-      details: {
-        loopType: run.loopType,
-        workflowType: run.workflowType,
-        trigger: run.trigger,
-        stepHandlers: run.steps.map((s) => s.handlerKey),
-      },
-    });
+    // audit_logs only FKs to organisations (ensured above), so persist run + audit log concurrently
+    await Promise.all([
+      upsertSingleAgentRun(run),
+      insertSingleAuditLogRow({
+        orgId: principal.orgId,
+        actorId: principal.userId,
+        actorRole: principal.role,
+        action: 'control_plane.run_created',
+        resourceType: 'agent_run',
+        resourceId: run.id,
+        details: {
+          loopType: run.loopType,
+          workflowType: run.workflowType,
+          trigger: run.trigger,
+          stepHandlers: run.steps.map((s) => s.handlerKey),
+        },
+      }),
+    ]);
 
     return { run: structuredClone(run), deduplicated: false };
   })();
@@ -735,10 +756,66 @@ export function extractRunStepDurations(
   return durations;
 }
 
+function finalizeCompletedRun(
+  run: AgentRunRecord,
+  startWall: number,
+  finalizedAt: string
+): void {
+  const materialClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsProduced || 0), 0);
+  const supportedClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsSupported || 0), 0);
+  const unsupportedClaims = Math.max(0, materialClaims - supportedClaims);
+  const coveragePct =
+    run.evidenceIds.length === 0 || materialClaims === 0
+      ? 0
+      : Math.round((supportedClaims / materialClaims) * 100);
+
+  const stepDurationsMs = extractRunStepDurations(run);
+  const totalElapsedMs = Math.max(
+    run.resourceUsage.elapsedMs,
+    Math.round(performance.now() - startWall)
+  );
+  const finalOutputs: Record<string, unknown> = {
+    stepOutputs: Object.fromEntries(run.steps.map((s) => [s.stepId, s.output ?? {}])),
+    stepDurationsMs,
+    totalElapsedMs,
+    linkedEvidenceIds: run.evidenceIds,
+    terminationReason: 'all_steps_verified_within_budget',
+  };
+  const lastCompleted = [...run.steps].reverse().find((s) => s.status === 'completed');
+  if (lastCompleted) {
+    finalOutputs.summary = lastCompleted.summary;
+  }
+
+  run.state = 'completed';
+  run.outputs = finalOutputs;
+  run.validation = {
+    passed: unsupportedClaims === 0 && (materialClaims === 0 || run.evidenceIds.length > 0),
+    materialClaimsCount: materialClaims,
+    supportedClaimsCount: supportedClaims,
+    unsupportedClaimsCount: unsupportedClaims,
+    evidenceCoveragePct: coveragePct,
+    notes: [
+      `Executed ${run.resourceUsage.iterationsUsed}/${run.steps.length} real registered step handler(s) in ${run.resourceUsage.elapsedMs}ms.`,
+      run.evidenceIds.length > 0
+        ? `${supportedClaims}/${materialClaims} material claim(s) grounded across ${run.evidenceIds.length} evidence record(s).`
+        : 'No supporting evidence records exist yet (0% evidence coverage).',
+    ],
+  };
+  run.leaseOwner = null;
+  run.leaseExpiresAt = null;
+  run.updatedAt = finalizedAt;
+}
+
 export async function executeRunWithLease(
   runId: string,
   workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
-  options?: { maxStepsPerTick?: number; onStepEvent?: StepLifecycleCallback }
+  options?: {
+    maxStepsPerTick?: number;
+    onStepEvent?: StepLifecycleCallback;
+    deadlineAtMs?: number;
+    forceReclaim?: boolean;
+    skipOrgContextLoad?: boolean;
+  }
 ): Promise<AgentRunRecord | null> {
   const { run } = await executeRunWithLeaseInternal(runId, workerId, options);
   return run;
@@ -747,7 +824,13 @@ export async function executeRunWithLease(
 async function executeRunWithLeaseInternal(
   runId: string,
   workerId = `worker_${process.pid}_${crypto.randomBytes(3).toString('hex')}`,
-  options?: { maxStepsPerTick?: number; onStepEvent?: StepLifecycleCallback }
+  options?: {
+    maxStepsPerTick?: number;
+    onStepEvent?: StepLifecycleCallback;
+    deadlineAtMs?: number;
+    forceReclaim?: boolean;
+    skipOrgContextLoad?: boolean;
+  }
 ): Promise<{ run: AgentRunRecord | null; claimed: boolean }> {
   const startWall = performance.now();
   const nowIso = new Date().toISOString();
@@ -755,25 +838,61 @@ async function executeRunWithLeaseInternal(
   const db = await getDb();
 
   // Atomic lease claim in SQL — guarantees only one worker claims a queued or expired-lease run
-  const claimRes = await db.query(
-    `UPDATE agent_runs
-     SET state = 'running',
-         lease_owner = $1,
-         lease_expires_at = $2,
-         updated_at = $3
-     WHERE id = $4
-       AND (
-         state = 'queued'
-         OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < $3))
-       )`,
+  // (or reclaims an active/failed run immediately when forceReclaim === true for checkpointed resume).
+  const claimRes = await db.query<{ org_id: string }>(
+    options?.forceReclaim
+      ? `UPDATE agent_runs
+         SET state = 'running',
+             lease_owner = $1,
+             lease_expires_at = $2,
+             updated_at = $3
+         WHERE id = $4
+           AND state IN ('queued', 'running', 'failed')
+         RETURNING org_id`
+      : `UPDATE agent_runs
+         SET state = 'running',
+             lease_owner = $1,
+             lease_expires_at = $2,
+             updated_at = $3
+         WHERE id = $4
+           AND (
+             state = 'queued'
+             OR (state = 'running' AND (lease_expires_at IS NULL OR lease_expires_at < $3))
+           )
+         RETURNING org_id`,
     [workerId, leaseExpiry, nowIso, runId]
   );
 
-  const initialRun = await loadSingleAgentRun(runId);
-  if (!initialRun) return { run: null, claimed: false };
   if (claimRes.rowCount !== 1) {
-    return { run: structuredClone(initialRun), claimed: false };
+    const existingRun = await loadSingleAgentRun(runId);
+    if (!existingRun) return { run: null, claimed: false };
+    return { run: structuredClone(existingRun), claimed: false };
   }
+
+  const claimedOrgId = claimRes.rows[0]?.org_id ? String(claimRes.rows[0].org_id) : '';
+  let initialRun: AgentRunRecord | null = null;
+  let orgContext: { memories: MemoryRecord[]; evidence: EvidenceRecord[] } = {
+    memories: [],
+    evidence: [],
+  };
+
+  if (options?.skipOrgContextLoad) {
+    initialRun = await loadSingleAgentRun(runId);
+  } else if (claimedOrgId) {
+    const [loadedRun, loadedOrgContext] = await Promise.all([
+      loadSingleAgentRun(runId),
+      loadOrgMemoriesAndEvidence(claimedOrgId),
+    ]);
+    initialRun = loadedRun;
+    orgContext = loadedOrgContext;
+  } else {
+    initialRun = await loadSingleAgentRun(runId);
+    if (initialRun) {
+      orgContext = await loadOrgMemoriesAndEvidence(initialRun.orgId);
+    }
+  }
+
+  if (!initialRun) return { run: null, claimed: false };
 
   const run: AgentRunRecord = structuredClone(initialRun);
   run.state = 'running';
@@ -781,16 +900,39 @@ async function executeRunWithLeaseInternal(
   run.leaseExpiresAt = leaseExpiry;
   run.updatedAt = nowIso;
 
+  if (options?.forceReclaim) {
+    let resetFailedCount = 0;
+    for (const s of run.steps) {
+      if (s.status === 'running' || s.status === 'failed') {
+        if (s.status === 'failed') resetFailedCount += 1;
+        s.status = 'pending';
+        s.error = undefined;
+        s.completedAt = undefined;
+      }
+    }
+    if (resetFailedCount > 0) {
+      const completedCount = run.steps.filter((s) => s.status === 'completed').length;
+      run.resourceUsage.iterationsUsed = Math.max(
+        completedCount,
+        run.resourceUsage.iterationsUsed - resetFailedCount
+      );
+    }
+  }
+
   const principalScope = {
     orgId: run.orgId,
     role: 'analyst' as const,
     restrictedRoomIds: run.restrictedRoomId ? [run.restrictedRoomId] : [],
   };
-  const orgContext = await loadOrgMemoriesAndEvidence(run.orgId);
-  const scopedMemories = orgContext.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
-  const scopedEvidence = orgContext.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
+  const scopedMemories = options?.skipOrgContextLoad
+    ? []
+    : orgContext.memories.filter((m) => canPrincipalAccessRecord(principalScope, m));
+  const scopedEvidence = options?.skipOrgContextLoad
+    ? []
+    : orgContext.evidence.filter((e) => canPrincipalAccessRecord(principalScope, e));
 
   let stepsExecutedThisTick = 0;
+  let persistedFinalState = false;
   const maxSteps = options?.maxStepsPerTick ?? 100;
 
   while (stepsExecutedThisTick < maxSteps) {
@@ -815,6 +957,7 @@ async function executeRunWithLeaseInternal(
       run.leaseExpiresAt = null;
       run.updatedAt = new Date().toISOString();
       await upsertSingleAgentRun(run);
+      persistedFinalState = true;
       break;
     }
 
@@ -878,23 +1021,27 @@ async function executeRunWithLeaseInternal(
 
     const stepStartedAt = new Date().toISOString();
     const stepT0 = performance.now();
-    const renewedExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
     run.steps[nextIdx].status = 'running';
     run.steps[nextIdx].startedAt = stepStartedAt;
     run.steps[nextIdx].durationMs = 0;
-    run.leaseExpiresAt = renewedExpiry;
     run.updatedAt = stepStartedAt;
 
-    // Persist lease renewal to DB before executing the step so long-running steps do not expire mid-flight
-    const renewRes = await db.query(
-      `UPDATE agent_runs
-       SET lease_expires_at = $1, updated_at = $2
-       WHERE id = $3 AND lease_owner = $4 AND state = 'running'`,
-      [renewedExpiry, stepStartedAt, runId, workerId]
-    );
-    if (renewRes.rowCount !== 1) {
-      const latest = await loadSingleAgentRun(runId);
-      return { run: structuredClone(latest ?? run), claimed: true };
+    // Skip redundant pre-step lease renewal round-trip when > 120s remains on the active lease
+    const currentLeaseMs = run.leaseExpiresAt ? Date.parse(run.leaseExpiresAt) : NaN;
+    const leaseRemainingMs = Number.isFinite(currentLeaseMs) ? currentLeaseMs - Date.now() : 0;
+    if (leaseRemainingMs <= LEASE_RENEW_THRESHOLD_MS) {
+      const renewedExpiry = new Date(Date.now() + DEFAULT_LEASE_MS).toISOString();
+      run.leaseExpiresAt = renewedExpiry;
+      const renewRes = await db.query(
+        `UPDATE agent_runs
+         SET lease_expires_at = $1, updated_at = $2
+         WHERE id = $3 AND lease_owner = $4 AND state = 'running'`,
+        [renewedExpiry, stepStartedAt, runId, workerId]
+      );
+      if (renewRes.rowCount !== 1) {
+        const latest = await loadSingleAgentRun(runId);
+        return { run: structuredClone(latest ?? run), claimed: true };
+      }
     }
 
     if (options?.onStepEvent) {
@@ -921,6 +1068,7 @@ async function executeRunWithLeaseInternal(
       dependencyOutputs,
       scopedMemories,
       scopedEvidence,
+      deadlineAtMs: options?.deadlineAtMs,
       async recordEvidence(evInput) {
         const now = new Date().toISOString();
         const contentHash = crypto
@@ -1065,6 +1213,15 @@ async function executeRunWithLeaseInternal(
 
     run.checkpointStepIndex = nextIdx + 1;
     run.updatedAt = completedAt;
+
+    // If this step completes the final remaining step, finalize run state before the single checkpoint write
+    // so we eliminate the redundant trailing upsertSingleAgentRun(run, -1) transaction.
+    const allStepsDone = run.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+    if (allStepsDone && run.state === 'running') {
+      finalizeCompletedRun(run, startWall, completedAt);
+      persistedFinalState = true;
+    }
+
     await upsertSingleAgentRun(run, nextIdx);
 
     if (options?.onStepEvent) {
@@ -1085,59 +1242,20 @@ async function executeRunWithLeaseInternal(
     }
 
     stepsExecutedThisTick += 1;
+    if (persistedFinalState) break;
   }
 
-  const allDone = run.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
-  if (allDone && run.state === 'running') {
-    const materialClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsProduced || 0), 0);
-    const supportedClaims = run.steps.reduce((acc, s) => acc + (s.telemetry.claimsSupported || 0), 0);
-    const unsupportedClaims = Math.max(0, materialClaims - supportedClaims);
-    const coveragePct =
-      run.evidenceIds.length === 0 || materialClaims === 0
-        ? 0
-        : Math.round((supportedClaims / materialClaims) * 100);
-
-    const stepDurationsMs = extractRunStepDurations(run);
-    const totalElapsedMs = Math.max(
-      run.resourceUsage.elapsedMs,
-      Math.round(performance.now() - startWall)
-    );
-    const finalOutputs: Record<string, unknown> = {
-      stepOutputs: Object.fromEntries(run.steps.map((s) => [s.stepId, s.output ?? {}])),
-      stepDurationsMs,
-      totalElapsedMs,
-      linkedEvidenceIds: run.evidenceIds,
-      terminationReason: 'all_steps_verified_within_budget',
-    };
-    const lastCompleted = [...run.steps].reverse().find((s) => s.status === 'completed');
-    if (lastCompleted) {
-      finalOutputs.summary = lastCompleted.summary;
+  if (!persistedFinalState) {
+    const allDone = run.steps.every((s) => s.status === 'completed' || s.status === 'skipped');
+    if (allDone && run.state === 'running') {
+      finalizeCompletedRun(run, startWall, new Date().toISOString());
+    } else if (run.state === 'running') {
+      run.leaseOwner = null;
+      run.leaseExpiresAt = null;
+      run.updatedAt = new Date().toISOString();
     }
-
-    run.state = 'completed';
-    run.outputs = finalOutputs;
-    run.validation = {
-      passed: unsupportedClaims === 0 && (materialClaims === 0 || run.evidenceIds.length > 0),
-      materialClaimsCount: materialClaims,
-      supportedClaimsCount: supportedClaims,
-      unsupportedClaimsCount: unsupportedClaims,
-      evidenceCoveragePct: coveragePct,
-      notes: [
-        `Executed ${run.resourceUsage.iterationsUsed}/${run.steps.length} real registered step handler(s) in ${run.resourceUsage.elapsedMs}ms.`,
-        run.evidenceIds.length > 0
-          ? `${supportedClaims}/${materialClaims} material claim(s) grounded across ${run.evidenceIds.length} evidence record(s).`
-          : 'No supporting evidence records exist yet (0% evidence coverage).',
-      ],
-    };
-    run.leaseOwner = null;
-    run.leaseExpiresAt = null;
-    run.updatedAt = new Date().toISOString();
-  } else if (run.state === 'running') {
-    run.leaseOwner = null;
-    run.leaseExpiresAt = null;
-    run.updatedAt = new Date().toISOString();
+    await upsertSingleAgentRun(run, -1);
   }
-  await upsertSingleAgentRun(run, -1);
   return { run: structuredClone(run), claimed: true };
 }
 

@@ -36,6 +36,7 @@ import type {
 const ACTIVE_MANDATE_LAUNCH_STORAGE_KEY = 'thesisradar:activeFundDnaLaunchContext';
 const DEFAULT_SHORTLIST_THRESHOLD = 68;
 const DEFAULT_SAFE_BUCKET_FLOOR = 45;
+const MAX_AUTO_RESUME_HOPS = 3;
 
 interface FundDnaLaunchContext {
   mandate?: FundDnaMandateV4;
@@ -597,8 +598,8 @@ export function NewThesisWizardView({
     }
   }
 
-  async function handleStreamGenerate() {
-    if (!industry.trim()) {
+  async function handleRunStreamingGeneration(resumeRunIdOverride?: string) {
+    if (!resumeRunIdOverride && !industry.trim()) {
       setErrorMsg('Please specify an industry or sector name in Step 1.');
       setStep(1);
       return;
@@ -618,15 +619,84 @@ export function NewThesisWizardView({
     setFinalTelemetry(null);
     setCompletedThesis(null);
     setLastHeartbeatAt(null);
-    setActiveRunId(null);
-    setLiveSteps(createPendingPipelineSteps());
+    setActiveRunId(resumeRunIdOverride ?? null);
 
-    let latestRunId: string | undefined;
+    const completedStepIds = new Set<string>(
+      resumeRunIdOverride
+        ? liveSteps.filter((st) => st.status === 'completed').map((st) => st.stepId)
+        : []
+    );
+
+    if (resumeRunIdOverride) {
+      setLiveSteps((prev) =>
+        prev.map((st) =>
+          st.status === 'completed'
+            ? st
+            : { ...st, status: 'pending' as const }
+        )
+      );
+    } else {
+      setLiveSteps(createPendingPipelineSteps());
+    }
+
+    let latestRunId: string | undefined = resumeRunIdOverride ?? undefined;
     let lastStepIndexReached = 0;
     let lastStepIdReached: string | undefined = INITIAL_PIPELINE_STEPS[0].stepId;
     let lastStepLabelReached = INITIAL_PIPELINE_STEPS[0].label;
-    let completedCount = 0;
     let receivedComplete = false;
+    let wasAborted = false;
+    let fatalHttpError = false;
+    let lastFailureMessage: string | null = null;
+    let lastFailureCode: string | undefined;
+    const terminalStreamErrorRef: {
+      current: {
+        message: string;
+        code?: string;
+        runId?: string;
+        stepIdx?: number;
+        stepId?: string;
+        stepLabel?: string;
+      } | null;
+    } = { current: null };
+
+    const markCalmCheckpointContinuation = () => {
+      setLiveSteps((prev) => {
+        const runningIdx = prev.findIndex((st) => st.status === 'running');
+        const targetIdx =
+          runningIdx >= 0 ? runningIdx : prev.findIndex((st) => st.status !== 'completed');
+        if (targetIdx < 0) return prev;
+        return prev.map((st, idx) =>
+          idx === targetIdx
+            ? {
+                ...st,
+                status: 'running',
+                detail: 'Continuing from saved checkpoint...',
+                summary: undefined,
+              }
+            : st
+        );
+      });
+    };
+
+    const deliverCompletedThesis = (doc: ThesisDocument, telemetryOverride?: PipelineTelemetryV5 | null) => {
+      receivedComplete = true;
+      const tel = telemetryOverride ?? doc.v5Telemetry ?? null;
+      if (tel) setFinalTelemetry(tel);
+      setCompletedThesis(doc);
+      setRunElapsedMs(tel?.totalElapsedMs ?? Math.max(0, Date.now() - startMs));
+      setLiveSteps((prev) =>
+        prev.map((st) =>
+          st.status === 'completed'
+            ? st
+            : {
+                ...st,
+                status: 'completed',
+                durationMs: tel?.stepDurationsMs?.[st.stepId] ?? st.durationMs ?? 0,
+              }
+        )
+      );
+      onThesisGenerated(doc);
+    };
 
     const markInterrupted = (
       message: string,
@@ -647,7 +717,7 @@ export function NewThesisWizardView({
         stepIndexReached: idx,
         stepIdReached: opts?.stepId ?? lastStepIdReached,
         stepLabelReached: lbl,
-        completedStepsCount: completedCount,
+        completedStepsCount: completedStepIds.size,
         elapsedMs: Math.max(0, Date.now() - startMs),
         recoverable: true,
       });
@@ -655,195 +725,322 @@ export function NewThesisWizardView({
     };
 
     try {
-      const payload = buildGenerationPayload();
-      const res = await fetch('/api/theses/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
+      for (let hop = 0; hop <= MAX_AUTO_RESUME_HOPS; hop += 1) {
+        if (
+          receivedComplete ||
+          terminalStreamErrorRef.current ||
+          fatalHttpError ||
+          wasAborted ||
+          controller.signal.aborted
+        ) {
+          break;
+        }
 
-      if (!res.ok) {
-        let serverErr = `Stream request failed (HTTP ${res.status}).`;
+        const isResumeHop = hop > 0 || Boolean(resumeRunIdOverride);
+        const requestBody =
+          isResumeHop && latestRunId
+            ? { resumeRunId: latestRunId }
+            : buildGenerationPayload();
+
         try {
-          const errJson = await res.json();
-          if (errJson?.error) serverErr = String(errJson.error);
-        } catch {
-          // Non-JSON error body
-        }
-        markInterrupted(serverErr, { code: `HTTP_${res.status}` });
-        return;
-      }
+          const res = await fetch('/api/theses/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          });
 
-      if (!res.body) {
-        markInterrupted('Streaming response body unavailable in this browser; use Fallback Sync Generate.', {
-          code: 'NO_STREAM_BODY',
-        });
-        return;
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      const processLine = (rawLine: string) => {
-        const trimmed = rawLine.trim();
-        if (!trimmed) return;
-        let ev: Record<string, unknown>;
-        try {
-          ev = JSON.parse(trimmed) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-
-        if (typeof ev.runId === 'string' && ev.runId) {
-          latestRunId = ev.runId;
-          setActiveRunId(ev.runId);
-        }
-
-        if (ev.type === 'start' && Array.isArray(ev.steps)) {
-          const startSteps = ev.steps as Array<{
-            stepIndex: number;
-            stepId: string;
-            label: string;
-            detail?: string;
-          }>;
-          setLiveSteps((prev) =>
-            prev.map((st, idx) => {
-              const match = startSteps.find((x) => x.stepId === st.stepId || x.stepIndex === idx);
-              return match ? { ...st, label: match.label, detail: match.detail } : st;
-            })
-          );
-          return;
-        }
-
-        if (ev.type === 'step_started') {
-          const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
-          const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
-          const label = typeof ev.label === 'string' ? ev.label : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
-          lastStepIndexReached = stepIndex;
-          lastStepIdReached = stepId;
-          lastStepLabelReached = label;
-          const now = Date.now();
-          setLiveSteps((prev) =>
-            prev.map((st) =>
-              st.stepId === stepId || st.stepIndex === stepIndex
-                ? {
-                    ...st,
-                    label,
-                    detail: typeof ev.detail === 'string' ? ev.detail : st.detail,
-                    status: 'running',
-                    startedAtMs: now,
-                  }
-                : st
-            )
-          );
-          return;
-        }
-
-        if (ev.type === 'step_completed') {
-          const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
-          const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
-          const label = typeof ev.label === 'string' ? ev.label : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
-          const status = ev.status === 'failed' ? 'failed' : 'completed';
-          const durationMs = typeof ev.durationMs === 'number' ? ev.durationMs : undefined;
-          if (status === 'completed') {
-            completedCount += 1;
-          }
-          lastStepIndexReached = stepIndex;
-          lastStepIdReached = stepId;
-          lastStepLabelReached = label;
-          setLiveSteps((prev) =>
-            prev.map((st) =>
-              st.stepId === stepId || st.stepIndex === stepIndex
-                ? {
-                    ...st,
-                    label,
-                    status,
-                    summary: typeof ev.summary === 'string' ? ev.summary : st.summary,
-                    durationMs:
-                      durationMs !== undefined
-                        ? durationMs
-                        : st.startedAtMs
-                          ? Math.max(0, Date.now() - st.startedAtMs)
-                          : 0,
-                    metrics:
-                      ev.metrics && typeof ev.metrics === 'object'
-                        ? (ev.metrics as Record<string, string | number | boolean | null>)
-                        : undefined,
-                  }
-                : st
-            )
-          );
-          return;
-        }
-
-        if (ev.type === 'heartbeat') {
-          setLastHeartbeatAt(typeof ev.timestamp === 'string' ? ev.timestamp : new Date().toISOString());
-          if (typeof ev.elapsedMs === 'number') {
-            setRunElapsedMs(ev.elapsedMs);
-          }
-          return;
-        }
-
-        if (ev.type === 'complete' && ev.thesis) {
-          receivedComplete = true;
-          const doc = ev.thesis as ThesisDocument;
-          const tel = (ev.v5Telemetry as PipelineTelemetryV5 | undefined) ?? doc.v5Telemetry ?? null;
-          if (tel) setFinalTelemetry(tel);
-          setCompletedThesis(doc);
-          setRunElapsedMs(tel?.totalElapsedMs ?? Math.max(0, Date.now() - startMs));
-          onThesisGenerated(doc);
-          return;
-        }
-
-        if (ev.type === 'error') {
-          receivedComplete = true;
-          markInterrupted(
-            typeof ev.error === 'string' ? ev.error : 'Streaming research pipeline interrupted.',
-            {
-              code: typeof ev.code === 'string' ? ev.code : 'STREAM_ERROR',
-              runId: typeof ev.runId === 'string' ? ev.runId : latestRunId,
-              stepIdx: typeof ev.lastStepIndex === 'number' ? ev.lastStepIndex : undefined,
-              stepId: typeof ev.lastStepId === 'string' ? ev.lastStepId : undefined,
-              stepLabel: typeof ev.lastStepLabel === 'string' ? ev.lastStepLabel : undefined,
+          if (!res.ok) {
+            let serverErr = `Stream request failed (HTTP ${res.status}).`;
+            try {
+              const errJson = await res.json();
+              if (errJson?.error) serverErr = String(errJson.error);
+            } catch {
+              // Non-JSON error body
             }
-          );
-        }
-      };
+            lastFailureMessage = serverErr;
+            lastFailureCode = `HTTP_${res.status}`;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          processLine(line);
+            if (res.status === 404 && isResumeHop) {
+              latestRunId = undefined;
+              setActiveRunId(null);
+              fatalHttpError = true;
+              break;
+            }
+            if (res.status >= 400 && res.status < 500) {
+              fatalHttpError = true;
+              break;
+            }
+            if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+              markCalmCheckpointContinuation();
+              continue;
+            }
+            break;
+          }
+
+          if (!res.body) {
+            lastFailureMessage =
+              'Streaming response body unavailable in this browser; use Fallback Sync Generate.';
+            lastFailureCode = 'NO_STREAM_BODY';
+            break;
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          const processLine = (rawLine: string) => {
+            const trimmed = rawLine.trim();
+            if (!trimmed) return;
+            let ev: Record<string, unknown>;
+            try {
+              ev = JSON.parse(trimmed) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+
+            if (typeof ev.runId === 'string' && ev.runId) {
+              latestRunId = ev.runId;
+              setActiveRunId(ev.runId);
+            }
+
+            if (ev.type === 'start' && Array.isArray(ev.steps)) {
+              const startSteps = ev.steps as Array<{
+                stepIndex: number;
+                stepId: string;
+                label: string;
+                detail?: string;
+              }>;
+              setLiveSteps((prev) =>
+                prev.map((st, idx) => {
+                  const match = startSteps.find((x) => x.stepId === st.stepId || x.stepIndex === idx);
+                  if (!match) return st;
+                  if (st.status === 'completed') {
+                    return st;
+                  }
+                  return {
+                    ...st,
+                    label: match.label,
+                    detail: match.detail ?? st.detail,
+                  };
+                })
+              );
+              return;
+            }
+
+            if (ev.type === 'step_started') {
+              const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
+              const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
+              const label =
+                typeof ev.label === 'string'
+                  ? ev.label
+                  : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
+              lastStepIndexReached = stepIndex;
+              lastStepIdReached = stepId;
+              lastStepLabelReached = label;
+              const now = Date.now();
+              setLiveSteps((prev) =>
+                prev.map((st) =>
+                  st.stepId === stepId || st.stepIndex === stepIndex
+                    ? st.status === 'completed'
+                      ? st
+                      : {
+                          ...st,
+                          label,
+                          detail: typeof ev.detail === 'string' ? ev.detail : st.detail,
+                          status: 'running',
+                          startedAtMs: now,
+                        }
+                    : st
+                )
+              );
+              return;
+            }
+
+            if (ev.type === 'step_completed') {
+              const stepIndex = typeof ev.stepIndex === 'number' ? ev.stepIndex : 0;
+              const stepId = typeof ev.stepId === 'string' ? ev.stepId : undefined;
+              const label =
+                typeof ev.label === 'string'
+                  ? ev.label
+                  : INITIAL_PIPELINE_STEPS[stepIndex]?.label ?? 'Pipeline Step';
+              const status = ev.status === 'failed' ? 'failed' : 'completed';
+              const durationMs = typeof ev.durationMs === 'number' ? ev.durationMs : undefined;
+              if (status === 'completed') {
+                completedStepIds.add(stepId ?? `idx_${stepIndex}`);
+              }
+              lastStepIndexReached = stepIndex;
+              lastStepIdReached = stepId;
+              lastStepLabelReached = label;
+              setLiveSteps((prev) =>
+                prev.map((st) =>
+                  st.stepId === stepId || st.stepIndex === stepIndex
+                    ? {
+                        ...st,
+                        label,
+                        status,
+                        summary: typeof ev.summary === 'string' ? ev.summary : st.summary,
+                        durationMs:
+                          durationMs !== undefined
+                            ? durationMs
+                            : st.startedAtMs
+                              ? Math.max(0, Date.now() - st.startedAtMs)
+                              : 0,
+                        metrics:
+                          ev.metrics && typeof ev.metrics === 'object'
+                            ? (ev.metrics as Record<string, string | number | boolean | null>)
+                            : undefined,
+                      }
+                    : st
+                )
+              );
+              return;
+            }
+
+            if (ev.type === 'heartbeat') {
+              setLastHeartbeatAt(
+                typeof ev.timestamp === 'string' ? ev.timestamp : new Date().toISOString()
+              );
+              if (typeof ev.elapsedMs === 'number') {
+                setRunElapsedMs(ev.elapsedMs);
+              }
+              return;
+            }
+
+            if (ev.type === 'complete' && ev.thesis) {
+              const doc = ev.thesis as ThesisDocument;
+              const tel = (ev.v5Telemetry as PipelineTelemetryV5 | undefined) ?? doc.v5Telemetry ?? null;
+              deliverCompletedThesis(doc, tel);
+              return;
+            }
+
+            if (ev.type === 'error') {
+              terminalStreamErrorRef.current = {
+                message:
+                  typeof ev.error === 'string'
+                    ? ev.error
+                    : 'Streaming research pipeline interrupted.',
+                code: typeof ev.code === 'string' ? ev.code : 'STREAM_ERROR',
+                runId: typeof ev.runId === 'string' ? ev.runId : latestRunId,
+                stepIdx: typeof ev.lastStepIndex === 'number' ? ev.lastStepIndex : undefined,
+                stepId: typeof ev.lastStepId === 'string' ? ev.lastStepId : undefined,
+                stepLabel: typeof ev.lastStepLabel === 'string' ? ev.lastStepLabel : undefined,
+              };
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+              processLine(line);
+            }
+          }
+          if (buffer.trim()) {
+            processLine(buffer);
+          }
+
+          if (receivedComplete || terminalStreamErrorRef.current || controller.signal.aborted) {
+            break;
+          }
+
+          if (latestRunId && hop < MAX_AUTO_RESUME_HOPS) {
+            markCalmCheckpointContinuation();
+            continue;
+          }
+        } catch (hopErr) {
+          if (
+            controller.signal.aborted ||
+            (hopErr instanceof DOMException && hopErr.name === 'AbortError') ||
+            (hopErr as { name?: string })?.name === 'AbortError'
+          ) {
+            wasAborted = true;
+            break;
+          }
+          lastFailureMessage =
+            hopErr instanceof Error
+              ? `Stream interrupted: ${hopErr.message}`
+              : 'Network interruption during streaming thesis run.';
+          lastFailureCode = 'NETWORK_INTERRUPTED';
+          if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+            markCalmCheckpointContinuation();
+            continue;
+          }
+          break;
         }
       }
-      if (buffer.trim()) {
-        processLine(buffer);
+
+      // One automatic silent sync rescue if stream hops exhausted without completion
+      if (
+        !receivedComplete &&
+        !terminalStreamErrorRef.current &&
+        !fatalHttpError &&
+        !wasAborted &&
+        !controller.signal.aborted &&
+        latestRunId
+      ) {
+        markCalmCheckpointContinuation();
+        try {
+          const rescueRes = await fetch('/api/theses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ resumeRunId: latestRunId }),
+            signal: controller.signal,
+          });
+          if (rescueRes.ok) {
+            const rescueData = (await rescueRes.json()) as { thesis?: ThesisDocument };
+            if (rescueData?.thesis) {
+              deliverCompletedThesis(rescueData.thesis);
+            }
+          } else {
+            if (rescueRes.status === 404) {
+              latestRunId = undefined;
+              setActiveRunId(null);
+            }
+            try {
+              const errJson = (await rescueRes.json()) as { error?: string };
+              if (errJson?.error) lastFailureMessage = String(errJson.error);
+            } catch {
+              // Non-JSON error body
+            }
+          }
+        } catch (rescueErr) {
+          if (
+            controller.signal.aborted ||
+            (rescueErr instanceof DOMException && rescueErr.name === 'AbortError') ||
+            (rescueErr as { name?: string })?.name === 'AbortError'
+          ) {
+            wasAborted = true;
+          } else if (rescueErr instanceof Error) {
+            lastFailureMessage = `Stream interrupted: ${rescueErr.message}`;
+          }
+        }
       }
 
       if (!receivedComplete) {
-        markInterrupted(
-          'Research stream disconnected before final synthesis completed. All inputs are preserved — retry the stream or run Fallback Sync Generate.',
-          { code: 'STREAM_DISCONNECTED_EARLY' }
-        );
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        markInterrupted('Research stream was cancelled mid-run. All inputs are preserved.', {
-          code: 'STREAM_ABORTED',
-        });
-      } else {
-        markInterrupted(
-          err instanceof Error
-            ? `Stream interrupted: ${err.message}`
-            : 'Network interruption during streaming thesis run.',
-          { code: 'NETWORK_INTERRUPTED' }
-        );
+        const finalStreamErr = terminalStreamErrorRef.current;
+        if (wasAborted || controller.signal.aborted) {
+          markInterrupted('Research stream was cancelled mid-run. All inputs are preserved.', {
+            code: 'STREAM_ABORTED',
+          });
+        } else if (finalStreamErr) {
+          markInterrupted(finalStreamErr.message, {
+            code: finalStreamErr.code,
+            runId: finalStreamErr.runId,
+            stepIdx: finalStreamErr.stepIdx,
+            stepId: finalStreamErr.stepId,
+            stepLabel: finalStreamErr.stepLabel,
+          });
+        } else {
+          markInterrupted(
+            lastFailureMessage ||
+              'Research stream disconnected before final synthesis completed. Completed stages are preserved — retry the stream to resume from checkpoint or run Fallback Sync Generate.',
+            { code: lastFailureCode ?? 'STREAM_DISCONNECTED_EARLY' }
+          );
+        }
       }
     } finally {
       setIsRunning(false);
@@ -852,8 +1049,10 @@ export function NewThesisWizardView({
     }
   }
 
-  async function handleFallbackSyncGenerate() {
-    if (!industry.trim()) {
+  async function handleRunSyncGeneration(resumeRunIdOverride?: string) {
+    const effectiveResumeRunId =
+      resumeRunIdOverride ?? interruptedRun?.runId ?? activeRunId ?? undefined;
+    if (!effectiveResumeRunId && !industry.trim()) {
       setErrorMsg('Please specify an industry or sector name in Step 1.');
       setStep(1);
       return;
@@ -866,19 +1065,35 @@ export function NewThesisWizardView({
     setErrorMsg(null);
     setInterruptedRun(null);
     setCompletedThesis(null);
-    setLiveSteps(createPendingPipelineSteps());
+    if (effectiveResumeRunId) {
+      setActiveRunId(effectiveResumeRunId);
+      setLiveSteps((prev) =>
+        prev.map((st) =>
+          st.status === 'completed'
+            ? st
+            : { ...st, status: 'pending' as const }
+        )
+      );
+    } else {
+      setLiveSteps(createPendingPipelineSteps());
+    }
     try {
-      const payload = buildGenerationPayload();
+      const requestBody = effectiveResumeRunId
+        ? { resumeRunId: effectiveResumeRunId }
+        : {
+            action: 'generate',
+            ...buildGenerationPayload(),
+          };
       const res = await fetch('/api/theses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'generate',
-          ...payload,
-        }),
+        body: JSON.stringify(requestBody),
       });
       const data = await res.json();
       if (!res.ok || !data.thesis) {
+        if (res.status === 404 && effectiveResumeRunId) {
+          setActiveRunId(null);
+        }
         throw new Error(data.error || 'Fallback synchronous thesis generation failed.');
       }
       const doc = data.thesis as ThesisDocument;
@@ -899,10 +1114,10 @@ export function NewThesisWizardView({
       setInterruptedRun({
         errorMessage: msg,
         code: 'SYNC_FALLBACK_ERROR',
-        runId: activeRunId ?? undefined,
+        runId: effectiveResumeRunId ?? activeRunId ?? undefined,
         stepIndexReached: 0,
         stepLabelReached: 'Synchronous Generation Fallback',
-        completedStepsCount: 0,
+        completedStepsCount: liveSteps.filter((st) => st.status === 'completed').length,
         elapsedMs: Math.max(0, Date.now() - startMs),
         recoverable: true,
       });
@@ -1540,12 +1755,15 @@ export function NewThesisWizardView({
                     ? () => abortRef.current?.abort()
                     : undefined
                 }
-                onRetry={() => void handleStreamGenerate()}
+                onRetry={() =>
+                  void handleRunStreamingGeneration(interruptedRun?.runId || activeRunId || undefined)
+                }
                 onDismiss={
                   !isRunning && !completedThesis && Boolean(interruptedRun)
                     ? () => {
                         setInterruptedRun(null);
                         setErrorMsg(null);
+                        setActiveRunId(null);
                         setLiveSteps(createPendingPipelineSteps());
                         setRunElapsedMs(0);
                       }
@@ -1607,7 +1825,11 @@ export function NewThesisWizardView({
                   <button
                     type="button"
                     disabled={isRunning}
-                    onClick={() => void handleStreamGenerate()}
+                    onClick={() =>
+                      void handleRunStreamingGeneration(
+                        interruptedRun?.runId || activeRunId || undefined
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-semibold text-xs disabled:opacity-50 transition interactive-press"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -1616,12 +1838,26 @@ export function NewThesisWizardView({
                   <button
                     type="button"
                     disabled={isRunning}
-                    onClick={() => void handleFallbackSyncGenerate()}
+                    onClick={() =>
+                      void handleRunSyncGeneration(
+                        interruptedRun?.runId || activeRunId || undefined
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-semibold text-xs disabled:opacity-50 transition interactive-press"
                   >
                     <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
                     Fallback Sync Generate
                   </button>
+                  {(interruptedRun?.runId || activeRunId) && (
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => void handleRunStreamingGeneration(undefined)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[#475569] hover:text-[#0F172A] hover:bg-white/70 font-medium text-xs disabled:opacity-50 transition"
+                    >
+                      Restart Fresh
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1636,7 +1872,7 @@ export function NewThesisWizardView({
               <button
                 type="button"
                 disabled={isRunning}
-                onClick={() => void handleStreamGenerate()}
+                onClick={() => void handleRunStreamingGeneration()}
                 className={`flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl disabled:opacity-60 text-white font-semibold text-sm transition interactive-press shadow-sm ${
                   isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
                 }`}

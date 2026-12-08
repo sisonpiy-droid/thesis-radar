@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import { runBoundedLoop } from '../platform/agentContracts';
 import { getRelationalDb } from '../platform/db';
-import { upsertEvidenceGraphNode } from '../platform/evidenceGraph';
+import { upsertEvidenceGraphBatch } from '../platform/evidenceGraph';
 import type { RequestPrincipal } from '../platform/types';
 import {
   classifyIndustryVerticalV4,
@@ -78,6 +78,44 @@ async function runBoundedBatch<T, R>(
     }
   }
   return results;
+}
+
+const PER_ADAPTER_TIMEOUT_MS = 5_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  if (ms <= 0) {
+    promise.catch(() => {});
+    return Promise.resolve(fallback);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    if (timer && typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      },
+      (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      }
+    );
+  }).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1035,6 +1073,304 @@ export async function executeResearchLoopV4(params: {
     observations: ExtractedNumericObservationV4[];
   }
 
+  type AdapterLogStatus = ResearchExecutionResultV4['adapterLogs'][number]['status'];
+  type StandardAdapterResult = {
+    items: RetrievedSourceItemV4[];
+    status: AdapterLogStatus;
+    note: string;
+  };
+  type UrlAdapterResult = {
+    item: RetrievedSourceItemV4 | null;
+    status: 'ok' | 'degraded' | 'blocked_ssrf';
+    jsRenderRequired: boolean;
+    note: string;
+  };
+  type FinBatchEntry = {
+    q: string;
+    oaRes: PromiseSettledResult<StandardAdapterResult>;
+    tavRes: PromiseSettledResult<StandardAdapterResult>;
+  };
+  type CounterBatchEntry = {
+    q: string;
+    secRes: PromiseSettledResult<StandardAdapterResult>;
+    tavRes: PromiseSettledResult<StandardAdapterResult>;
+  };
+  type ExtraIterEntry = {
+    crRes: PromiseSettledResult<StandardAdapterResult>;
+    exaRes: PromiseSettledResult<StandardAdapterResult>;
+  };
+
+  const maxIter = Math.max(1, Math.min(8, budget.maxIterations));
+  const primaryQuery =
+    plan.queriesByPhase.discoveryQueries[0] || `${plan.industry} ${plan.geography}`;
+  const urlsToFetch = (params.targetUrls ?? []).slice(0, budget.maxUrlsToFetch);
+  const feedsToFetch = (params.rssFeedUrls ?? []).slice(0, 3);
+  const finQueries = plan.queriesByPhase.financialMetricQueries.slice(0, 2);
+  const counterQueries = plan.queriesByPhase.counterEvidenceQueries.slice(0, 2);
+  const extraQueryForIteration = (iter: number): string => {
+    const extraIdx = iter - 2;
+    return (
+      plan.queriesByPhase.financialMetricQueries[extraIdx] ||
+      plan.queriesByPhase.discoveryQueries[extraIdx] ||
+      plan.queriesByPhase.counterEvidenceQueries[extraIdx - 1] ||
+      `${plan.industry} ${plan.geography} audited filings profitability`
+    );
+  };
+
+  const harvestCapMs =
+    plan.researchMode === 'quick_scan'
+      ? 7_500
+      : plan.researchMode === 'ic_grade'
+        ? 13_500
+        : 10_500;
+
+  const degradedAdapter = (label: string): StandardAdapterResult => ({
+    items: [],
+    status: 'degraded',
+    note: `${label} timed out after ${PER_ADAPTER_TIMEOUT_MS}ms.`,
+  });
+  const degradedUrl = (url: string): UrlAdapterResult => ({
+    item: null,
+    status: 'degraded',
+    jsRenderRequired: false,
+    note: `URL fetch timed out after ${PER_ADAPTER_TIMEOUT_MS}ms (${url}).`,
+  });
+
+  // Pre-launch all permitted phase waves concurrently when live network is enabled,
+  // preserving settled results per sub-task under an overall live harvest cap.
+  const prefetched: {
+    coreSettled?: PromiseSettledResult<StandardAdapterResult>[];
+    techSettled?: PromiseSettledResult<StandardAdapterResult>[] | null;
+    tavSettled?: PromiseSettledResult<StandardAdapterResult>[];
+    urlSettled?: PromiseSettledResult<UrlAdapterResult>[];
+    rssSettled?: PromiseSettledResult<StandardAdapterResult>[];
+    iter2?: PromiseSettledResult<FinBatchEntry>[];
+    iter3?: PromiseSettledResult<CounterBatchEntry>[];
+    iterExtra: Map<number, ExtraIterEntry>;
+  } = {
+    iterExtra: new Map<number, ExtraIterEntry>(),
+  };
+
+  if (enableLive) {
+    const waveTasks: Array<Promise<unknown>> = [];
+
+    // Wave 1: Primary discovery adapters + optional tech-only + Tavily + URLs + RSS
+    waveTasks.push(
+      Promise.allSettled([
+        withTimeout(
+          searchOpenAlex(primaryQuery, {
+            limit: budget.maxSourcesPerCategory,
+            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+            fetchImpl: params.fetchImpl,
+          }),
+          PER_ADAPTER_TIMEOUT_MS,
+          degradedAdapter('OpenAlex')
+        ),
+        withTimeout(
+          searchCrossRef(plan.industry, {
+            limit: Math.min(4, budget.maxSourcesPerCategory),
+            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+            fetchImpl: params.fetchImpl,
+          }),
+          PER_ADAPTER_TIMEOUT_MS,
+          degradedAdapter('CrossRef')
+        ),
+        withTimeout(
+          searchSecEdgar(plan.industry, {
+            limit: Math.min(4, budget.maxSourcesPerCategory),
+            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+            fetchImpl: params.fetchImpl,
+          }),
+          PER_ADAPTER_TIMEOUT_MS,
+          degradedAdapter('SEC EDGAR')
+        ),
+      ]).then((res) => {
+        prefetched.coreSettled = res;
+      })
+    );
+
+    if (plan.sourcePlan.isTechVertical) {
+      waveTasks.push(
+        Promise.allSettled([
+          withTimeout(
+            searchGithubTechOnly(plan.industry, plan.vertical, {
+              limit: Math.min(4, budget.maxSourcesPerCategory),
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedAdapter('GitHub')
+          ),
+          withTimeout(
+            searchHackerNewsTechOnly(plan.industry, plan.vertical, {
+              limit: Math.min(4, budget.maxSourcesPerCategory),
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedAdapter('Hacker News')
+          ),
+        ]).then((res) => {
+          prefetched.techSettled = res;
+        })
+      );
+    } else {
+      prefetched.techSettled = null;
+    }
+
+    waveTasks.push(
+      Promise.allSettled([
+        withTimeout(
+          queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
+            limit: budget.maxSourcesPerCategory,
+            timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+            fetchImpl: params.fetchImpl,
+          }),
+          PER_ADAPTER_TIMEOUT_MS,
+          degradedAdapter('Tavily')
+        ),
+      ]).then((res) => {
+        prefetched.tavSettled = res;
+      })
+    );
+
+    if (urlsToFetch.length > 0) {
+      waveTasks.push(
+        runBoundedBatch(urlsToFetch, 5, (url) =>
+          withTimeout(
+            fetchCompanyMetadataUrl(url, {
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedUrl(url)
+          )
+        ).then((res) => {
+          prefetched.urlSettled = res;
+        })
+      );
+    } else {
+      prefetched.urlSettled = [];
+    }
+
+    if (feedsToFetch.length > 0) {
+      waveTasks.push(
+        runBoundedBatch(feedsToFetch, 4, (feed) =>
+          withTimeout(
+            fetchPublicRssFeed(feed, {
+              limit: budget.maxSourcesPerCategory,
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedAdapter(`RSS:${feed}`)
+          )
+        ).then((res) => {
+          prefetched.rssSettled = res;
+        })
+      );
+    } else {
+      prefetched.rssSettled = [];
+    }
+
+    // Wave 2 (deep_research & ic_grade): Gap-driven financial metric queries
+    if (maxIter >= 2 && finQueries.length > 0) {
+      waveTasks.push(
+        runBoundedBatch(finQueries, 4, async (q): Promise<FinBatchEntry> => {
+          const [oaRes, tavRes] = await Promise.allSettled([
+            withTimeout(
+              searchOpenAlex(q, {
+                limit: Math.min(3, budget.maxSourcesPerCategory),
+                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+                fetchImpl: params.fetchImpl,
+              }),
+              PER_ADAPTER_TIMEOUT_MS,
+              degradedAdapter('OpenAlex gap')
+            ),
+            withTimeout(
+              queryLicensedProviderIfConfigured('tavily_search', q, {
+                limit: budget.maxSourcesPerCategory,
+                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+                fetchImpl: params.fetchImpl,
+              }),
+              PER_ADAPTER_TIMEOUT_MS,
+              degradedAdapter('Tavily gap')
+            ),
+          ]);
+          return { q, oaRes, tavRes };
+        }).then((res) => {
+          prefetched.iter2 = res;
+        })
+      );
+    }
+
+    // Wave 3 (deep_research & ic_grade): Counter-evidence & risk/recall queries
+    if (maxIter >= 3 && counterQueries.length > 0) {
+      waveTasks.push(
+        runBoundedBatch(counterQueries, 4, async (q): Promise<CounterBatchEntry> => {
+          const [secRes, tavRes] = await Promise.allSettled([
+            withTimeout(
+              searchSecEdgar(q, {
+                limit: 3,
+                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+                fetchImpl: params.fetchImpl,
+              }),
+              PER_ADAPTER_TIMEOUT_MS,
+              degradedAdapter('SEC counter')
+            ),
+            withTimeout(
+              queryLicensedProviderIfConfigured('tavily_search', q, {
+                limit: budget.maxSourcesPerCategory,
+                timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+                fetchImpl: params.fetchImpl,
+              }),
+              PER_ADAPTER_TIMEOUT_MS,
+              degradedAdapter('Tavily counter')
+            ),
+          ]);
+          return { q, secRes, tavRes };
+        }).then((res) => {
+          prefetched.iter3 = res;
+        })
+      );
+    }
+
+    // Waves 4–5 (ic_grade ONLY): Cross-source triangulation queries
+    for (let iter = 4; iter <= maxIter; iter += 1) {
+      const extraQuery = extraQueryForIteration(iter);
+      waveTasks.push(
+        Promise.allSettled([
+          withTimeout(
+            searchCrossRef(extraQuery, {
+              limit: 3,
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedAdapter(`CrossRef iter${iter}`)
+          ),
+          withTimeout(
+            queryLicensedProviderIfConfigured('exa_search', extraQuery, {
+              limit: 4,
+              timeoutMs: PER_ADAPTER_TIMEOUT_MS,
+              fetchImpl: params.fetchImpl,
+            }),
+            PER_ADAPTER_TIMEOUT_MS,
+            degradedAdapter(`Exa iter${iter}`)
+          ),
+        ]).then(([crRes, exaRes]) => {
+          prefetched.iterExtra.set(iter, { crRes, exaRes });
+        })
+      );
+    }
+
+    await withTimeout(
+      Promise.allSettled(waveTasks).then(() => true),
+      harvestCapMs,
+      false
+    );
+  }
+
   const bounded = await runBoundedLoop<LoopState>({
     loopType: 'research_loop',
     maxIterations: budget.maxIterations,
@@ -1086,81 +1422,20 @@ export async function executeResearchLoopV4(params: {
           inputsUsed.push('user_primary_notes');
         }
 
-        const primaryQuery = plan.queriesByPhase.discoveryQueries[0] || `${plan.industry} ${plan.geography}`;
         state.queriesExecuted.push(primaryQuery);
         inputsUsed.push(primaryQuery);
 
         if (enableLive) {
-          const urlsToFetch = (params.targetUrls ?? []).slice(0, budget.maxUrlsToFetch);
-          const feedsToFetch = (params.rssFeedUrls ?? []).slice(0, 3);
-
-          // Execute independent primary adapters, tech-only adapters, licensed search,
-          // target company URLs, and public RSS feeds concurrently using bounded batches
-          // (concurrency 4–5) while preserving exact deterministic output ordering.
-          const [coreSettled, techSettled, tavSettled, urlSettled, rssSettled] = await Promise.all([
-            Promise.allSettled([
-              searchOpenAlex(primaryQuery, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
-              searchCrossRef(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-              searchSecEdgar(plan.industry, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-            ]),
-            plan.sourcePlan.isTechVertical
-              ? Promise.allSettled([
-                  searchGithubTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-                  searchHackerNewsTechOnly(plan.industry, plan.vertical, { limit: Math.min(4, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-                ])
-              : Promise.resolve(null),
-            Promise.allSettled([
-              queryLicensedProviderIfConfigured('tavily_search', primaryQuery, {
-                limit: budget.maxSourcesPerCategory,
-                fetchImpl: params.fetchImpl,
-              }),
-            ]),
-            runBoundedBatch(urlsToFetch, 5, (url) =>
-              fetchCompanyMetadataUrl(url, { fetchImpl: params.fetchImpl })
-            ),
-            runBoundedBatch(feedsToFetch, 4, (feed) =>
-              fetchPublicRssFeed(feed, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl })
-            ),
-          ]);
-
           const coreMeta: Array<{ adapter: string; category: SourceCategoryIdV4 }> = [
             { adapter: 'openalex_academic', category: 'academic_research' },
             { adapter: 'crossref_scholarly', category: 'academic_research' },
             { adapter: 'sec_edgar_filings', category: 'regulatory_filings' },
           ];
-          for (let i = 0; i < coreSettled.length; i += 1) {
-            const res = coreSettled[i];
-            const meta = coreMeta[i];
-            if (res.status === 'fulfilled') {
-              state.rawSources.push(...res.value.items);
-              newItemsCount += res.value.items.length;
-              state.adapterLogs.push({
-                adapter: meta.adapter,
-                category: meta.category,
-                status: res.value.status,
-                itemsCount: res.value.items.length,
-                note: res.value.note,
-              });
-            } else {
-              state.adapterLogs.push({
-                adapter: meta.adapter,
-                category: meta.category,
-                status: 'degraded',
-                itemsCount: 0,
-                note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
-              });
-            }
-          }
-
-          // Strictly enforce tech-only GitHub/HN routing!
-          if (plan.sourcePlan.isTechVertical && techSettled) {
-            const techMeta: Array<{ adapter: string; category: SourceCategoryIdV4 }> = [
-              { adapter: 'github_tech_only', category: 'developer_code_ecosystems' },
-              { adapter: 'hn_tech_only', category: 'tech_launch_communities' },
-            ];
-            for (let i = 0; i < techSettled.length; i += 1) {
-              const res = techSettled[i];
-              const meta = techMeta[i];
+          const coreSettled = prefetched.coreSettled;
+          if (coreSettled) {
+            for (let i = 0; i < coreSettled.length; i += 1) {
+              const res = coreSettled[i];
+              const meta = coreMeta[i];
               if (res.status === 'fulfilled') {
                 state.rawSources.push(...res.value.items);
                 newItemsCount += res.value.items.length;
@@ -1178,6 +1453,60 @@ export async function executeResearchLoopV4(params: {
                   status: 'degraded',
                   itemsCount: 0,
                   note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+                });
+              }
+            }
+          } else {
+            for (const meta of coreMeta) {
+              state.adapterLogs.push({
+                adapter: meta.adapter,
+                category: meta.category,
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Harvest cap (${harvestCapMs}ms) reached before adapter settled.`,
+              });
+            }
+          }
+
+          // Strictly enforce tech-only GitHub/HN routing!
+          if (plan.sourcePlan.isTechVertical) {
+            const techMeta: Array<{ adapter: string; category: SourceCategoryIdV4 }> = [
+              { adapter: 'github_tech_only', category: 'developer_code_ecosystems' },
+              { adapter: 'hn_tech_only', category: 'tech_launch_communities' },
+            ];
+            const techSettled = prefetched.techSettled;
+            if (techSettled) {
+              for (let i = 0; i < techSettled.length; i += 1) {
+                const res = techSettled[i];
+                const meta = techMeta[i];
+                if (res.status === 'fulfilled') {
+                  state.rawSources.push(...res.value.items);
+                  newItemsCount += res.value.items.length;
+                  state.adapterLogs.push({
+                    adapter: meta.adapter,
+                    category: meta.category,
+                    status: res.value.status,
+                    itemsCount: res.value.items.length,
+                    note: res.value.note,
+                  });
+                } else {
+                  state.adapterLogs.push({
+                    adapter: meta.adapter,
+                    category: meta.category,
+                    status: 'degraded',
+                    itemsCount: 0,
+                    note: `Adapter error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+                  });
+                }
+              }
+            } else {
+              for (const meta of techMeta) {
+                state.adapterLogs.push({
+                  adapter: meta.adapter,
+                  category: meta.category,
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Harvest cap (${harvestCapMs}ms) reached before tech adapter settled.`,
                 });
               }
             }
@@ -1201,8 +1530,8 @@ export async function executeResearchLoopV4(params: {
           }
 
           // Optional configured Tavily search
-          const tavRes = tavSettled[0];
-          if (tavRes.status === 'fulfilled') {
+          const tavRes = prefetched.tavSettled?.[0];
+          if (tavRes && tavRes.status === 'fulfilled') {
             state.rawSources.push(...tavRes.value.items);
             newItemsCount += tavRes.value.items.length;
             state.adapterLogs.push({
@@ -1212,7 +1541,7 @@ export async function executeResearchLoopV4(params: {
               itemsCount: tavRes.value.items.length,
               note: tavRes.value.note,
             });
-          } else {
+          } else if (tavRes) {
             state.adapterLogs.push({
               adapter: 'tavily_search',
               category: 'market_research_reports',
@@ -1220,13 +1549,22 @@ export async function executeResearchLoopV4(params: {
               itemsCount: 0,
               note: `Adapter error: ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
             });
+          } else {
+            state.adapterLogs.push({
+              adapter: 'tavily_search',
+              category: 'market_research_reports',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `Harvest cap (${harvestCapMs}ms) reached before Tavily settled.`,
+            });
           }
 
           // User-provided URLs (SSRF-guarded, bounded parallel batch)
+          const urlSettled = prefetched.urlSettled;
           for (let i = 0; i < urlsToFetch.length; i += 1) {
             const url = urlsToFetch[i];
-            const res = urlSettled[i];
-            if (res.status === 'fulfilled') {
+            const res = urlSettled?.[i];
+            if (res && res.status === 'fulfilled') {
               const meta = res.value;
               if (meta.item) {
                 state.rawSources.push(meta.item);
@@ -1239,7 +1577,7 @@ export async function executeResearchLoopV4(params: {
                 itemsCount: meta.item ? 1 : 0,
                 note: meta.note,
               });
-            } else {
+            } else if (res) {
               state.adapterLogs.push({
                 adapter: `ssrf_company_metadata:${url}`,
                 category: 'company_websites_catalogues',
@@ -1247,14 +1585,23 @@ export async function executeResearchLoopV4(params: {
                 itemsCount: 0,
                 note: `URL fetch error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
               });
+            } else {
+              state.adapterLogs.push({
+                adapter: `ssrf_company_metadata:${url}`,
+                category: 'company_websites_catalogues',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Harvest cap (${harvestCapMs}ms) reached before URL fetch settled.`,
+              });
             }
           }
 
           // User-provided public RSS feeds (SSRF-guarded, bounded parallel batch)
+          const rssSettled = prefetched.rssSettled;
           for (let i = 0; i < feedsToFetch.length; i += 1) {
             const feed = feedsToFetch[i];
-            const res = rssSettled[i];
-            if (res.status === 'fulfilled') {
+            const res = rssSettled?.[i];
+            if (res && res.status === 'fulfilled') {
               const rss = res.value;
               state.rawSources.push(...rss.items);
               newItemsCount += rss.items.length;
@@ -1265,13 +1612,21 @@ export async function executeResearchLoopV4(params: {
                 itemsCount: rss.items.length,
                 note: rss.note,
               });
-            } else {
+            } else if (res) {
               state.adapterLogs.push({
                 adapter: `public_rss_news:${feed}`,
                 category: 'news_trade_press',
                 status: 'degraded',
                 itemsCount: 0,
                 note: `RSS fetch error: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: `public_rss_news:${feed}`,
+                category: 'news_trade_press',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Harvest cap (${harvestCapMs}ms) reached before RSS fetch settled.`,
               });
             }
           }
@@ -1285,172 +1640,181 @@ export async function executeResearchLoopV4(params: {
           });
         }
       } else if (iteration === 2) {
-        // Iteration 2 (deep_research & ic_grade): Gap-driven financial metric search (bounded parallel)
-        const finQueries = plan.queriesByPhase.financialMetricQueries.slice(0, 2);
+        // Iteration 2 (deep_research & ic_grade): Gap-driven financial metric search (pre-fetched concurrently)
         for (const q of finQueries) {
           state.queriesExecuted.push(q);
           inputsUsed.push(q);
         }
         if (enableLive && finQueries.length > 0) {
-          const finBatches = await runBoundedBatch(finQueries, 4, async (q) => {
-            const [oaRes, tavRes] = await Promise.allSettled([
-              searchOpenAlex(q, { limit: Math.min(3, budget.maxSourcesPerCategory), fetchImpl: params.fetchImpl }),
-              queryLicensedProviderIfConfigured('tavily_search', q, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
-            ]);
-            return { q, oaRes, tavRes };
-          });
-          for (const settled of finBatches) {
-            if (settled.status !== 'fulfilled') continue;
-            const { q, oaRes, tavRes } = settled.value;
-            if (oaRes.status === 'fulfilled') {
-              state.rawSources.push(...oaRes.value.items);
-              newItemsCount += oaRes.value.items.length;
-              state.adapterLogs.push({
-                adapter: 'openalex_gap_followup',
-                category: 'academic_research',
-                status: oaRes.value.status,
-                itemsCount: oaRes.value.items.length,
-                note: `Gap query: ${q}`,
-              });
-            } else {
-              state.adapterLogs.push({
-                adapter: 'openalex_gap_followup',
-                category: 'academic_research',
-                status: 'degraded',
-                itemsCount: 0,
-                note: `Gap query error (${q}): ${oaRes.reason instanceof Error ? oaRes.reason.message : String(oaRes.reason)}`,
-              });
+          const finBatches = prefetched.iter2;
+          if (finBatches) {
+            for (const settled of finBatches) {
+              if (settled.status !== 'fulfilled') continue;
+              const { q, oaRes, tavRes } = settled.value;
+              if (oaRes.status === 'fulfilled') {
+                state.rawSources.push(...oaRes.value.items);
+                newItemsCount += oaRes.value.items.length;
+                state.adapterLogs.push({
+                  adapter: 'openalex_gap_followup',
+                  category: 'academic_research',
+                  status: oaRes.value.status,
+                  itemsCount: oaRes.value.items.length,
+                  note: `Gap query: ${q}`,
+                });
+              } else {
+                state.adapterLogs.push({
+                  adapter: 'openalex_gap_followup',
+                  category: 'academic_research',
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Gap query error (${q}): ${oaRes.reason instanceof Error ? oaRes.reason.message : String(oaRes.reason)}`,
+                });
+              }
+              if (tavRes.status === 'fulfilled') {
+                state.rawSources.push(...tavRes.value.items);
+                newItemsCount += tavRes.value.items.length;
+                state.adapterLogs.push({
+                  adapter: 'tavily_gap_followup',
+                  category: 'market_research_reports',
+                  status: tavRes.value.status,
+                  itemsCount: tavRes.value.items.length,
+                  note: tavRes.value.note,
+                });
+              } else {
+                state.adapterLogs.push({
+                  adapter: 'tavily_gap_followup',
+                  category: 'market_research_reports',
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Tavily gap query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
+                });
+              }
             }
-            if (tavRes.status === 'fulfilled') {
-              state.rawSources.push(...tavRes.value.items);
-              newItemsCount += tavRes.value.items.length;
-              state.adapterLogs.push({
-                adapter: 'tavily_gap_followup',
-                category: 'market_research_reports',
-                status: tavRes.value.status,
-                itemsCount: tavRes.value.items.length,
-                note: tavRes.value.note,
-              });
-            } else {
-              state.adapterLogs.push({
-                adapter: 'tavily_gap_followup',
-                category: 'market_research_reports',
-                status: 'degraded',
-                itemsCount: 0,
-                note: `Tavily gap query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
-              });
-            }
+          } else {
+            state.adapterLogs.push({
+              adapter: 'financial_gap_wave',
+              category: 'market_research_reports',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `Harvest cap (${harvestCapMs}ms) reached before financial gap wave settled.`,
+            });
           }
         }
       } else if (iteration === 3) {
-        // Iteration 3 (deep_research & ic_grade): Counter-evidence & risk/recall search (bounded parallel)
-        const counterQueries = plan.queriesByPhase.counterEvidenceQueries.slice(0, 2);
+        // Iteration 3 (deep_research & ic_grade): Counter-evidence & risk/recall search (pre-fetched concurrently)
         for (const q of counterQueries) {
           state.queriesExecuted.push(q);
           inputsUsed.push(q);
         }
         if (enableLive && counterQueries.length > 0) {
-          const counterBatches = await runBoundedBatch(counterQueries, 4, async (q) => {
-            const [secRes, tavRes] = await Promise.allSettled([
-              searchSecEdgar(q, { limit: 3, fetchImpl: params.fetchImpl }),
-              queryLicensedProviderIfConfigured('tavily_search', q, { limit: budget.maxSourcesPerCategory, fetchImpl: params.fetchImpl }),
-            ]);
-            return { q, secRes, tavRes };
-          });
-          for (const settled of counterBatches) {
-            if (settled.status !== 'fulfilled') continue;
-            const { q, secRes, tavRes } = settled.value;
-            if (secRes.status === 'fulfilled') {
-              state.rawSources.push(...secRes.value.items);
-              newItemsCount += secRes.value.items.length;
-              state.adapterLogs.push({
-                adapter: 'sec_counter_evidence',
-                category: 'litigation_enforcement_records',
-                status: secRes.value.status,
-                itemsCount: secRes.value.items.length,
-                note: `Counter query: ${q}`,
-              });
-            } else {
-              state.adapterLogs.push({
-                adapter: 'sec_counter_evidence',
-                category: 'litigation_enforcement_records',
-                status: 'degraded',
-                itemsCount: 0,
-                note: `Counter query error (${q}): ${secRes.reason instanceof Error ? secRes.reason.message : String(secRes.reason)}`,
-              });
+          const counterBatches = prefetched.iter3;
+          if (counterBatches) {
+            for (const settled of counterBatches) {
+              if (settled.status !== 'fulfilled') continue;
+              const { q, secRes, tavRes } = settled.value;
+              if (secRes.status === 'fulfilled') {
+                state.rawSources.push(...secRes.value.items);
+                newItemsCount += secRes.value.items.length;
+                state.adapterLogs.push({
+                  adapter: 'sec_counter_evidence',
+                  category: 'litigation_enforcement_records',
+                  status: secRes.value.status,
+                  itemsCount: secRes.value.items.length,
+                  note: `Counter query: ${q}`,
+                });
+              } else {
+                state.adapterLogs.push({
+                  adapter: 'sec_counter_evidence',
+                  category: 'litigation_enforcement_records',
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Counter query error (${q}): ${secRes.reason instanceof Error ? secRes.reason.message : String(secRes.reason)}`,
+                });
+              }
+              if (tavRes.status === 'fulfilled') {
+                state.rawSources.push(...tavRes.value.items);
+                newItemsCount += tavRes.value.items.length;
+                state.adapterLogs.push({
+                  adapter: 'tavily_counter_evidence',
+                  category: 'litigation_enforcement_records',
+                  status: tavRes.value.status,
+                  itemsCount: tavRes.value.items.length,
+                  note: tavRes.value.note,
+                });
+              } else {
+                state.adapterLogs.push({
+                  adapter: 'tavily_counter_evidence',
+                  category: 'litigation_enforcement_records',
+                  status: 'degraded',
+                  itemsCount: 0,
+                  note: `Tavily counter query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
+                });
+              }
             }
-            if (tavRes.status === 'fulfilled') {
-              state.rawSources.push(...tavRes.value.items);
-              newItemsCount += tavRes.value.items.length;
-              state.adapterLogs.push({
-                adapter: 'tavily_counter_evidence',
-                category: 'litigation_enforcement_records',
-                status: tavRes.value.status,
-                itemsCount: tavRes.value.items.length,
-                note: tavRes.value.note,
-              });
-            } else {
-              state.adapterLogs.push({
-                adapter: 'tavily_counter_evidence',
-                category: 'litigation_enforcement_records',
-                status: 'degraded',
-                itemsCount: 0,
-                note: `Tavily counter query error (${q}): ${tavRes.reason instanceof Error ? tavRes.reason.message : String(tavRes.reason)}`,
-              });
-            }
+          } else {
+            state.adapterLogs.push({
+              adapter: 'counter_evidence_wave',
+              category: 'litigation_enforcement_records',
+              status: 'degraded',
+              itemsCount: 0,
+              note: `Harvest cap (${harvestCapMs}ms) reached before counter-evidence wave settled.`,
+            });
           }
         }
       } else {
-        // Iterations 4–5 (ic_grade ONLY): Cross-source triangulation & remaining query expansion
-        const extraIdx = iteration - 2;
-        const extraQuery =
-          plan.queriesByPhase.financialMetricQueries[extraIdx] ||
-          plan.queriesByPhase.discoveryQueries[extraIdx] ||
-          plan.queriesByPhase.counterEvidenceQueries[extraIdx - 1] ||
-          `${plan.industry} ${plan.geography} audited filings profitability`;
+        // Iterations 4–5 (ic_grade ONLY): Cross-source triangulation & remaining query expansion (pre-fetched concurrently)
+        const extraQuery = extraQueryForIteration(iteration);
         state.queriesExecuted.push(extraQuery);
         inputsUsed.push(extraQuery);
         if (enableLive) {
-          const [crRes, exaRes] = await Promise.allSettled([
-            searchCrossRef(extraQuery, { limit: 3, fetchImpl: params.fetchImpl }),
-            queryLicensedProviderIfConfigured('exa_search', extraQuery, { limit: 4, fetchImpl: params.fetchImpl }),
-          ]);
-          if (crRes.status === 'fulfilled') {
-            state.rawSources.push(...crRes.value.items);
-            newItemsCount += crRes.value.items.length;
-            state.adapterLogs.push({
-              adapter: `crossref_ic_triangulation_iter${iteration}`,
-              category: 'academic_research',
-              status: crRes.value.status,
-              itemsCount: crRes.value.items.length,
-              note: `IC triangulation query: ${extraQuery}`,
-            });
+          const entry = prefetched.iterExtra.get(iteration);
+          if (entry) {
+            const { crRes, exaRes } = entry;
+            if (crRes.status === 'fulfilled') {
+              state.rawSources.push(...crRes.value.items);
+              newItemsCount += crRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: `crossref_ic_triangulation_iter${iteration}`,
+                category: 'academic_research',
+                status: crRes.value.status,
+                itemsCount: crRes.value.items.length,
+                note: `IC triangulation query: ${extraQuery}`,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: `crossref_ic_triangulation_iter${iteration}`,
+                category: 'academic_research',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `CrossRef triangulation error: ${crRes.reason instanceof Error ? crRes.reason.message : String(crRes.reason)}`,
+              });
+            }
+            if (exaRes.status === 'fulfilled') {
+              state.rawSources.push(...exaRes.value.items);
+              newItemsCount += exaRes.value.items.length;
+              state.adapterLogs.push({
+                adapter: `exa_ic_triangulation_iter${iteration}`,
+                category: 'academic_research',
+                status: exaRes.value.status,
+                itemsCount: exaRes.value.items.length,
+                note: exaRes.value.note,
+              });
+            } else {
+              state.adapterLogs.push({
+                adapter: `exa_ic_triangulation_iter${iteration}`,
+                category: 'academic_research',
+                status: 'degraded',
+                itemsCount: 0,
+                note: `Exa triangulation error: ${exaRes.reason instanceof Error ? exaRes.reason.message : String(exaRes.reason)}`,
+              });
+            }
           } else {
             state.adapterLogs.push({
-              adapter: `crossref_ic_triangulation_iter${iteration}`,
+              adapter: `ic_triangulation_wave_iter${iteration}`,
               category: 'academic_research',
               status: 'degraded',
               itemsCount: 0,
-              note: `CrossRef triangulation error: ${crRes.reason instanceof Error ? crRes.reason.message : String(crRes.reason)}`,
-            });
-          }
-          if (exaRes.status === 'fulfilled') {
-            state.rawSources.push(...exaRes.value.items);
-            newItemsCount += exaRes.value.items.length;
-            state.adapterLogs.push({
-              adapter: `exa_ic_triangulation_iter${iteration}`,
-              category: 'academic_research',
-              status: exaRes.value.status,
-              itemsCount: exaRes.value.items.length,
-              note: exaRes.value.note,
-            });
-          } else {
-            state.adapterLogs.push({
-              adapter: `exa_ic_triangulation_iter${iteration}`,
-              category: 'academic_research',
-              status: 'degraded',
-              itemsCount: 0,
-              note: `Exa triangulation error: ${exaRes.reason instanceof Error ? exaRes.reason.message : String(exaRes.reason)}`,
+              note: `Harvest cap (${harvestCapMs}ms) reached before IC triangulation wave settled.`,
             });
           }
         }
@@ -1551,21 +1915,22 @@ export async function executeResearchLoopV4(params: {
         ]
       );
       await persistRetrievedSources(params.principal, deduplication.allItemsTagged);
-      await runBoundedBatch(deduplication.canonicalItems.slice(0, 20), 5, (src) =>
-        upsertEvidenceGraphNode(params.principal!, {
-          id: `egn_${src.id}`,
-          entityScopeId: plan.planId,
-          nodeType: 'source',
-          label: src.title.slice(0, 140),
-          content: src.excerpt,
-          epistemicClass: src.epistemicClass,
-          verificationStatus: src.verificationStatus,
-          sourceId: src.id,
-          sourceDate: src.publishedDate,
-          reliabilityScore: src.reliabilityScore,
-          metadata: { url: src.url, category: src.category, publisher: src.publisher },
-        })
-      );
+      const canonicalSourceNodes = deduplication.canonicalItems.slice(0, 20).map((src) => ({
+        id: `egn_${src.id}`,
+        entityScopeId: plan.planId,
+        nodeType: 'source' as const,
+        label: src.title.slice(0, 140),
+        content: src.excerpt,
+        epistemicClass: src.epistemicClass,
+        verificationStatus: src.verificationStatus,
+        sourceId: src.id,
+        sourceDate: src.publishedDate,
+        reliabilityScore: src.reliabilityScore,
+        metadata: { url: src.url, category: src.category, publisher: src.publisher },
+      }));
+      if (canonicalSourceNodes.length > 0) {
+        await upsertEvidenceGraphBatch(params.principal, canonicalSourceNodes, []);
+      }
     } catch {
       // Non-fatal persistence safeguard when running pure in-memory unit checks
     }

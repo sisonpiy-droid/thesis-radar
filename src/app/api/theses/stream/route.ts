@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolvePrincipal } from '@/lib/platform/auth';
+import { loadAgentRunForPrincipal } from '@/lib/platform/controlPlane';
 import { getStorageDurabilityMeta } from '@/lib/platform/db';
 import { checkRateLimit, extractClientKey } from '@/lib/platform/rateLimit';
 import { hasRoleAtLeast, insertSingleAuditLogRow } from '@/lib/platform/store';
@@ -7,6 +8,7 @@ import type { StorageDurabilityMeta } from '@/lib/platform/types';
 import {
   ensureThesisHandlersRegistered,
   generateAutonomousThesis,
+  resumeAutonomousThesis,
   type GenerateThesisInput,
   type ThesisProgressEvent,
 } from '@/lib/radar/thesisGenerator';
@@ -16,7 +18,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const HEARTBEAT_INTERVAL_MS = 8_000;
 const IN_FLIGHT_JOB_TTL_MS = 90_000;
 const inFlightStreamJobs = new Map<string, { startedAt: number; runId?: string; industry: string }>();
 
@@ -85,7 +87,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: Partial<GenerateThesisInput>;
+  let body: Partial<GenerateThesisInput> & { resumeRunId?: string; forceNewRun?: boolean };
   try {
     const parsed: unknown = await req.json();
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -94,13 +96,14 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    body = parsed as Partial<GenerateThesisInput>;
+    body = parsed as Partial<GenerateThesisInput> & { resumeRunId?: string; forceNewRun?: boolean };
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
+  const resumeRunId = typeof body.resumeRunId === 'string' ? body.resumeRunId.trim() : '';
   const industry = (body.industry ?? '').trim();
-  if (!industry) {
+  if (!resumeRunId && !industry) {
     return NextResponse.json(
       { error: 'industry is required to generate a streaming autonomous investment thesis.' },
       { status: 400 }
@@ -124,22 +127,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // In-flight deduplication guard: prevents duplicate 7-agent runs when navigating away & returning
-  pruneInFlightStreamJobs();
-  const dedupKey = `${principal.orgId}::${industry.toLowerCase()}::${(body.subSector ?? '').trim().toLowerCase()}::${(body.geography ?? 'India').trim().toLowerCase()}::${body.researchMode ?? 'deep_research'}`;
-  const existingInFlight = inFlightStreamJobs.get(dedupKey);
-  if (existingInFlight && !((body as { forceNewRun?: boolean }).forceNewRun === true)) {
-    return NextResponse.json(
-      {
-        error: `A research run for "${existingInFlight.industry}" is already in progress. Return to the active job instead of creating a duplicate run.`,
-        code: 'JOB_ALREADY_RUNNING',
-        runId: existingInFlight.runId,
-        startedAt: new Date(existingInFlight.startedAt).toISOString(),
-      },
-      { status: 409 }
-    );
+  let dedupKey: string | null = null;
+  if (resumeRunId) {
+    // Validate checkpointed run existence + tenant/room ACL BEFORE opening a 200 NDJSON stream
+    const existingRun = await loadAgentRunForPrincipal(principal, resumeRunId);
+    if (!existingRun) {
+      return NextResponse.json(
+        { error: 'Research run not found or access denied.', code: 'RUN_NOT_FOUND' },
+        { status: 404 }
+      );
+    }
+  } else {
+    // In-flight deduplication guard: prevents duplicate 7-agent runs when navigating away & returning
+    pruneInFlightStreamJobs();
+    dedupKey = `${principal.orgId}::${industry.toLowerCase()}::${(body.subSector ?? '').trim().toLowerCase()}::${(body.geography ?? 'India').trim().toLowerCase()}::${body.researchMode ?? 'deep_research'}`;
+    const existingInFlight = inFlightStreamJobs.get(dedupKey);
+    if (existingInFlight && !(body.forceNewRun === true)) {
+      return NextResponse.json(
+        {
+          error: `A research run for "${existingInFlight.industry}" is already in progress. Return to the active job instead of creating a duplicate run.`,
+          code: 'JOB_ALREADY_RUNNING',
+          runId: existingInFlight.runId,
+          startedAt: new Date(existingInFlight.startedAt).toISOString(),
+        },
+        { status: 409 }
+      );
+    }
+    inFlightStreamJobs.set(dedupKey, { startedAt: Date.now(), industry });
   }
-  inFlightStreamJobs.set(dedupKey, { startedAt: Date.now(), industry });
 
   const resolvedFundDna = body.fundDnaMandate ?? body.fundDna;
   const encoder = new TextEncoder();
@@ -151,7 +166,7 @@ export async function POST(req: NextRequest) {
       let terminalEmitted = false;
       let streamClosed = false;
 
-      let activeRunId: string | undefined;
+      let activeRunId: string | undefined = resumeRunId || undefined;
       let lastStepIndex = -1;
       let lastStepId: string | undefined;
       let lastStepLabel: string | undefined;
@@ -196,6 +211,10 @@ export async function POST(req: NextRequest) {
         const now = Date.now();
         if ('runId' in event && event.runId) {
           activeRunId = event.runId;
+          if (dedupKey) {
+            const job = inFlightStreamJobs.get(dedupKey);
+            if (job && !job.runId) job.runId = event.runId;
+          }
         }
 
         if (event.type === 'step_started') {
@@ -266,9 +285,10 @@ export async function POST(req: NextRequest) {
             resourceType: 'thesis_document',
             resourceId: event.thesis.id,
             details: {
-              industry,
+              industry: event.thesis.industry || industry,
               geography: event.thesis.geography,
               runId: event.runId,
+              resumed: Boolean(resumeRunId),
               durable: storageDurability.durable,
             },
           }).catch(() => {});
@@ -301,39 +321,50 @@ export async function POST(req: NextRequest) {
       };
 
       try {
-        await generateAutonomousThesis(
-          principal,
-          {
-            industry,
-            subSector: body.subSector,
-            geography: body.geography,
-            businessModelArchetype: body.businessModelArchetype,
-            currency: body.currency,
-            researchMode: body.researchMode,
-            fundParameters: body.fundParameters,
-            fundDna: resolvedFundDna,
-            fundDnaMandate: resolvedFundDna,
-            rubric: body.rubric,
-            targetUrls: body.targetUrls,
-            rssFeedUrls: body.rssFeedUrls,
-            seedCompaniesCsv: body.seedCompaniesCsv,
-            seedCompaniesJson: body.seedCompaniesJson,
-            userAssumptions: body.userAssumptions,
-            explicitScenarioAssumptions: body.explicitScenarioAssumptions,
-            enableLivePublicDiscovery: body.enableLivePublicDiscovery,
-            primaryContextNotes: body.primaryContextNotes,
-            disableLiveLlm: body.disableLiveLlm,
-            seed: body.seed,
-          },
-          { onProgress: emit }
-        );
+        const deadlineAtMs = Date.now() + 46_000;
+        if (resumeRunId) {
+          await resumeAutonomousThesis(principal, resumeRunId, {
+            onProgress: emit,
+            deadlineAtMs,
+          });
+        } else {
+          await generateAutonomousThesis(
+            principal,
+            {
+              industry,
+              subSector: body.subSector,
+              geography: body.geography,
+              businessModelArchetype: body.businessModelArchetype,
+              currency: body.currency,
+              researchMode: body.researchMode,
+              fundParameters: body.fundParameters,
+              fundDna: resolvedFundDna,
+              fundDnaMandate: resolvedFundDna,
+              rubric: body.rubric,
+              targetUrls: body.targetUrls,
+              rssFeedUrls: body.rssFeedUrls,
+              seedCompaniesCsv: body.seedCompaniesCsv,
+              seedCompaniesJson: body.seedCompaniesJson,
+              userAssumptions: body.userAssumptions,
+              explicitScenarioAssumptions: body.explicitScenarioAssumptions,
+              enableLivePublicDiscovery: body.enableLivePublicDiscovery,
+              primaryContextNotes: body.primaryContextNotes,
+              disableLiveLlm: body.disableLiveLlm,
+              seed: body.seed,
+            },
+            { onProgress: emit, deadlineAtMs }
+          );
+        }
       } catch (err) {
         if (!terminalEmitted && !streamClosed) {
           terminalEmitted = true;
+          const errMessage =
+            err instanceof Error ? err.message : 'Streaming thesis generation failed.';
+          const isNotFound = errMessage.startsWith('RUN_NOT_FOUND:');
           enqueueLine({
             type: 'error',
-            error: err instanceof Error ? err.message : 'Streaming thesis generation failed.',
-            code: 'STREAM_EXECUTION_ERROR',
+            error: errMessage,
+            code: isNotFound ? 'RUN_NOT_FOUND' : 'STREAM_EXECUTION_ERROR',
             recoverable: true,
             runId: activeRunId,
             lastStepIndex,
@@ -344,7 +375,9 @@ export async function POST(req: NextRequest) {
           });
         }
       } finally {
-        inFlightStreamJobs.delete(dedupKey);
+        if (dedupKey) {
+          inFlightStreamJobs.delete(dedupKey);
+        }
         clearInterval(heartbeatTimer);
         req.signal?.removeEventListener('abort', onAbort);
         if (!streamClosed) {

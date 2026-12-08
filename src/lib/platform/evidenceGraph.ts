@@ -512,6 +512,186 @@ export async function linkEvidenceGraphNodes(
   };
 }
 
+export interface BatchEvidenceGraphNodeInput {
+  id?: string;
+  entityScopeId?: string;
+  restrictedRoomId?: string;
+  nodeType: EvidenceGraphNodeType;
+  label: string;
+  content: string;
+  epistemicClass: EpistemicClassV4;
+  extractionAccuracy?: ExtractionAccuracy;
+  verificationStatus?: VerificationStatus;
+  sourceId?: string;
+  documentLocation?: string;
+  sourceDate?: string;
+  reliabilityScore?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BatchEvidenceGraphEdgeInput {
+  fromNodeId: string;
+  toNodeId: string;
+  edgeType: EvidenceGraphEdgeType;
+  weight?: number;
+  rationale?: string;
+}
+
+export async function upsertEvidenceGraphBatch(
+  principal: RequestPrincipal,
+  nodes: BatchEvidenceGraphNodeInput[],
+  edges: BatchEvidenceGraphEdgeInput[]
+): Promise<{ nodes: EvidenceGraphNode[]; edgesCreated: number }> {
+  const now = new Date().toISOString();
+
+  // Deduplicate nodes by id (keep last) using identical defaults as upsertEvidenceGraphNode
+  const dedupedNodeMap = new Map<string, EvidenceGraphNode>();
+  for (const input of nodes) {
+    const id = input.id?.trim() || `egn_${crypto.randomBytes(6).toString('hex')}`;
+    const node: EvidenceGraphNode = {
+      id,
+      orgId: principal.orgId,
+      entityScopeId: input.entityScopeId,
+      restrictedRoomId: input.restrictedRoomId,
+      nodeType: input.nodeType,
+      label: input.label.trim(),
+      content: input.content.trim(),
+      epistemicClass: input.epistemicClass,
+      extractionAccuracy: input.extractionAccuracy ?? 'not_applicable',
+      verificationStatus:
+        input.verificationStatus ??
+        (input.epistemicClass === 'independently_verified_fact'
+          ? 'independently_verified'
+          : input.epistemicClass === 'unknown_information'
+            ? 'unknown'
+            : 'unverified_extracted'),
+      sourceId: input.sourceId,
+      documentLocation: input.documentLocation,
+      sourceDate: input.sourceDate,
+      retrievedAt: now,
+      reliabilityScore: Math.max(0, Math.min(100, Math.round(input.reliabilityScore ?? 60))),
+      version: 1,
+      metadata: input.metadata ?? {},
+      createdBy: principal.email,
+      createdAt: now,
+      updatedAt: now,
+    };
+    dedupedNodeMap.set(node.id, node);
+  }
+  const dedupedNodes = Array.from(dedupedNodeMap.values());
+
+  // Deduplicate edges by (fromNodeId, toNodeId, edgeType) (keep last)
+  const dedupedEdgeMap = new Map<string, BatchEvidenceGraphEdgeInput>();
+  for (const edge of edges) {
+    const key = `${edge.fromNodeId}::${edge.toNodeId}::${edge.edgeType}`;
+    dedupedEdgeMap.set(key, edge);
+  }
+  const dedupedEdges = Array.from(dedupedEdgeMap.values());
+
+  if (dedupedNodes.length === 0 && dedupedEdges.length === 0) {
+    return { nodes: [], edgesCreated: 0 };
+  }
+
+  const db = await getRelationalDb();
+  const NODE_CHUNK_SIZE = 40; // 40 * 21 = 840 params (safe for both PostgreSQL & SQLite)
+  const EDGE_CHUNK_SIZE = 60; // 60 * 9 = 540 params (safe for both PostgreSQL & SQLite)
+
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < dedupedNodes.length; i += NODE_CHUNK_SIZE) {
+      const chunk = dedupedNodes.slice(i, i + NODE_CHUNK_SIZE);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+      for (let rowIdx = 0; rowIdx < chunk.length; rowIdx++) {
+        const node = chunk[rowIdx];
+        const base = rowIdx * 21;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16},$${base + 17},$${base + 18},$${base + 19},$${base + 20},$${base + 21})`
+        );
+        values.push(
+          node.id,
+          node.orgId,
+          node.entityScopeId ?? null,
+          node.restrictedRoomId ?? null,
+          node.nodeType,
+          node.label,
+          node.content,
+          node.epistemicClass,
+          node.extractionAccuracy,
+          node.verificationStatus,
+          node.sourceId ?? null,
+          node.documentLocation ?? null,
+          node.sourceDate ?? null,
+          node.retrievedAt,
+          node.reliabilityScore,
+          node.version,
+          null,
+          JSON.stringify(node.metadata),
+          node.createdBy,
+          node.createdAt,
+          node.updatedAt
+        );
+      }
+      await tx.query(
+        `INSERT INTO evidence_graph_nodes (
+          id, org_id, entity_scope_id, restricted_room_id, node_type, label, content,
+          epistemic_class, extraction_accuracy, verification_status, source_id,
+          document_location, source_date, retrieved_at, reliability_score, version,
+          superseded_by, metadata_json, created_by, created_at, updated_at
+        ) VALUES ${placeholders.join(', ')}
+        ON CONFLICT (id) DO UPDATE SET
+          label = excluded.label,
+          content = excluded.content,
+          epistemic_class = excluded.epistemic_class,
+          extraction_accuracy = excluded.extraction_accuracy,
+          verification_status = excluded.verification_status,
+          document_location = excluded.document_location,
+          reliability_score = excluded.reliability_score,
+          metadata_json = excluded.metadata_json,
+          updated_at = excluded.updated_at`,
+        values
+      );
+    }
+
+    for (let i = 0; i < dedupedEdges.length; i += EDGE_CHUNK_SIZE) {
+      const chunk = dedupedEdges.slice(i, i + EDGE_CHUNK_SIZE);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+      for (let rowIdx = 0; rowIdx < chunk.length; rowIdx++) {
+        const edge = chunk[rowIdx];
+        const base = rowIdx * 9;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9})`
+        );
+        values.push(
+          `ege_${crypto.randomBytes(6).toString('hex')}`,
+          principal.orgId,
+          edge.fromNodeId,
+          edge.toNodeId,
+          edge.edgeType,
+          edge.weight ?? 1.0,
+          edge.rationale ?? '',
+          principal.email,
+          now
+        );
+      }
+      await tx.query(
+        `INSERT INTO evidence_graph_edges (
+          id, org_id, from_node_id, to_node_id, edge_type, weight, rationale, created_by, created_at
+        ) VALUES ${placeholders.join(', ')}
+        ON CONFLICT (org_id, from_node_id, to_node_id, edge_type) DO UPDATE SET
+          weight = excluded.weight,
+          rationale = excluded.rationale`,
+        values
+      );
+    }
+  });
+
+  return {
+    nodes: dedupedNodes,
+    edgesCreated: dedupedEdges.length,
+  };
+}
+
 export async function queryEvidenceGraph(
   principal: RequestPrincipal,
   filter?: {

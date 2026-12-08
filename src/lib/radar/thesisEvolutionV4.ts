@@ -15,7 +15,10 @@ import {
   linkEvidenceGraphNodes,
   propagateEvidenceChange,
   queryEvidenceGraph,
+  upsertEvidenceGraphBatch,
   upsertEvidenceGraphNode,
+  type BatchEvidenceGraphEdgeInput,
+  type BatchEvidenceGraphNodeInput,
   type EpistemicClassV4,
   type EvidenceGraphEdgeType,
   type RevisionProposal,
@@ -68,116 +71,109 @@ export async function seedThesisEvidenceGraph(
   modelInputNodeIds: string[];
   edgesCreated: number;
 }> {
-  const recNode = await upsertEvidenceGraphNode(principal, {
-    id: `egn_rec_${thesis.id}`,
-    entityScopeId: thesis.id,
-    nodeType: 'recommendation',
-    label: `Thesis Recommendation (${thesis.industry})`,
-    content: thesis.executiveSummary.revisedAnswer.slice(0, 450),
-    epistemicClass: 'analytical_inference',
-    reliabilityScore: 75,
-    metadata: {
-      version: thesis.version,
-      investabilityVerdict: thesis.investabilityVerdict ?? 'investable_conditional',
+  const recommendationNodeId = `egn_rec_${thesis.id}`;
+  const nodeInputs: BatchEvidenceGraphNodeInput[] = [
+    {
+      id: recommendationNodeId,
+      entityScopeId: thesis.id,
+      nodeType: 'recommendation',
+      label: `Thesis Recommendation (${thesis.industry})`,
+      content: thesis.executiveSummary.revisedAnswer.slice(0, 450),
+      epistemicClass: 'analytical_inference',
+      reliabilityScore: 75,
+      metadata: {
+        version: thesis.version,
+        investabilityVerdict: thesis.investabilityVerdict ?? 'investable_conditional',
+      },
     },
-  });
+  ];
 
-  const modelInputNodeIds: string[] = [];
-  const hypothesisNodeIds: string[] = [];
-  let edgesCreated = 0;
-
-  // Seed compiled model input nodes in parallel
+  // Collect compiled model input nodes (up to 10)
   const inputsToSeed = (thesis.v4CompiledModel?.inputs ?? []).slice(0, 10);
-  const seededInputNodes = await Promise.all(
-    inputsToSeed.map((inp) =>
-      upsertEvidenceGraphNode(principal, {
-        id: `egn_in_${thesis.id}_${inp.variableName}`,
-        entityScopeId: thesis.id,
-        nodeType: 'financial_input',
-        label: `${inp.label} (${inp.variableName})`,
-        content:
-          inp.numericValue !== null
-            ? `${inp.variableName} = ${inp.numericValue} ${inp.unit} (${inp.assumptionStatus}, source: ${inp.source})`
-            : `${inp.variableName} = UNKNOWN (${inp.source})`,
-        epistemicClass: inp.epistemicClass,
-        reliabilityScore: inp.confidence,
-        metadata: {
-          variableName: inp.variableName,
-          numericValue: inp.numericValue,
-          assumptionStatus: inp.assumptionStatus,
-        },
-      })
-    )
-  );
-  modelInputNodeIds.push(...seededInputNodes.map((n) => n.id));
+  const modelInputNodeIds: string[] = [];
+  for (const inp of inputsToSeed) {
+    const inputNodeId = `egn_in_${thesis.id}_${inp.variableName}`;
+    modelInputNodeIds.push(inputNodeId);
+    nodeInputs.push({
+      id: inputNodeId,
+      entityScopeId: thesis.id,
+      nodeType: 'financial_input',
+      label: `${inp.label} (${inp.variableName})`,
+      content:
+        inp.numericValue !== null
+          ? `${inp.variableName} = ${inp.numericValue} ${inp.unit} (${inp.assumptionStatus}, source: ${inp.source})`
+          : `${inp.variableName} = UNKNOWN (${inp.source})`,
+      epistemicClass: inp.epistemicClass,
+      reliabilityScore: inp.confidence,
+      metadata: {
+        variableName: inp.variableName,
+        numericValue: inp.numericValue,
+        assumptionStatus: inp.assumptionStatus,
+      },
+    });
+  }
 
-  // Seed core hypotheses in parallel
+  // Collect core hypothesis nodes
   const hyps = thesis.v4ResearchPlan?.initialHypotheses ?? [
     {
       id: 'hyp_core',
       statement: thesis.centralThesis.nonConsensusView.headline,
-      falsificationCondition: thesis.centralThesis.falsificationConditions[0] || 'Falsified if unit economics fail.',
+      falsificationCondition:
+        thesis.centralThesis.falsificationConditions[0] || 'Falsified if unit economics fail.',
       requiredEvidence: 'Primary diligence',
     },
   ];
-  const seededHypNodes = await Promise.all(
-    hyps.map((h) =>
-      upsertEvidenceGraphNode(principal, {
-        id: `egn_hyp_${thesis.id}_${h.id}`,
-        entityScopeId: thesis.id,
-        nodeType: 'hypothesis',
-        label: `Hypothesis ${h.id}: ${h.statement.slice(0, 90)}`,
-        content: `${h.statement} | Falsification: ${h.falsificationCondition}`,
-        epistemicClass: 'analytical_inference',
-        reliabilityScore: 60,
-        metadata: { hypothesisId: h.id, falsificationCondition: h.falsificationCondition },
-      })
-    )
-  );
-  hypothesisNodeIds.push(...seededHypNodes.map((n) => n.id));
-
-  // Create dependency & support edges in bounded parallel batches
-  const edgeTasks: Array<() => Promise<unknown>> = [];
-  for (let i = 0; i < seededInputNodes.length; i++) {
-    const inpNode = seededInputNodes[i];
-    const inp = inputsToSeed[i];
-    edgeTasks.push(() =>
-      linkEvidenceGraphNodes(principal, {
-        fromNodeId: recNode.id,
-        toNodeId: inpNode.id,
-        edgeType: 'depends_on',
-        rationale: `Thesis financial model & conviction depend on ${inp.variableName}.`,
-      })
-    );
+  const hypothesisNodeIds: string[] = [];
+  for (const h of hyps) {
+    const hypNodeId = `egn_hyp_${thesis.id}_${h.id}`;
+    hypothesisNodeIds.push(hypNodeId);
+    nodeInputs.push({
+      id: hypNodeId,
+      entityScopeId: thesis.id,
+      nodeType: 'hypothesis',
+      label: `Hypothesis ${h.id}: ${h.statement.slice(0, 90)}`,
+      content: `${h.statement} | Falsification: ${h.falsificationCondition}`,
+      epistemicClass: 'analytical_inference',
+      reliabilityScore: 60,
+      metadata: { hypothesisId: h.id, falsificationCondition: h.falsificationCondition },
+    });
   }
-  for (const hypNode of seededHypNodes) {
-    edgeTasks.push(() =>
-      linkEvidenceGraphNodes(principal, {
-        fromNodeId: hypNode.id,
-        toNodeId: recNode.id,
-        edgeType: 'supports',
-        rationale: 'Core investment thesis pillar supporting recommendation.',
-      })
-    );
-    for (const inputId of modelInputNodeIds.slice(0, 4)) {
-      edgeTasks.push(() =>
-        linkEvidenceGraphNodes(principal, {
-          fromNodeId: hypNode.id,
-          toNodeId: inputId,
-          edgeType: 'depends_on',
-          rationale: 'Hypothesis quantitative validation depends on compiled model input.',
-        })
-      );
+
+  // Collect dependency & support edges in memory
+  const edgeInputs: BatchEvidenceGraphEdgeInput[] = [];
+  for (let i = 0; i < inputsToSeed.length; i++) {
+    const inp = inputsToSeed[i];
+    const inpNodeId = modelInputNodeIds[i];
+    edgeInputs.push({
+      fromNodeId: recommendationNodeId,
+      toNodeId: inpNodeId,
+      edgeType: 'depends_on',
+      rationale: `Thesis financial model & conviction depend on ${inp.variableName}.`,
+    });
+  }
+  const topModelInputIds = modelInputNodeIds.slice(0, 4);
+  for (const hypNodeId of hypothesisNodeIds) {
+    edgeInputs.push({
+      fromNodeId: hypNodeId,
+      toNodeId: recommendationNodeId,
+      edgeType: 'supports',
+      rationale: 'Core investment thesis pillar supporting recommendation.',
+    });
+    for (const inputId of topModelInputIds) {
+      edgeInputs.push({
+        fromNodeId: hypNodeId,
+        toNodeId: inputId,
+        edgeType: 'depends_on',
+        rationale: 'Hypothesis quantitative validation depends on compiled model input.',
+      });
     }
   }
-  for (let i = 0; i < edgeTasks.length; i += 8) {
-    await Promise.all(edgeTasks.slice(i, i + 8).map((fn) => fn()));
-  }
-  edgesCreated = edgeTasks.length;
+
+  const { edgesCreated } = await upsertEvidenceGraphBatch(principal, nodeInputs, edgeInputs);
 
   return {
     thesisId: thesis.id,
-    recommendationNodeId: recNode.id,
+    recommendationNodeId,
     hypothesisNodeIds,
     modelInputNodeIds,
     edgesCreated,

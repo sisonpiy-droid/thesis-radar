@@ -271,6 +271,8 @@ interface LiveAgentStepState {
   metrics?: Record<string, string | number | boolean | null>;
 }
 
+const MAX_AUTO_RESUME_HOPS = 3;
+
 export function HomeWorkspaceView({
   orgId,
   orgTheses,
@@ -355,15 +357,22 @@ export function HomeWorkspaceView({
   }, [isStreaming]);
 
   const runResearchStream = useCallback(
-    async (params: { query: string; geography: string; depth: ResearchModeV4 }) => {
+    async (params: {
+      query: string;
+      geography: string;
+      depth: ResearchModeV4;
+      resumeRunId?: string;
+    }) => {
       const trimmed = params.query.trim();
-      if (!trimmed || isStreaming) return;
+      if ((!trimmed && !params.resumeRunId) || isStreaming) return;
 
-      lastRunParamsRef.current = {
-        query: trimmed,
-        geography: params.geography,
-        depth: params.depth,
-      };
+      if (trimmed) {
+        lastRunParamsRef.current = {
+          query: trimmed,
+          geography: params.geography,
+          depth: params.depth,
+        };
+      }
       setEmptyHint(false);
 
       const geoMeta =
@@ -377,155 +386,292 @@ export function HomeWorkspaceView({
       setNowTickMs(startTime);
       setStreamError(null);
       setCompletedThesis(null);
-      setStreamRunId(null);
+      setStreamRunId(params.resumeRunId ?? null);
       setShowPartialSteps(true);
-      setAgentSteps(
-        SEVEN_AGENTS.map((a) => ({
+      setAgentSteps((prev) => {
+        if (params.resumeRunId && prev.length > 0) {
+          return prev.map((s) =>
+            s.status === 'completed'
+              ? s
+              : { ...s, status: 'pending' as const }
+          );
+        }
+        return SEVEN_AGENTS.map((a) => ({
           stepIndex: a.stepIndex,
           stepId: a.stepId,
           label: a.label,
-          status: 'pending',
+          status: 'pending' as const,
           detail: a.role,
-        }))
-      );
+        }));
+      });
 
+      let latestRunId: string | null = params.resumeRunId ?? null;
       let receivedTerminal = false;
+      let fatalHttpError = false;
+      let lastErrorMessage: string | null = null;
+
+      const markCalmCheckpointContinuation = (runId: string) => {
+        const checkpointDetail = `Continuing from saved checkpoint (run ${runId})...`;
+        setAgentSteps((prev) => {
+          const runningIdx = prev.findIndex((s) => s.status === 'running');
+          const targetIdx =
+            runningIdx >= 0 ? runningIdx : prev.findIndex((s) => s.status !== 'completed');
+          if (targetIdx < 0) return prev;
+          return prev.map((s, idx) =>
+            idx === targetIdx
+              ? { ...s, status: 'running', detail: checkpointDetail, summary: undefined }
+              : s
+          );
+        });
+      };
+
+      const deliverCompletedThesis = (doc: ThesisDocument) => {
+        receivedTerminal = true;
+        setAgentSteps((prev) =>
+          prev.map((s) =>
+            s.status === 'completed'
+              ? s
+              : {
+                  ...s,
+                  status: 'completed',
+                  durationMs: doc.v5Telemetry?.stepDurationsMs?.[s.stepId] ?? s.durationMs ?? 0,
+                }
+          )
+        );
+        setCompletedThesis(doc);
+        setStreamCompleteTick((n) => n + 1);
+        setIsStreaming(false);
+        if (onThesisCreatedFromStream) {
+          onThesisCreatedFromStream(doc);
+        } else {
+          onOpenThesis(doc.id);
+        }
+      };
 
       try {
         const sauceMandate = isSauceActive ? buildSauceFundDnaMandate() : undefined;
-        const res = await fetch('/api/theses/stream', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            industry: trimmed,
-            geography: geoMeta.value,
-            currency: geoMeta.currency,
-            researchMode: params.depth,
-            enableLivePublicDiscovery: true,
-            ...(sauceMandate
-              ? {
-                  businessModelArchetype: 'consumer_repeat_cpg',
-                  fundDna: sauceMandate,
-                  fundDnaMandate: sauceMandate,
+
+        for (let hop = 0; hop <= MAX_AUTO_RESUME_HOPS; hop += 1) {
+          if (receivedTerminal || fatalHttpError || controller.signal.aborted) break;
+
+          const isResumeHop = hop > 0 || Boolean(params.resumeRunId);
+          const requestBody =
+            isResumeHop && latestRunId
+              ? { resumeRunId: latestRunId }
+              : {
+                  industry: trimmed,
+                  geography: geoMeta.value,
+                  currency: geoMeta.currency,
+                  researchMode: params.depth,
+                  enableLivePublicDiscovery: true,
+                  ...(sauceMandate
+                    ? {
+                        businessModelArchetype: 'consumer_repeat_cpg',
+                        fundDna: sauceMandate,
+                        fundDnaMandate: sauceMandate,
+                      }
+                    : {}),
+                };
+
+          try {
+            const res = await fetch('/api/theses/stream', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(requestBody),
+              signal: controller.signal,
+            });
+
+            if (!res.ok) {
+              let errText = `Research stream failed (HTTP ${res.status}).`;
+              try {
+                const errJson = (await res.json()) as { error?: string };
+                if (errJson?.error) errText = errJson.error;
+              } catch {
+                // Non-JSON error body
+              }
+              lastErrorMessage = errText;
+
+              if (res.status === 404 && isResumeHop) {
+                latestRunId = null;
+                setStreamRunId(null);
+                fatalHttpError = true;
+                break;
+              }
+              if (res.status >= 400 && res.status < 500) {
+                fatalHttpError = true;
+                break;
+              }
+              if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+                markCalmCheckpointContinuation(latestRunId);
+                continue;
+              }
+              break;
+            }
+
+            if (!res.body) {
+              lastErrorMessage = 'Streaming response body unavailable in this browser.';
+              break;
+            }
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            const processEvent = (ev: ThesisProgressEvent) => {
+              const eventNow = Date.now();
+              if ('runId' in ev && typeof ev.runId === 'string' && ev.runId) {
+                latestRunId = ev.runId;
+                setStreamRunId(ev.runId);
+              }
+
+              if (ev.type === 'start') {
+                if (Array.isArray(ev.steps) && ev.steps.length > 0) {
+                  setAgentSteps((prev) => {
+                    const prevById = new Map(prev.map((s) => [s.stepId, s]));
+                    const prevByIdx = new Map(prev.map((s) => [s.stepIndex, s]));
+                    return ev.steps.map((st) => {
+                      const existing = prevById.get(st.stepId) ?? prevByIdx.get(st.stepIndex);
+                      if (existing && existing.status === 'completed') {
+                        return existing;
+                      }
+                      return {
+                        stepIndex: st.stepIndex,
+                        stepId: st.stepId,
+                        label: st.label,
+                        status: 'pending',
+                        detail: st.detail,
+                      };
+                    });
+                  });
                 }
-              : {}),
-          }),
-          signal: controller.signal,
-        });
+              } else if (ev.type === 'step_started') {
+                setAgentSteps((prev) =>
+                  prev.map((s) =>
+                    s.stepIndex === ev.stepIndex || s.stepId === ev.stepId
+                      ? s.status === 'completed'
+                        ? s
+                        : { ...s, status: 'running', detail: ev.detail, startedAtMs: eventNow }
+                      : s
+                  )
+                );
+              } else if (ev.type === 'step_completed') {
+                setAgentSteps((prev) =>
+                  prev.map((s) =>
+                    s.stepIndex === ev.stepIndex || s.stepId === ev.stepId
+                      ? {
+                          ...s,
+                          status: ev.status === 'failed' ? 'failed' : 'completed',
+                          summary: ev.summary,
+                          durationMs: ev.durationMs,
+                          metrics: ev.metrics,
+                        }
+                      : s
+                  )
+                );
+              } else if (ev.type === 'complete') {
+                deliverCompletedThesis(ev.thesis);
+              } else if (ev.type === 'error') {
+                receivedTerminal = true;
+                setStreamError(ev.error || 'Research stream terminated with an error.');
+                setIsStreaming(false);
+              }
+            };
 
-        if (!res.ok) {
-          let errText = `Research stream failed (HTTP ${res.status}).`;
-          try {
-            const errJson = (await res.json()) as { error?: string };
-            if (errJson?.error) errText = errJson.error;
-          } catch {
-            // Non-JSON error body
-          }
-          setStreamError(errText);
-          setIsStreaming(false);
-          return;
-        }
-
-        if (!res.body) {
-          setStreamError('Streaming response body unavailable in this browser.');
-          setIsStreaming(false);
-          return;
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        const processEvent = (ev: ThesisProgressEvent) => {
-          const eventNow = Date.now();
-          if (ev.type === 'start') {
-            setStreamRunId(ev.runId);
-            if (Array.isArray(ev.steps) && ev.steps.length > 0) {
-              setAgentSteps(
-                ev.steps.map((st) => ({
-                  stepIndex: st.stepIndex,
-                  stepId: st.stepId,
-                  label: st.label,
-                  status: 'pending',
-                  detail: st.detail,
-                }))
-              );
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() ?? '';
+              for (const rawLine of lines) {
+                const trimmedLine = rawLine.trim();
+                if (!trimmedLine) continue;
+                try {
+                  const parsed = JSON.parse(trimmedLine) as ThesisProgressEvent;
+                  processEvent(parsed);
+                } catch {
+                  // Skip malformed chunk
+                }
+              }
             }
-          } else if (ev.type === 'step_started') {
-            setAgentSteps((prev) =>
-              prev.map((s) =>
-                s.stepIndex === ev.stepIndex || s.stepId === ev.stepId
-                  ? { ...s, status: 'running', detail: ev.detail, startedAtMs: eventNow }
-                  : s
-              )
-            );
-          } else if (ev.type === 'step_completed') {
-            setAgentSteps((prev) =>
-              prev.map((s) =>
-                s.stepIndex === ev.stepIndex || s.stepId === ev.stepId
-                  ? {
-                      ...s,
-                      status: ev.status === 'failed' ? 'failed' : 'completed',
-                      summary: ev.summary,
-                      durationMs: ev.durationMs,
-                      metrics: ev.metrics,
-                    }
-                  : s
-              )
-            );
-          } else if (ev.type === 'complete') {
-            receivedTerminal = true;
-            setCompletedThesis(ev.thesis);
-            setStreamCompleteTick((n) => n + 1);
-            setIsStreaming(false);
-            if (onThesisCreatedFromStream) {
-              onThesisCreatedFromStream(ev.thesis);
+
+            if (buffer.trim()) {
+              try {
+                const parsed = JSON.parse(buffer.trim()) as ThesisProgressEvent;
+                processEvent(parsed);
+              } catch {
+                // Ignore trailing noise
+              }
+            }
+
+            if (receivedTerminal || controller.signal.aborted) break;
+
+            if (latestRunId && hop < MAX_AUTO_RESUME_HOPS) {
+              markCalmCheckpointContinuation(latestRunId);
+              continue;
+            }
+          } catch (hopErr) {
+            if (
+              controller.signal.aborted ||
+              (hopErr as { name?: string })?.name === 'AbortError'
+            ) {
+              break;
+            }
+            lastErrorMessage =
+              hopErr instanceof Error
+                ? hopErr.message
+                : 'Network error streaming thesis investigation.';
+            if (latestRunId && hop < MAX_AUTO_RESUME_HOPS && !controller.signal.aborted) {
+              markCalmCheckpointContinuation(latestRunId);
+              continue;
+            }
+            break;
+          }
+        }
+
+        // One final silent sync rescue if stream hops exhausted without terminal completion
+        if (!receivedTerminal && !fatalHttpError && !controller.signal.aborted && latestRunId) {
+          markCalmCheckpointContinuation(latestRunId);
+          try {
+            const rescueRes = await fetch('/api/theses', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ resumeRunId: latestRunId }),
+              signal: controller.signal,
+            });
+            if (rescueRes.ok) {
+              const rescueData = (await rescueRes.json()) as { thesis?: ThesisDocument };
+              if (rescueData?.thesis) {
+                deliverCompletedThesis(rescueData.thesis);
+              }
             } else {
-              onOpenThesis(ev.thesis.id);
+              if (rescueRes.status === 404) {
+                setStreamRunId(null);
+              }
+              try {
+                const errJson = (await rescueRes.json()) as { error?: string };
+                if (errJson?.error) lastErrorMessage = errJson.error;
+              } catch {
+                // Non-JSON error body
+              }
             }
-          } else if (ev.type === 'error') {
-            receivedTerminal = true;
-            setStreamError(ev.error || 'Research stream terminated with an error.');
-            setIsStreaming(false);
-          }
-        };
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          for (const rawLine of lines) {
-            const trimmedLine = rawLine.trim();
-            if (!trimmedLine) continue;
-            try {
-              const parsed = JSON.parse(trimmedLine) as ThesisProgressEvent;
-              processEvent(parsed);
-            } catch {
-              // Skip malformed chunk
+          } catch (rescueErr) {
+            if (
+              !controller.signal.aborted &&
+              (rescueErr as { name?: string })?.name !== 'AbortError'
+            ) {
+              lastErrorMessage =
+                rescueErr instanceof Error
+                  ? rescueErr.message
+                  : 'Network error resuming thesis checkpoint.';
             }
-          }
-        }
-
-        if (buffer.trim()) {
-          try {
-            const parsed = JSON.parse(buffer.trim()) as ThesisProgressEvent;
-            processEvent(parsed);
-          } catch {
-            // Ignore trailing noise
           }
         }
 
         if (!receivedTerminal && !controller.signal.aborted) {
           setStreamError(
-            'Research stream ended unexpectedly before synthesis completed. Inspect completed stages or retry.'
-          );
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name !== 'AbortError') {
-          setStreamError(
-            err instanceof Error ? err.message : 'Network error streaming thesis investigation.'
+            lastErrorMessage ||
+              'Research stream ended before synthesis completed. Completed stages are saved — click Retry to resume from checkpoint.'
           );
         }
       } finally {
@@ -565,14 +711,19 @@ export function HomeWorkspaceView({
       geography,
       depth,
     };
-    if (!target.query) {
+    if (!target.query && !streamRunId) {
       omnibarInputRef.current?.focus();
       return;
     }
-    setQuery(target.query);
+    if (target.query) {
+      setQuery(target.query);
+    }
     setGeography(target.geography);
     setDepth(target.depth);
-    void runResearchStream(target);
+    void runResearchStream({
+      ...target,
+      resumeRunId: streamRunId ?? undefined,
+    });
   }
 
   function applyExampleVertical(chip: { query: string; geography: string }) {

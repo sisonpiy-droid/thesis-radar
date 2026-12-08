@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import {
   createControlPlaneRun,
   executeRunWithLease,
+  loadAgentRunForPrincipal,
   registerStepHandler,
   type StepExecutionContext,
   type StepExecutionResult,
@@ -247,6 +248,62 @@ export type ThesisProgressEvent =
 
 export interface GenerateThesisOptions {
   onProgress?: (event: ThesisProgressEvent) => void;
+  deadlineAtMs?: number;
+}
+
+const RECENT_THESIS_CACHE_MAX = 20;
+const RECENT_THESIS_CACHE_TTL_MS = 5 * 60_000;
+const recentPersistedTheses = new Map<
+  string,
+  { thesis: ThesisDocument; savedAt: number; restrictedRoomId?: string }
+>();
+
+function cacheRecentPersistedThesis(
+  orgId: string,
+  thesis: ThesisDocument,
+  restrictedRoomId?: string
+): void {
+  const now = Date.now();
+  for (const [k, v] of recentPersistedTheses.entries()) {
+    if (now - v.savedAt > RECENT_THESIS_CACHE_TTL_MS) {
+      recentPersistedTheses.delete(k);
+    }
+  }
+  const key = `${orgId}::${thesis.id}`;
+  recentPersistedTheses.delete(key);
+  recentPersistedTheses.set(key, { thesis: structuredClone(thesis), savedAt: now, restrictedRoomId });
+  while (recentPersistedTheses.size > RECENT_THESIS_CACHE_MAX) {
+    const oldestKey = recentPersistedTheses.keys().next().value;
+    if (oldestKey === undefined) break;
+    recentPersistedTheses.delete(oldestKey);
+  }
+}
+
+function getRecentPersistedThesis(
+  principal: RequestPrincipal,
+  thesisId: string
+): ThesisDocument | null {
+  const key = `${principal.orgId}::${thesisId}`;
+  const entry = recentPersistedTheses.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.savedAt > RECENT_THESIS_CACHE_TTL_MS) {
+    recentPersistedTheses.delete(key);
+    return null;
+  }
+  if (entry.thesis.orgId !== principal.orgId) return null;
+  if (
+    entry.restrictedRoomId &&
+    principal.role !== 'admin' &&
+    principal.role !== 'partner' &&
+    !principal.restrictedRoomIds.includes(entry.restrictedRoomId)
+  ) {
+    return null;
+  }
+  return structuredClone(entry.thesis);
+}
+
+function invalidateRecentPersistedThesis(orgId: string, thesisId: string): void {
+  recentPersistedTheses.delete(`${orgId}::${thesisId}`);
 }
 
 export interface GenerateThesisInput {
@@ -753,14 +810,37 @@ function resolveFundParametersWithMandate(
 }
 
 function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  if (timeoutMs <= 0) {
+    promise.catch(() => {});
+    return Promise.resolve(fallback);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), timeoutMs);
+  let settled = false;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, timeoutMs);
     if (timer && typeof (timer as { unref?: () => void }).unref === 'function') {
       (timer as { unref: () => void }).unref();
     }
-  });
-  return Promise.race([promise, timeoutPromise]).finally(() => {
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      },
+      (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      }
+    );
+  }).finally(() => {
     if (timer !== undefined) clearTimeout(timer);
   });
 }
@@ -988,15 +1068,34 @@ async function handleHarvestIndustrySources(ctx: StepExecutionContext): Promise<
     }),
     runExtraExa
       ? Promise.allSettled([
-          queryLicensedProviderIfConfigured('exa', primaryQuery, {
-            limit: 4,
-            timeoutMs: 6_500,
-          }),
+          withHardTimeout(
+            queryLicensedProviderIfConfigured('exa', primaryQuery, {
+              limit: 4,
+              timeoutMs: 4_500,
+            }),
+            4_500,
+            {
+              items: [],
+              status: 'degraded' as const,
+              note: 'Exa search timed out after 4500ms.',
+            }
+          ),
         ])
       : Promise.resolve(null),
     firecrawlUrls.length > 0
       ? Promise.allSettled(
-          firecrawlUrls.map((u) => scrapeUrlWithFirecrawl(u, { timeoutMs: 7_500 }))
+          firecrawlUrls.map((u) =>
+            withHardTimeout(
+              scrapeUrlWithFirecrawl(u, { timeoutMs: 4_500 }),
+              4_500,
+              {
+                ok: false,
+                status: 'error' as const,
+                sourceUrl: u,
+                notice: 'Firecrawl scrape timed out after 4500ms.',
+              }
+            )
+          )
         )
       : Promise.resolve(null),
   ]);
@@ -1464,6 +1563,9 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
   });
 
   // 2. Run full Thesis Assassination Engine (explicitly able to conclude 'not_investable' / DO NOT INVEST!)
+  const remainingMs = ctx.deadlineAtMs ? ctx.deadlineAtMs - Date.now() : 30_000;
+  const redTeamLlmTimeoutMs =
+    remainingMs > 18_000 ? Math.min(4_500, remainingMs - 14_000) : 0;
   const rawAssassination = await runThesisAssassination({
     industry,
     geography,
@@ -1480,6 +1582,7 @@ async function handleRedTeamAdversarial(ctx: StepExecutionContext): Promise<Step
       input.disableLiveNetwork !== true &&
       v4Plan.modeBudget.runCounterEvidenceSearch,
     disableLiveLlm: input.disableLiveLlm,
+    llmTimeoutMs: redTeamLlmTimeoutMs,
     principal: buildStepPrincipal(ctx),
     entityScopeId: ctx.run.id,
   });
@@ -1932,13 +2035,15 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
   };
 
   // Features #3 & #9: Optional live Gemini synthesis + real Exit Comps triangulation
-  // Runs in parallel via Promise.allSettled bounded strictly to 12s when live LLM & live network are enabled!
+  // Budget-aware: reserves 8_500ms guaranteed runway for DB persistence + graph seeding + stream flush!
   const disableLiveLlm = input.disableLiveLlm === true;
   const disableLiveNetwork =
     input.disableLiveNetwork === true || input.enableLivePublicDiscovery === false;
+  const remainingMs = ctx.deadlineAtMs ? ctx.deadlineAtMs - Date.now() : 25_000;
+  const liveSynthBudgetMs = Math.min(8_500, Math.max(0, remainingMs - 8_500));
 
-  if (!disableLiveLlm && !disableLiveNetwork) {
-    const LIVE_SYNTH_TIMEOUT_MS = 12_000;
+  if (!disableLiveLlm && !disableLiveNetwork && liveSynthBudgetMs >= 2_500) {
+    const perCallTimeoutMs = Math.max(2_000, liveSynthBudgetMs - 400);
     const [depthSettled, daSettled, compsSettled] = await withHardTimeout(
       Promise.allSettled([
         enrichResearchDepthWithGeminiV5(v5ResearchDepth, {
@@ -1948,7 +2053,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
           evidenceRegister,
           fundParameters: fp,
           disableLiveLlm: false,
-          timeoutMs: 11_500,
+          timeoutMs: perCallTimeoutMs,
           onUsage: recordLiveUsage,
         }),
         enrichDevilsAdvocateWithGeminiV5(v5DevilsAdvocate, {
@@ -1958,7 +2063,7 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
           retrievedSources: v4Execution?.deduplication.canonicalItems ?? [],
           evidenceRegister,
           disableLiveLlm: false,
-          timeoutMs: 11_500,
+          timeoutMs: perCallTimeoutMs,
           onUsage: recordLiveUsage,
         }),
         triangulateExitCompsV5({
@@ -1969,11 +2074,11 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
           existingSources: v4Execution?.deduplication.canonicalItems ?? [],
           disableLiveNetwork: false,
           disableLiveLlm: false,
-          timeoutMs: 10_500,
+          timeoutMs: perCallTimeoutMs,
           onUsage: recordLiveUsage,
         }),
       ]),
-      LIVE_SYNTH_TIMEOUT_MS,
+      liveSynthBudgetMs,
       [
         { status: 'fulfilled' as const, value: v5ResearchDepth },
         { status: 'fulfilled' as const, value: v5DevilsAdvocate },
@@ -2325,16 +2430,30 @@ async function handleSynthesizeThesis(ctx: StepExecutionContext): Promise<StepEx
     ctx.run.restrictedRoomId
   );
 
-  // Seed Living Evidence Graph nodes & edges for continuous thesis monitoring & change propagation
-  await seedThesisEvidenceGraph(stepPrincipal, thesis);
+  // Cache freshly persisted thesis in bounded module cache to avoid redundant DB reload
+  cacheRecentPersistedThesis(ctx.run.orgId, thesis, ctx.run.restrictedRoomId);
 
-  await ctx.recordMemory({
-    layer: 'episodic',
-    title: `Generated V5 Thesis v1: ${thesis.title} [${effectiveInvestabilityVerdict} · Fit ${v5MandateAlignment.overallFitScore}/100]`,
-    content: thesis.executiveSummary.revisedAnswer.slice(0, 350),
-    tags: ['investment-thesis', 'ascension-v4', 'flagship-v5', v4Plan.researchMode, v4Plan.vertical, industry.toLowerCase()],
-    sourceRef: `thesis:${thesis.id}`,
-  });
+  // Seed Living Evidence Graph & record episodic memory in parallel with non-fatal guards
+  // so secondary graph/memory blips can NEVER abort an already-persisted thesis!
+  await Promise.allSettled([
+    seedThesisEvidenceGraph(stepPrincipal, thesis).catch(() => null),
+    ctx
+      .recordMemory({
+        layer: 'episodic',
+        title: `Generated V5 Thesis v1: ${thesis.title} [${effectiveInvestabilityVerdict} · Fit ${v5MandateAlignment.overallFitScore}/100]`,
+        content: thesis.executiveSummary.revisedAnswer.slice(0, 350),
+        tags: [
+          'investment-thesis',
+          'ascension-v4',
+          'flagship-v5',
+          v4Plan.researchMode,
+          v4Plan.vertical,
+          industry.toLowerCase(),
+        ],
+        sourceRef: `thesis:${thesis.id}`,
+      })
+      .catch(() => null),
+  ]);
 
   return {
     status: 'completed',
@@ -2474,6 +2593,52 @@ function extractStepMetricsForStream(
   }
 }
 
+function buildThesisStepEventForwarder(
+  stepMetaById: Map<string, (typeof THESIS_PIPELINE_STEPS)[number]>,
+  emitProgress: (event: ThesisProgressEvent) => void,
+  emittedCompletedStepIds?: Set<string>
+): (ev: StepLifecycleEvent) => void {
+  return (ev: StepLifecycleEvent) => {
+    const meta = stepMetaById.get(ev.step.stepId);
+    const label = meta?.label ?? ev.step.name;
+    const detail = meta?.detail ?? ev.step.name;
+    if (ev.type === 'step_started') {
+      emitProgress({
+        type: 'step_started',
+        runId: ev.runId,
+        stepIndex: meta?.stepIndex ?? ev.stepIndex,
+        stepId: ev.step.stepId,
+        label,
+        detail,
+        timestamp: ev.step.startedAt || new Date().toISOString(),
+      });
+    } else if (ev.type === 'step_completed') {
+      const status =
+        ev.step.status === 'completed' ||
+        ev.step.status === 'failed' ||
+        ev.step.status === 'blocked' ||
+        ev.step.status === 'skipped'
+          ? ev.step.status
+          : 'completed';
+      if (status === 'completed' && emittedCompletedStepIds) {
+        emittedCompletedStepIds.add(ev.step.stepId);
+      }
+      emitProgress({
+        type: 'step_completed',
+        runId: ev.runId,
+        stepIndex: meta?.stepIndex ?? ev.stepIndex,
+        stepId: ev.step.stepId,
+        label,
+        summary: ev.step.summary,
+        status,
+        durationMs: ev.step.durationMs,
+        metrics: extractStepMetricsForStream(ev.step.stepId, ev.step.output),
+        timestamp: ev.step.completedAt || new Date().toISOString(),
+      });
+    }
+  };
+}
+
 export async function generateAutonomousThesis(
   principal: RequestPrincipal,
   input: GenerateThesisInput,
@@ -2484,6 +2649,7 @@ export async function generateAutonomousThesis(
   if (!industry) throw new Error('Industry name is required to generate an investment thesis.');
 
   const onProgress = options?.onProgress ?? input.onProgress;
+  const deadlineAtMs = options?.deadlineAtMs ?? Date.now() + 46_000;
   const { onProgress: _omitProgressFn, ...serializableInput } = input;
   const geography = (input.geography || input.rubric?.fundParameters.geographyFocus || 'India').trim();
   const researchMode = normalizeResearchModeV4(input.researchMode);
@@ -2509,7 +2675,7 @@ export async function generateAutonomousThesis(
     objective: `Generate Ascension V4 (${researchMode}) investment thesis for ${industry} (${geography})`,
     approvalRequired: false,
     inputRefs: { ...serializableInput, researchMode } as unknown as Record<string, unknown>,
-    queueOnly: Boolean(onProgress),
+    queueOnly: true,
     budget: {
       maxIterations: 8,
       maxElapsedMs: Math.max(90_000, modeBudget.maxElapsedMs + 45_000),
@@ -2544,44 +2710,17 @@ export async function generateAutonomousThesis(
       })),
       timestamp: new Date().toISOString(),
     });
+  }
 
-    const executed = await executeRunWithLease(run.id, `stream_${process.pid}`, {
-      onStepEvent: (ev: StepLifecycleEvent) => {
-        const meta = stepMetaById.get(ev.step.stepId);
-        const label = meta?.label ?? ev.step.name;
-        const detail = meta?.detail ?? ev.step.name;
-        if (ev.type === 'step_started') {
-          emitProgress({
-            type: 'step_started',
-            runId: ev.runId,
-            stepIndex: meta?.stepIndex ?? ev.stepIndex,
-            stepId: ev.step.stepId,
-            label,
-            detail,
-            timestamp: ev.step.startedAt || new Date().toISOString(),
-          });
-        } else if (ev.type === 'step_completed') {
-          const status =
-            ev.step.status === 'completed' ||
-            ev.step.status === 'failed' ||
-            ev.step.status === 'blocked' ||
-            ev.step.status === 'skipped'
-              ? ev.step.status
-              : 'completed';
-          emitProgress({
-            type: 'step_completed',
-            runId: ev.runId,
-            stepIndex: meta?.stepIndex ?? ev.stepIndex,
-            stepId: ev.step.stepId,
-            label,
-            summary: ev.step.summary,
-            status,
-            durationMs: ev.step.durationMs,
-            metrics: extractStepMetricsForStream(ev.step.stepId, ev.step.output),
-            timestamp: ev.step.completedAt || new Date().toISOString(),
-          });
-        }
-      },
+  if (run.state !== 'completed') {
+    const workerPrefix = onProgress ? 'stream' : 'inline';
+    const workerId = `${workerPrefix}_${process.pid}_${crypto.randomBytes(2).toString('hex')}`;
+    const executed = await executeRunWithLease(run.id, workerId, {
+      deadlineAtMs,
+      skipOrgContextLoad: true,
+      onStepEvent: onProgress
+        ? buildThesisStepEventForwarder(stepMetaById, emitProgress)
+        : undefined,
     });
     if (executed) run = executed;
   }
@@ -2606,9 +2745,163 @@ export async function generateAutonomousThesis(
     throw new Error(errMsg);
   }
 
-  const thesis = await getOrgThesis(principal, thesisId);
+  const thesis =
+    getRecentPersistedThesis(principal, thesisId) ?? (await getOrgThesis(principal, thesisId));
   if (!thesis) {
     const errMsg = `Generated thesis ${thesisId} could not be reloaded from storage.`;
+    emitProgress({ type: 'error', error: errMsg, runId: run.id, timestamp: new Date().toISOString() });
+    throw new Error(errMsg);
+  }
+
+  emitProgress({
+    type: 'complete',
+    thesis,
+    runId: run.id,
+    runState: run.state,
+    timestamp: new Date().toISOString(),
+  });
+
+  return { thesis, runId: run.id, runState: run.state };
+}
+
+export async function resumeAutonomousThesis(
+  principal: RequestPrincipal,
+  runId: string,
+  options?: GenerateThesisOptions
+): Promise<{ thesis: ThesisDocument; runId: string; runState: string }> {
+  ensureThesisHandlersRegistered();
+  const trimmedRunId = (runId ?? '').trim();
+  if (!trimmedRunId) {
+    throw new Error('RUN_NOT_FOUND: runId is required to resume a research run.');
+  }
+
+  const existingRun = await loadAgentRunForPrincipal(principal, trimmedRunId);
+  if (!existingRun) {
+    throw new Error(`RUN_NOT_FOUND: Research run "${trimmedRunId}" was not found or access denied.`);
+  }
+
+  const onProgress = options?.onProgress;
+  const emitProgress = (event: ThesisProgressEvent): void => {
+    if (!onProgress) return;
+    try {
+      onProgress(event);
+    } catch {
+      // Progress subscriber errors must never abort thesis resumption
+    }
+  };
+
+  const stepMetaById = new Map<string, (typeof THESIS_PIPELINE_STEPS)[number]>(
+    THESIS_PIPELINE_STEPS.map((s) => [s.stepId, s])
+  );
+
+  const refs = (existingRun.inputRefs ?? {}) as Partial<GenerateThesisInput>;
+  const industry =
+    (typeof refs.industry === 'string' && refs.industry.trim()) ||
+    existingRun.objective ||
+    'Autonomous Thesis';
+  const geography =
+    (typeof refs.geography === 'string' && refs.geography.trim()) ||
+    refs.rubric?.fundParameters?.geographyFocus ||
+    'India';
+  const researchMode = normalizeResearchModeV4(
+    typeof refs.researchMode === 'string' ? refs.researchMode : undefined
+  );
+
+  emitProgress({
+    type: 'start',
+    runId: existingRun.id,
+    industry,
+    geography,
+    researchMode,
+    totalSteps: THESIS_PIPELINE_STEPS.length,
+    steps: THESIS_PIPELINE_STEPS.map((s) => ({
+      stepIndex: s.stepIndex,
+      stepId: s.stepId,
+      label: s.label,
+      detail: s.detail,
+    })),
+    timestamp: new Date().toISOString(),
+  });
+
+  const emittedCompletedStepIds = new Set<string>();
+  for (let idx = 0; idx < existingRun.steps.length; idx += 1) {
+    const step = existingRun.steps[idx];
+    if (step.status !== 'completed') continue;
+    const meta = stepMetaById.get(step.stepId);
+    emittedCompletedStepIds.add(step.stepId);
+    emitProgress({
+      type: 'step_completed',
+      runId: existingRun.id,
+      stepIndex: meta?.stepIndex ?? idx,
+      stepId: step.stepId,
+      label: meta?.label ?? step.name,
+      summary: step.summary,
+      status: 'completed',
+      durationMs: Math.max(0, Math.round(Number(step.durationMs ?? 0))),
+      metrics: extractStepMetricsForStream(step.stepId, step.output),
+      timestamp: step.completedAt || existingRun.updatedAt || new Date().toISOString(),
+    });
+  }
+
+  let run = existingRun;
+  if (run.state !== 'completed') {
+    const deadlineAtMs = options?.deadlineAtMs ?? Date.now() + 46_000;
+    const resumeWorkerId = `resume_${process.pid}_${crypto.randomBytes(2).toString('hex')}`;
+    const executed = await executeRunWithLease(existingRun.id, resumeWorkerId, {
+      forceReclaim: true,
+      deadlineAtMs,
+      skipOrgContextLoad: true,
+      onStepEvent: onProgress
+        ? buildThesisStepEventForwarder(stepMetaById, emitProgress, emittedCompletedStepIds)
+        : undefined,
+    });
+    if (executed) run = executed;
+  }
+
+  if (run.state !== 'completed') {
+    const failedStep = run.steps.find((s) => s.status === 'failed' || s.status === 'blocked');
+    const errMsg = `Resumed thesis run ${run.id} ended in state "${run.state}": ${failedStep?.error || failedStep?.summary || 'Unknown step error'}`;
+    emitProgress({
+      type: 'error',
+      error: errMsg,
+      runId: run.id,
+      timestamp: new Date().toISOString(),
+    });
+    throw new Error(errMsg);
+  }
+
+  // Ensure any step that completed concurrently outside onStepEvent is still surfaced cleanly
+  for (let idx = 0; idx < run.steps.length; idx += 1) {
+    const step = run.steps[idx];
+    if (step.status !== 'completed' || emittedCompletedStepIds.has(step.stepId)) continue;
+    const meta = stepMetaById.get(step.stepId);
+    emittedCompletedStepIds.add(step.stepId);
+    emitProgress({
+      type: 'step_completed',
+      runId: run.id,
+      stepIndex: meta?.stepIndex ?? idx,
+      stepId: step.stepId,
+      label: meta?.label ?? step.name,
+      summary: step.summary,
+      status: 'completed',
+      durationMs: Math.max(0, Math.round(Number(step.durationMs ?? 0))),
+      metrics: extractStepMetricsForStream(step.stepId, step.output),
+      timestamp: step.completedAt || run.updatedAt || new Date().toISOString(),
+    });
+  }
+
+  const synthStep = run.steps.find((s) => s.stepId === 'tr_synth');
+  const thesisId = String(synthStep?.output?.thesisId || '');
+  if (!thesisId) {
+    const errMsg = 'Resumed thesis synthesis step completed without returning a thesisId.';
+    emitProgress({ type: 'error', error: errMsg, runId: run.id, timestamp: new Date().toISOString() });
+    throw new Error(errMsg);
+  }
+
+  const thesis =
+    getRecentPersistedThesis(principal, thesisId) ?? (await getOrgThesis(principal, thesisId));
+  if (!thesis) {
+    const errMsg = `Resumed thesis ${thesisId} could not be reloaded from storage.`;
     emitProgress({ type: 'error', error: errMsg, runId: run.id, timestamp: new Date().toISOString() });
     throw new Error(errMsg);
   }
@@ -2630,6 +2923,7 @@ export async function saveOrgThesis(
   opts?: { expectedVersion?: number }
 ): Promise<void> {
   await upsertDomainRecord(principal, THESIS_RECORD_TYPE, thesis.id, thesis, undefined, opts);
+  cacheRecentPersistedThesis(principal.orgId, thesis);
 }
 
 export async function listOrgTheses(principal: RequestPrincipal): Promise<ThesisDocument[]> {
@@ -2655,6 +2949,7 @@ export async function deleteOrgThesis(
   if (thesisId === TOYS_REFERENCE_CASE_ID) {
     throw new Error('Cannot delete the isolated read-only Reference Case.');
   }
+  invalidateRecentPersistedThesis(principal.orgId, thesisId);
   return deleteDomainRecord(principal, THESIS_RECORD_TYPE, thesisId);
 }
 
@@ -3183,5 +3478,6 @@ export async function reevaluateOrgThesis(
     existingRow.restrictedRoomId,
     { expectedVersion: dbRowVersion }
   );
+  cacheRecentPersistedThesis(principal.orgId, updated, existingRow.restrictedRoomId);
   return updated;
 }
