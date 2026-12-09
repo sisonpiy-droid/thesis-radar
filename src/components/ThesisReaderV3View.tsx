@@ -1557,47 +1557,20 @@ export function ThesisReaderV3View({
         ref={headerSummaryRef}
         className="espresso-card rounded-2xl p-5 sm:p-6 space-y-4"
       >
-        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-          <div data-motion-header className="space-y-2 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#111318] transition"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> {backLabel || 'Back to Research Library'}
-            </button>
-
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 pt-0.5">
-              <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold tracking-wide ${verdictMeta.cls}`}
-              >
-                {verdictMeta.label}
-              </span>
-              <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
-                v{thesis.version} · {thesis.preparedDate} · {thesis.geography}
-                {thesis.researchMode ? ` · ${formatResearchModeLabel(thesis.researchMode)}` : ''}
-                {thesis.provenance ? ` · ${thesis.provenance}` : ''}
-                {thesis.executiveSummary.convictionLevel
-                  ? ` · Conviction: ${thesis.executiveSummary.convictionLevel}`
-                  : ''}
-              </span>
-            </div>
-
-            <h1 className="font-serif text-[26px] sm:text-[32px] font-medium tracking-[-0.02em] leading-[1.18] text-[#111318]">
-              {thesis.title}
-            </h1>
-            <p className="max-w-[68ch] text-[13.5px] text-[#52525B] leading-relaxed">
-              {thesis.subtitle}
-            </p>
-            <p className="text-[11px] text-[#71717A] leading-relaxed">
-              {thesis.provenanceDisclaimer}
-            </p>
-          </div>
-
-          <div
-            data-motion-header
-            className="flex flex-wrap items-center gap-2 lg:justify-end shrink-0"
+        {/* Row 1: Navigation Back + Unified Action & Export Bar */}
+        <div
+          data-motion-header
+          className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#EEECE6]"
+        >
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] hover:text-[#111318] transition interactive-press"
           >
+            <ArrowLeft className="h-3.5 w-3.5" /> {backLabel || 'Back to Research Library'}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
             {onOpenTracker && (
               <button
                 type="button"
@@ -1662,6 +1635,35 @@ export function ThesisReaderV3View({
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Row 2: Full-Width Editorial Title, Verdict Eyebrow & Subtitle */}
+        <div data-motion-header className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold tracking-wide ${verdictMeta.cls}`}
+            >
+              {verdictMeta.label}
+            </span>
+            <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
+              v{thesis.version} · {thesis.preparedDate} · {thesis.geography}
+              {thesis.researchMode ? ` · ${formatResearchModeLabel(thesis.researchMode)}` : ''}
+              {thesis.provenance ? ` · ${thesis.provenance}` : ''}
+              {thesis.executiveSummary.convictionLevel
+                ? ` · Conviction: ${thesis.executiveSummary.convictionLevel}`
+                : ''}
+            </span>
+          </div>
+
+          <h1 className="font-serif text-[26px] sm:text-[34px] font-medium tracking-[-0.02em] leading-[1.15] text-[#111318]">
+            {thesis.title}
+          </h1>
+          <p className="max-w-[74ch] text-[14px] text-[#52525B] leading-relaxed">
+            {thesis.subtitle}
+          </p>
+          <p className="text-[11px] text-[#71717A] leading-relaxed">
+            {thesis.provenanceDisclaimer}
+          </p>
         </div>
 
         {/* Quiet Single-Line Hairline Pipeline Telemetry Footer (v5Telemetry) */}
