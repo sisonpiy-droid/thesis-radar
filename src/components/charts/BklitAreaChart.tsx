@@ -511,14 +511,14 @@ export function BklitAreaChart({
   }, [PAD.left, PAD.top, plotH, plotW]);
 
   return (
-    <div className={`rounded-2xl bg-white border border-[#E6E4DE] p-4 sm:p-5 space-y-3 ${className}`}>
+    <div className={`espresso-card rounded-2xl border-[#E6E1D6]/90 p-5 sm:p-6 space-y-3.5 ${className}`}>
       {/* Header Row: Title + Updating Pill + Range Selector + Series Toggles */}
       {(title || eyebrow || (ranges && ranges.length > 0) || series.length > 1 || isUpdating) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               {eyebrow && (
-                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7D786F]">
                   {eyebrow}
                 </div>
               )}
@@ -526,7 +526,7 @@ export function BklitAreaChart({
                 <span
                   role="status"
                   aria-live="polite"
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#1D4ED8]/[0.07] border border-[#1D4ED8]/20 font-mono text-[9.5px] font-medium text-[#1D4ED8]"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#EEF2FF] border border-[#D6E0FF] font-mono text-[9.5px] font-medium text-[#254EDB]"
                 >
                   <Loader2
                     className={`h-2.5 w-2.5 shrink-0 ${reducedMotion ? '' : 'animate-spin motion-reduce:animate-none'}`}
@@ -537,11 +537,11 @@ export function BklitAreaChart({
               )}
             </div>
             {title && (
-              <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#111318] tracking-tight mt-0.5">
+              <h3 className="font-display text-sm sm:text-[15px] font-semibold text-[#1C1B18] tracking-tight mt-0.5">
                 {title}
               </h3>
             )}
-            {subtitle && <p className="text-[11.5px] text-[#71717A] mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-[11.5px] text-[#66625A] mt-0.5 leading-relaxed">{subtitle}</p>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -557,16 +557,16 @@ export function BklitAreaChart({
                       disabled={!allowSeriesToggle || status === 'loading'}
                       onClick={() => toggleSeries(s.key)}
                       aria-pressed={!hidden}
-                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10.5px] font-medium transition interactive-press disabled:opacity-70 ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10.5px] font-medium transition interactive-press disabled:opacity-70 ${
                         hidden
-                          ? 'bg-[#FAF9F6] border-[#E6E4DE] text-[#A1A1AA] line-through'
-                          : 'bg-white border-[#E6E4DE] text-[#27272A] hover:border-[#D6D3CC]'
+                          ? 'bg-[#FAF8F3] border-[#E6E1D6] text-[#9A948A] line-through'
+                          : 'bg-white border-[#E6E1D6] text-[#4F4C45] hover:border-[#D5CEC0] hover:text-[#1C1B18]'
                       }`}
                     >
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
                         style={{
-                          backgroundColor: hidden ? '#CBD5E1' : s.color,
+                          backgroundColor: hidden ? '#CBC5B9' : s.color,
                         }}
                       />
                       <span>{s.label}</span>
@@ -581,7 +581,7 @@ export function BklitAreaChart({
               <div
                 role="group"
                 aria-label="Chart range selector"
-                className="inline-flex items-center rounded-lg bg-[#F4F2EC] p-0.5 border border-[#E6E4DE]"
+                className="inline-flex items-center rounded-lg bg-[#F2EFE8] p-0.5 border border-[#E6E1D6]"
               >
                 {ranges.map((r) => {
                   const active = r.key === activeRangeKey;
@@ -593,8 +593,8 @@ export function BklitAreaChart({
                       aria-pressed={active}
                       className={`px-2 py-0.5 rounded-md font-mono text-[10px] transition ${
                         active
-                          ? 'bg-white text-[#111318] font-semibold shadow-sm'
-                          : 'text-[#71717A] hover:text-[#111318]'
+                          ? 'bg-white text-[#1C1B18] font-semibold shadow-[0_1px_2px_rgba(28,27,24,0.08)]'
+                          : 'text-[#66625A] hover:text-[#1C1B18]'
                       }`}
                     >
                       {r.label}
@@ -619,7 +619,7 @@ export function BklitAreaChart({
           onPointerLeave={() => setHoverIdx(null)}
           onClick={() => setLockedIdx(null)}
           onKeyDown={handleKeyDown}
-          className="w-full h-auto block overflow-visible focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 rounded-lg"
+          className="w-full h-auto block overflow-visible focus:outline-none focus-visible:ring-2 focus-visible:ring-[#254EDB]/40 rounded-lg"
         >
           <desc>
             {title || 'Area chart'}: {visibleData.length} periods across{' '}
@@ -630,30 +630,27 @@ export function BklitAreaChart({
             <clipPath id={`clip-${uid}`}>
               <rect ref={clipRectRef} x="0" y="0" width={VB_W} height={VB_H} />
             </clipPath>
-            {series.map((s, idx) => (
-              <React.Fragment key={s.key}>
-                <linearGradient id={`grad-${uid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop
-                    offset="0%"
-                    stopColor={s.color}
-                    stopOpacity={s.fillOpacity ?? (idx === 0 ? 0.22 : 0.11)}
-                  />
-                  <stop offset="85%" stopColor={s.color} stopOpacity={0.02} />
-                  <stop offset="100%" stopColor={s.color} stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id={`grad-tail-${uid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop
-                    offset="0%"
-                    stopColor={s.color}
-                    stopOpacity={(s.fillOpacity ?? (idx === 0 ? 0.22 : 0.11)) * 0.48}
-                  />
-                  <stop offset="100%" stopColor={s.color} stopOpacity={0} />
-                </linearGradient>
-              </React.Fragment>
-            ))}
+            {series.map((s, idx) => {
+              const topOpacity = s.fillOpacity ?? (idx === 0 ? 0.22 : 0.14);
+              const midOpacity = Number((topOpacity * (0.06 / 0.22)).toFixed(3));
+              return (
+                <React.Fragment key={s.key}>
+                  <linearGradient id={`grad-${uid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={s.color} stopOpacity={topOpacity} />
+                    <stop offset="55%" stopColor={s.color} stopOpacity={midOpacity} />
+                    <stop offset="100%" stopColor={s.color} stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id={`grad-tail-${uid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={s.color} stopOpacity={Number((topOpacity * 0.45).toFixed(3))} />
+                    <stop offset="55%" stopColor={s.color} stopOpacity={Number((midOpacity * 0.45).toFixed(3))} />
+                    <stop offset="100%" stopColor={s.color} stopOpacity={0} />
+                  </linearGradient>
+                </React.Fragment>
+              );
+            })}
           </defs>
 
-          {/* Subtle Horizontal Hairline Grid */}
+          {/* Delicate Warm Horizontal Hairline Grid */}
           {yTicks.map((t, i) => {
             const y = yFor(t);
             return (
@@ -663,7 +660,7 @@ export function BklitAreaChart({
                   y1={y}
                   x2={PAD.left + plotW}
                   y2={y}
-                  stroke={i === 0 ? '#E2E0D8' : '#F0EEE8'}
+                  stroke={i === 0 ? '#E2DCD0' : '#EAE5DA'}
                   strokeWidth={1}
                   strokeDasharray={i === 0 ? undefined : '3 3'}
                 />
@@ -671,7 +668,7 @@ export function BklitAreaChart({
                   x={PAD.left - 8}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-[#71717A] font-mono text-[10px]"
+                  className="fill-[#8A847A] font-mono text-[10px]"
                 >
                   {yAxisFormatter(t)}
                 </text>
@@ -687,17 +684,17 @@ export function BklitAreaChart({
                 y1={yFor(referenceLine.value)}
                 x2={PAD.left + plotW}
                 y2={yFor(referenceLine.value)}
-                stroke={referenceLine.color || '#B45309'}
+                stroke={referenceLine.color || '#A15C07'}
                 strokeWidth={1.15}
                 strokeDasharray="4 4"
-                opacity={0.78}
+                opacity={0.72}
               />
               <text
                 x={PAD.left + plotW - 2}
                 y={Math.max(PAD.top + 10, yFor(referenceLine.value) - 5)}
                 textAnchor="end"
                 className="font-mono text-[9.5px] font-medium"
-                fill={referenceLine.color || '#B45309'}
+                fill={referenceLine.color || '#A15C07'}
               >
                 {referenceLine.label}
               </text>
@@ -710,7 +707,7 @@ export function BklitAreaChart({
               <path
                 d={loadingWavePath}
                 fill="none"
-                stroke="#94A3B8"
+                stroke="#B4AEA3"
                 strokeWidth={1.75}
                 strokeDasharray="5 5"
                 className={reducedMotion ? '' : 'bklit-loading-wave'}
@@ -720,7 +717,7 @@ export function BklitAreaChart({
                   x={PAD.left + plotW / 2}
                   y={PAD.top + plotH * 0.42}
                   textAnchor="middle"
-                  className={`fill-[#71717A] font-mono text-[11px] ${
+                  className={`fill-[#8A847A] font-mono text-[11px] ${
                     reducedMotion ? '' : 'bklit-shimmer-text'
                   }`}
                 >
@@ -743,14 +740,14 @@ export function BklitAreaChart({
               ))}
 
               {/* Crisp Monotone Lines + Dashed Projection Tails */}
-              {seriesPaths.map(({ series: s, solidLine, dashedLine }) => (
+              {seriesPaths.map(({ series: s, solidLine, dashedLine }, idx) => (
                 <g key={`line-${s.key}`}>
                   {solidLine && (
                     <path
                       d={solidLine}
                       fill="none"
                       stroke={s.color}
-                      strokeWidth={s.strokeWidth ?? 2}
+                      strokeWidth={s.strokeWidth ?? (idx === 0 ? 2.25 : 2)}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
@@ -760,7 +757,7 @@ export function BklitAreaChart({
                       d={dashedLine}
                       fill="none"
                       stroke={s.color}
-                      strokeWidth={s.strokeWidth ?? 1.85}
+                      strokeWidth={s.strokeWidth ?? (idx === 0 ? 2 : 1.85)}
                       strokeDasharray="5 4"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -776,7 +773,7 @@ export function BklitAreaChart({
           {status === 'ready' &&
             visibleMarkers.map((m, i) => {
               const mx = xFor(m.localIndex);
-              const color = m.color || '#1D4ED8';
+              const color = m.color || '#254EDB';
               const isHighlighted = activeIdx === m.localIndex;
               return (
                 <g
@@ -804,7 +801,7 @@ export function BklitAreaChart({
                     stroke={color}
                     strokeWidth={isHighlighted ? 1.5 : 1}
                     strokeDasharray="2 3"
-                    opacity={isHighlighted ? 0.85 : 0.45}
+                    opacity={isHighlighted ? 0.85 : 0.42}
                     className="pointer-events-none"
                   />
                   {/* Generous transparent hit target (r=10) so hovering/clicking locks onto marker cleanly */}
@@ -876,7 +873,7 @@ export function BklitAreaChart({
                 y={VB_H - 8}
                 textAnchor={anchor}
                 className={`font-mono text-[10px] ${
-                  activeIdx === idx ? 'fill-[#111318] font-semibold' : 'fill-[#71717A]'
+                  activeIdx === idx ? 'fill-[#1C1B18] font-semibold' : 'fill-[#8A847A]'
                 }`}
               >
                 {pt.label}
@@ -892,10 +889,10 @@ export function BklitAreaChart({
                 y1={PAD.top}
                 x2={activeX}
                 y2={baselineY}
-                stroke="#111318"
+                stroke="#1C1B18"
                 strokeWidth={1}
                 strokeDasharray="3 3"
-                opacity={0.32}
+                opacity={0.28}
               />
               {visibleSeries.map((s) => {
                 const v = activePoint.values[s.key];
@@ -919,24 +916,24 @@ export function BklitAreaChart({
           )}
         </svg>
 
-        {/* Floating Editorial Crosshair Tooltip */}
+        {/* Floating Frosted Editorial Crosshair Tooltip */}
         {status === 'ready' && activeIdx !== null && activePoint && (
           <div
             role="status"
-            className="pointer-events-none absolute top-2 z-20 min-w-[190px] max-w-[268px] rounded-xl bg-white/98 border border-[#D6D3CC] shadow-lg px-3 py-2.5 text-[11px]"
+            className="pointer-events-none absolute top-2 z-20 min-w-[194px] max-w-[272px] rounded-xl bg-white/95 backdrop-blur-md border border-[#E6E1D6] shadow-[0_14px_34px_-10px_rgba(28,27,24,0.16)] px-3.5 py-2.5 text-[11px]"
             style={{
               left:
                 activeX / VB_W > 0.62
-                  ? `max(8px, calc(${((activeX / VB_W) * 100).toFixed(1)}% - 230px))`
-                  : `min(calc(100% - 230px), calc(${((activeX / VB_W) * 100).toFixed(1)}% + 14px))`,
+                  ? `max(8px, calc(${((activeX / VB_W) * 100).toFixed(1)}% - 234px))`
+                  : `min(calc(100% - 234px), calc(${((activeX / VB_W) * 100).toFixed(1)}% + 14px))`,
             }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-[#EFECE6]">
-              <span className="font-mono text-[10.5px] font-semibold text-[#111318]">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-[#EFECE4]">
+              <span className="font-mono text-[10.5px] font-semibold text-[#1C1B18]">
                 {activePoint.label}
               </span>
               {activePoint.sublabel && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F4F2EC] border border-[#E6E4DE] font-mono text-[9.5px] font-medium text-[#3F3F46] max-w-[150px] truncate">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F4F1EA] border border-[#E6E1D6] font-mono text-[9.5px] font-medium text-[#4F4C45] max-w-[150px] truncate">
                   {activePoint.sublabel}
                 </span>
               )}
@@ -950,19 +947,19 @@ export function BklitAreaChart({
                     activeIdx + rangeSlice.start > s.dashedFromIndex);
                 return (
                   <div key={s.key} className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-[#52525B] truncate">
+                    <span className="inline-flex items-center gap-1.5 text-[#66625A] truncate">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
                         style={{ backgroundColor: s.color }}
                       />
                       <span className="truncate">{s.label}</span>
                       {isProjected && (
-                        <span className="font-mono text-[8.5px] uppercase text-[#A1A1AA]">
+                        <span className="font-mono text-[8.5px] uppercase text-[#8A847A]">
                           est
                         </span>
                       )}
                     </span>
-                    <span className="font-mono font-semibold text-[#111318] tabular-nums shrink-0">
+                    <span className="font-mono font-semibold text-[#1C1B18] tabular-nums shrink-0">
                       {typeof v === 'number' && Number.isFinite(v)
                         ? (s.formatValue ?? valueFormatter)(v)
                         : '—'}
@@ -972,17 +969,17 @@ export function BklitAreaChart({
               })}
             </div>
             {activeAnnotation && (
-              <div className="mt-2 pt-1.5 border-t border-[#EFECE6] text-[10px] text-[#3F3F46] leading-snug">
+              <div className="mt-2 pt-1.5 border-t border-[#EFECE4] text-[10px] text-[#4F4C45] leading-snug">
                 {activeAnnotation}
               </div>
             )}
             {activeMarkersAtHover.length > 0 && (
-              <div className="mt-2 pt-1.5 border-t border-[#EFECE6] space-y-1">
+              <div className="mt-2 pt-1.5 border-t border-[#EFECE4] space-y-1">
                 {activeMarkersAtHover.map((m, idx) => (
                   <div key={idx} className="text-[10px]">
-                    <div className="font-semibold text-[#1D4ED8]">{m.title}</div>
+                    <div className="font-semibold text-[#254EDB]">{m.title}</div>
                     {m.description && (
-                      <div className="text-[#52525B] leading-snug">{m.description}</div>
+                      <div className="text-[#66625A] leading-snug">{m.description}</div>
                     )}
                   </div>
                 ))}
@@ -994,16 +991,16 @@ export function BklitAreaChart({
 
       {/* Provenance & Legend Footer */}
       {(sourceNote || series.some((s) => s.dashedFromIndex !== undefined)) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F4F2EC] text-[10.5px] text-[#71717A]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#EFECE4] text-[10.5px] text-[#7D786F]">
           <span className="truncate">{sourceNote || ''}</span>
           {series.some((s) => s.dashedFromIndex !== undefined) && (
             <span className="inline-flex items-center gap-2 font-mono text-[9.5px] shrink-0">
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-3.5 h-0.5 bg-[#3F3F46]" />
+                <span className="inline-block w-3.5 h-0.5 bg-[#4F4C45]" />
                 Observed / Base
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-3.5 border-t border-dashed border-[#3F3F46]" />
+                <span className="inline-block w-3.5 border-t border-dashed border-[#4F4C45]" />
                 Projected Horizon
               </span>
             </span>
