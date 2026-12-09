@@ -9,6 +9,7 @@
   --surface: #FFFFFF;
   --inset: #F4F2EC;
   --hairline: #E7E5E0;
+  --hairline-subtle: #EEECE6;
   --hairline-strong: #D6D3CC;
   --ink: #111318;
   --ink-secondary: #3F3F46;
@@ -123,10 +124,81 @@
     0 2px 6px -2px rgba(17, 19, 24, 0.04);
 }
 
+/* Editorial Memo Reading Rhythm */
+.editorial-prose {
+  max-width: 72ch;
+  line-height: 1.68;
+  color: var(--ink-secondary);
+}
+
+.editorial-prose p + p {
+  margin-top: 0.9em;
+}
+
+.editorial-prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Institutional Ledger Table Polish */
+.institutional-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.institutional-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: #FAF9F6;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink-muted);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.institutional-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.institutional-table tbody td {
+  border-bottom: 1px solid #EEECE6;
+}
+
+.institutional-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.institutional-table tbody tr:hover {
+  background-color: #FAF9F5;
+}
+
+/* Restrained Card Hover Lift (never bouncy) */
+.card-lift {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.card-lift:hover {
+  transform: translateY(-1px);
+  border-color: var(--hairline-strong);
+  box-shadow:
+    0 8px 22px -14px rgba(17, 19, 24, 0.12),
+    0 2px 5px -2px rgba(17, 19, 24, 0.04);
+}
+
 /* Hairline Ledger Row Utility */
 .hairline-row {
-  border-bottom: 1px solid var(--hairline);
-  transition: background-color 140ms ease;
+  border-bottom: 1px solid #EEECE6;
+  transition: background-color 120ms ease;
 }
 
 .hairline-row:last-child {
@@ -134,22 +206,40 @@
 }
 
 .hairline-row:hover {
-  background-color: #F8FAFC;
+  background-color: #FAF9F5;
 }
 
 /* Subtle Hide-Scrollbar Utility for Horizontal Sub-Nav Strips */
-.no-scrollbar::-webkit-scrollbar {
+.no-scrollbar::-webkit-scrollbar,
+.scroll-fade-x::-webkit-scrollbar {
   display: none;
 }
-.no-scrollbar {
+
+.no-scrollbar,
+.scroll-fade-x {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Subtle Horizontal Scroll Container for Mobile Tab Strips */
+.scroll-fade-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 12px;
+}
+
+@media (max-width: 767px) {
+  .scroll-fade-x {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 20px), transparent 100%);
+  }
 }
 
 /* GPU-Composited Subtle Transitions — Non-zero initial opacity so SSR/first-paint NEVER hides content */
 @keyframes viewEnter {
   from {
-    opacity: 0.92;
+    opacity: 0.94;
     transform: translateY(4px);
   }
   to {
@@ -159,7 +249,23 @@
 }
 
 .view-enter {
-  animation: viewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Crisp Non-Layout-Shifting Floating Toast Reveal */
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-enter {
+  animation: toastEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes archivalRise {
@@ -349,11 +455,11 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
   animation: tabContentEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Smooth modal / drawer reveal */
+/* Smooth modal / left-edge mobile drawer reveal */
 @keyframes drawerEnter {
   from {
     opacity: 0;
-    transform: translateX(12px);
+    transform: translateX(-16px);
   }
   to {
     opacity: 1;
@@ -380,5 +486,25 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .view-enter,
+  .archival-rise,
+  .tab-content-enter,
+  .drawer-enter,
+  .toast-enter,
+  .sauce-overlay-enter,
+  .sauce-card-enter,
+  .cobalt-pulse,
+  .bklit-loading-wave,
+  .bklit-shimmer-text,
+  .bklit-stage-sweep {
+    animation: none !important;
+  }
+
+  .card-lift:hover,
+  .gallery-card:hover,
+  .interactive-press:active:not(:disabled) {
+    transform: none !important;
   }
 }

@@ -97,7 +97,7 @@ import { SauceBrandMark, SauceWorkspaceTransitionOverlay } from './sauce/SauceBr
 import { IndustriesHubView } from './IndustriesHubView';
 import { AppSidebar } from './shell/AppSidebar';
 import { BreadcrumbTrail, Button, EmptyState, ThesisReaderSkeleton } from './ui/DesignPrimitives';
-import { isReducedMotionPreferred } from '@/lib/motion/animeMotion';
+import { isReducedMotionPreferred, useAnimePanelReveal } from '@/lib/motion/animeMotion';
 import { buildAppHref, buildBreadcrumbs, parseAppRoute, VIEW_ROUTE_META } from '@/lib/navigation/routes';
 import {
   cacheSessionThesis,
@@ -390,8 +390,27 @@ export function ThesisRadarApp({
       }
 
       if (Array.isArray(runs?.runs)) {
-        const active = (runs.runs as Array<{ id: string; objective: string; state: string; updatedAt: string }>)
-          .filter((r) => r.state === 'running' || r.state === 'queued' || r.state === 'awaiting_approval')
+        const now = Date.now();
+        const active = (
+          runs.runs as Array<{
+            id: string;
+            objective: string;
+            state: string;
+            updatedAt: string;
+            leaseExpiresAt?: string | null;
+          }>
+        )
+          .filter((r) => {
+            if (r.state === 'running') {
+              if (r.leaseExpiresAt) {
+                const expMs = Date.parse(r.leaseExpiresAt);
+                return Number.isFinite(expMs) && expMs > now;
+              }
+              const updatedMs = Date.parse(r.updatedAt);
+              return Number.isFinite(updatedMs) && now - updatedMs < 90_000;
+            }
+            return r.state === 'queued' || r.state === 'awaiting_approval';
+          })
           .slice(0, 3);
         setActiveControlRuns(active);
       }
@@ -443,12 +462,35 @@ export function ThesisRadarApp({
     void refreshOrgTheses();
   }, [refreshOrgTheses]);
 
-  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; tone: 'ok' | 'err' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const showToast = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
-    setToast({ text, tone });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.text === text ? null : prev));
-    }, 3600);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    const id = Date.now();
+    setToast({ id, text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // Automatically fetch thesis whenever /thesis/[id] is opened directly, refreshed, or revisited via Back/Forward
@@ -680,6 +722,20 @@ export function ThesisRadarApp({
   const [newWsThesis, setNewWsThesis] = useState('');
 
   const wsDropdownRef = useRef<HTMLDivElement>(null);
+  const headerFundPopoverRef = useRef<HTMLDivElement>(null);
+  const newWsCardRef = useRef<HTMLDivElement>(null);
+
+  useAnimePanelReveal(headerFundPopoverRef, [headerFundMenuOpen], {
+    y: 5,
+    duration: 180,
+    disabled: !headerFundMenuOpen,
+  });
+
+  useAnimePanelReveal(newWsCardRef, [newWsModalOpen], {
+    y: 6,
+    duration: 220,
+    disabled: !newWsModalOpen,
+  });
 
   const activeWorkspace = useMemo<FundWorkspace>(() => {
     return (
@@ -1785,14 +1841,14 @@ export function ThesisRadarApp({
       {/* Main Institutional Workspace Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Crisp 56px Sticky Top Bar: Breadcrumbs, Active Fund Identity, Cmd+K, Primary CTA */}
-        <header className="sticky top-0 z-20 h-14 bg-[#FAF9F6]/92 backdrop-blur-xl border-b border-[#E6E4DE]">
-          <div className="h-full px-3 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-20 h-14 bg-[#FAF9F6]/90 backdrop-blur-xl border-b border-[#E7E5E0]">
+          <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
             {/* Left: Mobile Trigger, Sidebar Toggle & Interactive Breadcrumb Trail */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden inline-flex items-center justify-center h-9 w-9 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E6E4DE] text-[#111318] interactive-press shrink-0"
+                className="lg:hidden inline-flex items-center justify-center h-9 w-9 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] text-[#111318] interactive-press shrink-0"
                 aria-label="Open navigation menu"
               >
                 <Menu className="h-4 w-4" />
@@ -1801,7 +1857,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}
-                className="hidden lg:inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#ECEAE3] interactive-press shrink-0"
+                className="hidden lg:inline-flex items-center justify-center h-8 w-8 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#EFECE5] interactive-press shrink-0"
                 aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
@@ -1812,7 +1868,7 @@ export function ThesisRadarApp({
                 )}
               </button>
 
-              <div className="h-4 w-px bg-[#E2DFD7] hidden lg:block shrink-0" aria-hidden="true" />
+              <div className="h-4 w-px bg-[#E7E5E0] hidden lg:block shrink-0" aria-hidden="true" />
 
               <div className="min-w-0 flex items-center gap-2">
                 <BreadcrumbTrail
@@ -1841,7 +1897,7 @@ export function ThesisRadarApp({
                   className={`inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-xs font-medium interactive-press ${
                     isSauceActive
                       ? 'bg-[#240B26] hover:bg-[#311034] border-[#3B153E] text-white'
-                      : 'bg-white hover:bg-[#F4F2EC] border-[#E2DFD7] text-[#111318]'
+                      : 'bg-white hover:bg-[#F4F2EC] border-[#E7E5E0] hover:border-[#D6D3CC] text-[#111318]'
                   }`}
                 >
                   {isSauceActive ? (
@@ -1868,11 +1924,12 @@ export function ThesisRadarApp({
 
                 {headerFundMenuOpen && (
                   <div
+                    ref={headerFundPopoverRef}
                     role="listbox"
                     aria-label="Active fund organization"
-                    className="absolute right-0 mt-1.5 w-72 max-w-[90vw] rounded-xl bg-white border border-[#E2DFD7] shadow-[0_18px_40px_-14px_rgba(17,19,24,0.22)] overflow-hidden z-50 view-enter"
+                    className="absolute right-0 mt-1.5 w-72 max-w-[90vw] rounded-xl bg-white border border-[#E7E5E0] shadow-[0_18px_40px_-14px_rgba(17,19,24,0.2)] overflow-hidden z-50"
                   >
-                    <div className="px-3 py-2 bg-[#FAF9F6] border-b border-[#E6E4DE] flex items-center justify-between">
+                    <div className="px-3 py-2 bg-[#FAF9F6] border-b border-[#E7E5E0] flex items-center justify-between">
                       <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A]">
                         Active Fund Context
                       </span>
@@ -1887,10 +1944,10 @@ export function ThesisRadarApp({
                         data-testid="fund-option-sauce"
                         aria-selected={isSauceActive}
                         onClick={() => void handleActivateSauceWorkspace()}
-                        className={`w-full flex items-start justify-between gap-2 px-2.5 py-2.5 rounded-lg text-left transition border ${
+                        className={`w-full flex items-start justify-between gap-2 px-2.5 py-2.5 rounded-lg text-left transition-colors duration-150 border ${
                           isSauceActive
                             ? 'bg-[#240B26] text-white border-[#3B153E]'
-                            : 'bg-[#FAF9F6] hover:bg-[#240B26]/[0.06] text-[#111318] border-[#E6E4DE]'
+                            : 'bg-[#FAF9F6] hover:bg-[#240B26]/[0.05] text-[#111318] border-[#E7E5E0]'
                         }`}
                       >
                         <div className="space-y-1 min-w-0">
@@ -1907,7 +1964,7 @@ export function ThesisRadarApp({
                             </span>
                           </div>
                           <div
-                            className={`font-mono text-[10px] ${
+                            className={`font-mono text-[10px] tabular-nums ${
                               isSauceActive ? 'text-white/75' : 'text-[#52525B]'
                             }`}
                           >
@@ -1922,9 +1979,9 @@ export function ThesisRadarApp({
                         return (
                           <div
                             key={ws.id}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition ${
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-colors duration-150 ${
                               active
-                                ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8]/25'
+                                ? 'bg-[#1D4ED8]/[0.06] border-[#1D4ED8]/20'
                                 : 'border-transparent hover:bg-[#F4F2EC]'
                             }`}
                           >
@@ -1946,7 +2003,7 @@ export function ThesisRadarApp({
                                 <div className="text-xs font-medium text-[#111318] truncate">
                                   {ws.name}
                                 </div>
-                                <div className="font-mono text-[10px] text-[#71717A] truncate">
+                                <div className="font-mono text-[10px] text-[#71717A] truncate tabular-nums">
                                   {ws.mandate.stageFocus} · {ws.mandate.targetCheckRange}
                                 </div>
                               </div>
@@ -1956,7 +2013,7 @@ export function ThesisRadarApp({
                                 type="button"
                                 onClick={() => void handleDeleteWorkspace(ws.id)}
                                 title={`Delete ${ws.name}`}
-                                className="p-1 rounded text-[#71717A] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition shrink-0"
+                                className="p-1 rounded text-[#71717A] hover:text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors shrink-0"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -1965,14 +2022,14 @@ export function ThesisRadarApp({
                         );
                       })}
                     </div>
-                    <div className="p-2 border-t border-[#E6E4DE] bg-[#FAF9F6]">
+                    <div className="p-2 border-t border-[#E7E5E0] bg-[#FAF9F6]">
                       <button
                         type="button"
                         onClick={() => {
                           setHeaderFundMenuOpen(false);
                           openNewWorkspaceCreator();
                         }}
-                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E2DFD7] text-xs font-medium interactive-press"
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-[#111318] text-[#111318] hover:text-white border border-[#E7E5E0] hover:border-[#111318] text-xs font-medium interactive-press"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>New Fund Workspace</span>
@@ -1986,12 +2043,12 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="inline-flex items-center justify-center gap-2 h-8 px-2.5 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#52525B] hover:text-[#111318] interactive-press"
+                className="inline-flex items-center justify-center gap-2 h-8 px-2.5 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] shadow-[0_1px_2px_rgba(17,19,24,0.025)] text-xs text-[#52525B] hover:text-[#111318] interactive-press"
                 aria-label="Open command palette (Cmd+K)"
               >
                 <Search className="h-3.5 w-3.5 text-[#71717A]" />
                 <span className="hidden md:inline text-[#71717A]">Search</span>
-                <kbd className="hidden sm:inline font-mono text-[10px] px-1 py-0.5 rounded bg-[#F4F2EC] border border-[#E6E4DE] text-[#52525B]">
+                <kbd className="hidden sm:inline font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F4F2EC] border border-[#E7E5E0] text-[#52525B]">
                   ⌘K
                 </kbd>
               </button>
@@ -2000,7 +2057,7 @@ export function ThesisRadarApp({
               <button
                 type="button"
                 onClick={() => navigateTo('new-thesis')}
-                className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-white text-xs font-medium interactive-press whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-white text-xs font-medium shadow-[0_1px_2px_rgba(17,19,24,0.08)] interactive-press whitespace-nowrap ${
                   isSauceActive
                     ? 'bg-[#2B0D2C] hover:bg-[#3F1441]'
                     : 'bg-[#111318] hover:bg-[#1E3A8A]'
@@ -2019,7 +2076,7 @@ export function ThesisRadarApp({
           !dbHealthBanner.durableProduction &&
           dbHealthBanner.engine === 'unconfigured-ephemeral-preview' &&
           !dbHealthBanner.dismissed && (
-            <div className="bg-[#FFFBEB] border-b border-[#F59E0B]/30 px-4 sm:px-6 py-2">
+            <div className="bg-[#FFFBEB] border-b border-[#F59E0B]/30 px-4 sm:px-6 lg:px-8 py-2">
               <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="inline-block h-2 w-2 rounded-full bg-[#D97706] shrink-0" />
@@ -2050,7 +2107,7 @@ export function ThesisRadarApp({
           )}
 
         {activeControlRuns.length > 0 && (
-          <div className="bg-[#EFF6FF] border-b border-[#BFDBFE] px-4 sm:px-6 py-1.5">
+          <div className="bg-[#EFF6FF] border-b border-[#BFDBFE] px-4 sm:px-6 lg:px-8 py-1.5">
             <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[#1E3A8A]">
               <div className="flex items-center gap-2 min-w-0">
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-[#1D4ED8] shrink-0" />
@@ -2431,14 +2488,15 @@ export function ThesisRadarApp({
       {/* "+ New Thesis Workspace" Modal */}
       {newWsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F172A]/40 backdrop-blur-sm sauce-overlay-enter"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111318]/40 backdrop-blur-sm sauce-overlay-enter"
           onClick={() => setNewWsModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Create New Thesis Workspace"
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden sauce-card-enter"
+            ref={newWsCardRef}
+            className="w-full max-w-lg rounded-2xl bg-white border border-[#E7E5E0] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between bg-[#F9FAFB]">
@@ -2656,22 +2714,33 @@ export function ThesisRadarApp({
         onUxLayerChange={setUxLayer}
       />
 
-      {/* Toast Banner */}
+      {/* Zero-CLS Floating Toast */}
       {toast && (
         <div
+          key={toast.id}
           role="status"
-          className={`fixed bottom-16 right-4 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-lg text-xs font-medium bg-white/95 backdrop-blur-md tab-content-enter ${
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 toast-enter shadow-lg border bg-white/95 backdrop-blur-sm max-w-sm pl-3.5 pr-2.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 ${
             toast.tone === 'ok'
-              ? 'border-[#0F766E]/35 text-[#0F172A]'
-              : 'border-[#B91C1C]/40 text-[#0F172A]'
+              ? 'border-[#0F766E]/30 text-[#111318]'
+              : 'border-[#B91C1C]/35 text-[#111318]'
           }`}
         >
           <span
-            className={`inline-block h-2 w-2 rounded-full mr-2 ${
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full shrink-0 ${
               toast.tone === 'ok' ? 'bg-[#0F766E]' : 'bg-[#B91C1C]'
             }`}
           />
-          {toast.text}
+          <span className="leading-snug flex-1 min-w-0">{toast.text}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+            className="inline-flex items-center justify-center h-6 w-6 rounded-md text-[#71717A] hover:text-[#111318] hover:bg-[#F4F2EC] transition-colors shrink-0 interactive-press"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>

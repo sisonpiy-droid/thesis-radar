@@ -1,6 +1,5 @@
 'use client';
 
-import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -15,7 +14,10 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import { isReducedMotionPreferred } from '@/lib/motion/animeMotion';
+import {
+  isReducedMotionPreferred,
+  useAnimeStaggerReveal,
+} from '@/lib/motion/animeMotion';
 import { InvestmentIntelligenceDashboard } from '@/components/dashboard/InvestmentIntelligenceDashboard';
 import { ResearchProgressStage } from '@/components/ResearchProgressStage';
 import type { DashboardDrilldownTarget } from '@/lib/modules/dashboardIntelligence';
@@ -321,8 +323,14 @@ export function HomeWorkspaceView({
 
   // Research Command Bar & Live Streaming state
   const omnibarInputRef = useRef<HTMLInputElement | null>(null);
-  const gsapRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
+  const homeRootRef = useRef<HTMLDivElement | null>(null);
+  const methodologyGridRef = useRef<HTMLDivElement | null>(null);
+  useAnimeStaggerReveal(homeRootRef, '[data-motion-home]', [], {
+    y: 8,
+    duration: 320,
+    staggerMs: 40,
+    fromOpacity: 0.35,
+  });
   const abortRef = useRef<AbortController | null>(null);
   const stepRailRef = useRef<HTMLDivElement | null>(null);
   const lastRunParamsRef = useRef<{
@@ -349,6 +357,14 @@ export function HomeWorkspaceView({
   // Collapsible 7-Agent Architecture Spec (default COLLAPSED for calm desk clarity)
   const [archSpecOpen, setArchSpecOpen] = useState(false);
   const [selectedAgentIdx, setSelectedAgentIdx] = useState<number>(5);
+
+  useAnimeStaggerReveal(methodologyGridRef, '[data-motion-card]', [archSpecOpen], {
+    y: 8,
+    duration: 320,
+    staggerMs: 40,
+    fromOpacity: 0.35,
+    disabled: !archSpecOpen,
+  });
 
   // Live elapsed ms ticker while streaming
   useEffect(() => {
@@ -938,14 +954,23 @@ export function HomeWorkspaceView({
   const selectedAgent = SEVEN_AGENTS[selectedAgentIdx] ?? SEVEN_AGENTS[5];
 
   return (
-    <div ref={gsapRootRef} className="max-w-[1260px] mx-auto pb-14 space-y-5">
-      {/* 1. COMPACT INLINE RESEARCH COMPOSER BAR (~85px footprint, preserves 100% 7-agent streaming) */}
-      <section aria-label="Research composer" className="space-y-3">
+    <div ref={homeRootRef} className="max-w-[1260px] mx-auto pb-14 space-y-6">
+      {/* 1. EDITORIAL RESEARCH COMPOSER BAR (preserves 100% 7-agent streaming & auto-resume) */}
+      <section data-motion-home aria-label="Research composer" className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 className="font-serif text-[21px] sm:text-[24px] font-medium tracking-[-0.018em] leading-tight text-[#111318]">
+            Investigate a market or sector thesis
+          </h2>
+          <span className="font-mono text-[10.5px] text-[#71717A] hidden sm:inline">
+            7-agent autonomous pipeline · grounded evidence · zero fabricated math
+          </span>
+        </div>
+
         <form
           onSubmit={handleFormSubmit}
-          className="rounded-xl bg-white border border-[#E2DFD7] shadow-[0_1px_3px_rgba(17,19,24,0.04)] focus-within:border-[#1D4ED8]/50 focus-within:ring-2 focus-within:ring-[#1D4ED8]/10 transition overflow-hidden"
+          className="atelier-composer rounded-2xl overflow-hidden"
         >
-          <div className="flex flex-col lg:flex-row lg:items-center gap-2 px-3 py-2">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-2 px-3.5 sm:px-4 py-2.5 sm:py-3">
             <div className="flex items-center gap-2.5 flex-1 min-w-0">
               <Search className="h-4 w-4 text-[#71717A] shrink-0" />
               <input
@@ -959,13 +984,13 @@ export function HomeWorkspaceView({
                 disabled={isStreaming}
                 placeholder="Research a market or sector thesis — e.g. Indian Preventive Pet Nutrition..."
                 aria-label="Industry or investment thesis question"
-                className="w-full min-w-0 h-8 bg-transparent text-[13.5px] text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none disabled:opacity-60"
+                className="w-full min-w-0 h-9 bg-transparent text-[14px] text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none disabled:opacity-60"
               />
               {query && !isStreaming && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="p-1 rounded-md text-[#71717A] hover:text-[#111318] hover:bg-[#F4F2EC] transition shrink-0"
+                  className="p-1.5 rounded-lg text-[#71717A] hover:text-[#111318] hover:bg-[#F4F2EC] transition interactive-press shrink-0"
                   aria-label="Clear research query"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -973,8 +998,8 @@ export function HomeWorkspaceView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <label className="inline-flex items-center gap-1 h-8 px-2 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] hover:border-[#D6D3CC] transition">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition">
                 <Globe2 className="h-3.5 w-3.5 text-[#71717A] shrink-0" />
                 <span className="sr-only">Target geography</span>
                 <select
@@ -993,7 +1018,7 @@ export function HomeWorkspaceView({
               </label>
 
               <div
-                className="inline-flex items-center h-8 p-0.5 rounded-lg bg-[#F1EFE9] border border-[#E6E4DE]"
+                className="inline-flex items-center h-9 p-0.5 gap-0.5 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0]"
                 role="group"
                 aria-label="Research depth"
               >
@@ -1007,13 +1032,14 @@ export function HomeWorkspaceView({
                       onClick={() => setDepth(opt.value)}
                       aria-pressed={selected}
                       title={opt.label}
-                      className={`h-7 px-2 rounded-md text-[11px] transition interactive-press ${
+                      className={`h-8 px-2.5 sm:px-3 rounded-[9px] text-[11.5px] whitespace-nowrap transition interactive-press ${
                         selected
-                          ? 'bg-white text-[#111318] font-medium shadow-sm'
+                          ? 'bg-white text-[#111318] font-semibold shadow-sm border border-[#E7E5E0]/80'
                           : 'text-[#52525B] hover:text-[#111318]'
                       }`}
                     >
-                      {opt.shortLabel}
+                      <span className="hidden sm:inline">{opt.label}</span>
+                      <span className="sm:hidden">{opt.shortLabel}</span>
                     </button>
                   );
                 })}
@@ -1023,7 +1049,7 @@ export function HomeWorkspaceView({
                 <button
                   type="button"
                   onClick={handleCancelInvestigation}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition interactive-press"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-white hover:bg-[#FEF2F2] border border-[#B91C1C]/35 text-xs font-semibold text-[#B91C1C] transition interactive-press"
                 >
                   <X className="h-3.5 w-3.5" />
                   <span>Cancel</span>
@@ -1031,7 +1057,7 @@ export function HomeWorkspaceView({
               ) : (
                 <button
                   type="submit"
-                  className={`inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-medium text-white transition interactive-press ${
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl text-xs font-medium text-white shadow-sm transition interactive-press ${
                     isSauceActive
                       ? 'bg-[#2B0D2C] hover:bg-[#3F1441]'
                       : 'bg-[#111318] hover:bg-[#1E3A8A]'
@@ -1046,15 +1072,15 @@ export function HomeWorkspaceView({
                 type="button"
                 onClick={onStartNewThesis}
                 title="Open 5-step Thesis Configurator Wizard"
-                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-medium text-[#52525B] hover:text-[#111318] hover:bg-[#F4F2EC] transition"
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-[11.5px] font-medium text-[#52525B] hover:text-[#111318] hover:bg-[#F4F2EC] transition interactive-press"
               >
-                <Sliders className="h-3 w-3" />
+                <Sliders className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Wizard</span>
               </button>
             </div>
           </div>
 
-          <div className="px-3 py-1.5 bg-[#FAF9F6] border-t border-[#EFECE6] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="px-3.5 sm:px-4 py-2 bg-[#FAF9F6] border-t border-[#EEECE6] flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <span className="font-mono text-[9.5px] uppercase tracking-wider text-[#A1A1AA] mr-0.5">
                 Quick:
@@ -1065,7 +1091,7 @@ export function HomeWorkspaceView({
                   type="button"
                   disabled={isStreaming}
                   onClick={() => applyExampleVertical(chip)}
-                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-white hover:bg-[#F1EFE9] border border-[#E6E4DE] text-[11px] text-[#3F3F46] hover:text-[#111318] transition interactive-press disabled:opacity-50"
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] text-[11px] text-[#3F3F46] hover:text-[#111318] transition interactive-press disabled:opacity-50"
                 >
                   {chip.query}
                 </button>
@@ -1074,9 +1100,9 @@ export function HomeWorkspaceView({
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               {isSauceActive ? (
-                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2B0D2C]/[0.05] border border-[#2B0D2C]/15 text-[10.5px] text-[#3F3F46]">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#2B0D2C]/[0.05] border border-[#2B0D2C]/15 text-[10.5px] text-[#3F3F46]">
                   <SauceBrandMark tone="dark" height={10} />
-                  <span className="font-mono text-[10px] text-[#52525B] hidden sm:inline">
+                  <span className="font-mono text-[10px] text-[#52525B] tabular-nums hidden sm:inline">
                     ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr · &lt;₹
                     {SAUCE_MANDATE.valuationCapCr} cr cap
                   </span>
@@ -1208,67 +1234,69 @@ export function HomeWorkspaceView({
       </section>
 
       {/* 2. INVESTMENT INTELLIGENCE DASHBOARD (5 KPIs + Thesis Trends + Attention + Signals + Portfolio) */}
-      <InvestmentIntelligenceDashboard
-        orgId={orgId}
-        isSauceActive={isSauceActive}
-        refreshSignal={orgTheses.length + streamCompleteTick}
-        onDrilldown={handleDashboardDrilldown}
-        onStartNewThesis={onStartNewThesis}
-        onOpenThesis={onOpenThesis}
-        onCloneReference={onCloneReference}
-        isCloningRef={isCloningRef}
-      />
+      <div data-motion-home>
+        <InvestmentIntelligenceDashboard
+          orgId={orgId}
+          isSauceActive={isSauceActive}
+          refreshSignal={orgTheses.length + streamCompleteTick}
+          onDrilldown={handleDashboardDrilldown}
+          onStartNewThesis={onStartNewThesis}
+          onOpenThesis={onOpenThesis}
+          onCloneReference={onCloneReference}
+          isCloningRef={isCloningRef}
+        />
+      </div>
 
       {/* 3. WHISPER-QUIET WORKFLOW RIBBON (ALL 6 PRODUCT MODULES) & OPTIONAL METHODOLOGY DRAWER */}
-      <footer className="border-t border-[#E7E5E0] pt-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+      <footer data-motion-home className="border-t border-[#EEECE6] pt-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3.5 sm:gap-4">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs">
             <button
               type="button"
               onClick={() => onNavigateView('tracker')}
-              className="inline-flex items-center gap-1.5 text-[#111318] font-medium hover:text-[#0F766E] transition"
+              className="inline-flex items-center gap-1.5 text-[#111318] font-medium hover:text-[#0F766E] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#0F766E]">01</span>
+              <span className="font-mono text-[10px] text-[#0F766E] tabular-nums">01</span>
               <span>Thesis Tracker</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('commercial-signals')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">02</span>
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">02</span>
               <span>Commercial Signals</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('deal-intelligence')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">03</span>
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">03</span>
               <span>Deal Intelligence</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('financial-modelling')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">04</span>
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">04</span>
               <span>Financial Modelling</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('ic-pack')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">05</span>
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">05</span>
               <span>IC Pack &amp; Exports</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateView('security')}
-              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
-              <span className="font-mono text-[10px] text-[#A1A1AA]">06</span>
+              <span className="font-mono text-[10px] text-[#A1A1AA] tabular-nums">06</span>
               <span>Security &amp; Trust</span>
             </button>
           </div>
@@ -1280,7 +1308,7 @@ export function HomeWorkspaceView({
                 if (onOpenCompare) onOpenCompare();
                 else onNavigateView('library');
               }}
-              className="inline-flex items-center gap-1.5 text-xs text-[#52525B] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-xs text-[#52525B] hover:text-[#111318] transition interactive-press"
             >
               <Scale className="h-3.5 w-3.5 text-[#1E3A8A]" />
               <span>Compare Theses</span>
@@ -1290,7 +1318,7 @@ export function HomeWorkspaceView({
               type="button"
               aria-expanded={archSpecOpen}
               onClick={() => setArchSpecOpen((open) => !open)}
-              className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#111318] transition"
+              className="inline-flex items-center gap-1.5 text-xs text-[#71717A] hover:text-[#111318] transition interactive-press"
             >
               <Layers className="h-3.5 w-3.5" />
               <span>Methodology</span>
@@ -1300,7 +1328,7 @@ export function HomeWorkspaceView({
         </div>
 
         {archSpecOpen && (
-          <div className="rounded-2xl bg-white border border-[#E7E5E0] p-5 space-y-4 archival-rise">
+          <div className="rounded-2xl bg-white border border-[#E7E5E0] p-4 sm:p-5 space-y-4 archival-rise">
             <div className="flex flex-wrap items-center gap-1.5">
               {SEVEN_AGENTS.map((agent) => {
                 const active = selectedAgentIdx === agent.stepIndex;
@@ -1309,7 +1337,7 @@ export function HomeWorkspaceView({
                     key={agent.stepId}
                     type="button"
                     onClick={() => setSelectedAgentIdx(agent.stepIndex)}
-                    className={`px-3 py-1.5 rounded-full text-xs transition border ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium transition border interactive-press tabular-nums ${
                       active
                         ? 'bg-[#111318] text-white border-[#111318]'
                         : 'bg-[#FAF9F6] text-[#52525B] border-[#E7E5E0] hover:border-[#D6D3CC] hover:text-[#111318]'
@@ -1321,16 +1349,20 @@ export function HomeWorkspaceView({
               })}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
-              <div className="space-y-1">
+            <div
+              ref={methodologyGridRef}
+              key={selectedAgent.stepId}
+              className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4 text-xs pt-1 tab-content-enter"
+            >
+              <div data-motion-card className="gallery-card rounded-xl p-4 space-y-1.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">Role</div>
                 <p className="text-[#111318] leading-relaxed">{selectedAgent.role}</p>
               </div>
-              <div className="space-y-1">
+              <div data-motion-card className="gallery-card rounded-xl p-4 space-y-1.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#B45309]">Guardrail</div>
                 <p className="text-[#3F3F46] leading-relaxed">{selectedAgent.guardrails}</p>
               </div>
-              <div className="space-y-1">
+              <div data-motion-card className="gallery-card rounded-xl p-4 space-y-1.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E]">Output Contract</div>
                 <p className="text-[#3F3F46] leading-relaxed">{selectedAgent.outputContract}</p>
               </div>

@@ -46,6 +46,10 @@ interface FundDnaLaunchContext {
 
 import { buildSauceFundDnaMandate, SAUCE_MANDATE } from '@/lib/radar/sauce/lens';
 import { ResearchProgressStage } from '@/components/ResearchProgressStage';
+import {
+  useAnimeStaggerReveal,
+  useAnimeStateConfirm,
+} from '@/lib/motion/animeMotion';
 import { SauceBrandMark } from './sauce/SauceBrandMark';
 
 interface NewThesisWizardViewProps {
@@ -259,6 +263,17 @@ export function NewThesisWizardView({
 
   const abortRef = useRef<AbortController | null>(null);
   const runStartedAtRef = useRef<number>(0);
+  const wizardRootRef = useRef<HTMLDivElement | null>(null);
+  const depthCardsRef = useRef<HTMLDivElement | null>(null);
+
+  useAnimeStaggerReveal(wizardRootRef, '[data-motion-wizard]', [], {
+    y: 8,
+    duration: 320,
+    staggerMs: 40,
+    fromOpacity: 0.35,
+  });
+
+  useAnimeStateConfirm(depthCardsRef, researchMode);
 
   const selectedMandate = useMemo(
     () =>
@@ -1281,31 +1296,37 @@ export function NewThesisWizardView({
     liveSteps.some((s) => s.status !== 'pending');
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div ref={wizardRootRef} className="max-w-4xl mx-auto space-y-5 sm:space-y-6">
+      <div
+        data-motion-wizard
+        className="flex flex-wrap items-end justify-between gap-3"
+      >
         <div>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] font-medium">
+          <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#71717A] font-medium">
             Structured Investment Thesis Workflow · 5 Steps
           </span>
-          <h1 className="editorial-heading text-[28px] font-normal text-[#111318] mt-0.5 leading-tight">
+          <h1 className="font-serif text-[26px] sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.18] text-[#111318] mt-1">
             Create New Investment Thesis
           </h1>
         </div>
         <button
           type="button"
           onClick={onCancel}
-          className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition interactive-press"
+          className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#FAF9F6] border border-[#E7E5E0] text-xs font-medium text-[#3F3F46] hover:text-[#111318] transition interactive-press"
         >
           Back to Overview
         </button>
       </div>
 
       {isSauceActive && (
-        <div className="rounded-xl bg-[#240B26] text-white px-4 py-3 border border-[#3B153E] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div
+          data-motion-wizard
+          className="rounded-xl bg-[#240B26] text-white px-4 py-3 border border-[#3B153E] flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <SauceBrandMark tone="light" height={16} />
-            <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
-            <span className="text-xs text-white/90">
+            <span className="hidden sm:inline-block h-3.5 w-px bg-white/20" aria-hidden="true" />
+            <span className="text-xs text-white/90 tabular-nums">
               Mandate pre-calibrated: India Consumer Brands · ₹{SAUCE_MANDATE.firstChequeCr[0]}–{SAUCE_MANDATE.firstChequeCr[1]} cr cheque · &lt;₹{SAUCE_MANDATE.valuationCapCr} cr cap · ₹{SAUCE_MANDATE.revenueBarCr} cr revenue bar · &gt;{SAUCE_MANDATE.brandGrossMarginMin}% GM
             </span>
           </div>
@@ -1316,8 +1337,11 @@ export function NewThesisWizardView({
       )}
 
       {/* Active Fund DNA Mandate Governance Badge & Inline Mandate Switcher */}
-      <section className="espresso-card rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section
+        data-motion-wizard
+        className="espresso-card rounded-2xl p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold text-[#111318]">
@@ -1326,10 +1350,10 @@ export function NewThesisWizardView({
               </span>
               {selectedMandate ? (
                 <>
-                  <span className="px-2 py-0.5 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] font-semibold text-[#0F766E]">
+                  <span className="px-2 py-0.5 rounded-full bg-[#0F766E]/10 border border-[#0F766E]/30 font-mono text-[10px] font-semibold text-[#0F766E] tabular-nums">
                     {selectedMandate.name} · v{selectedMandate.version}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[10px] tabular-nums text-[#334155]">
+                  <span className="px-2 py-0.5 rounded-md bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[10px] tabular-nums text-[#52525B]">
                     Shortlist &ge; {shortlistThreshold} · Safe Bucket &ge; {safeBucketFloor}
                   </span>
                 </>
@@ -1338,13 +1362,13 @@ export function NewThesisWizardView({
                   Sauce.vc Mandate Defaults Applied
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E2DFD7] font-mono text-[10px] text-[#52525B]">
+                <span className="px-2 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E7E5E0] font-mono text-[10px] text-[#52525B]">
                   {loadingMandates ? 'Loading Fund DNA...' : 'Wizard Parameters (Editable Below)'}
                 </span>
               )}
             </div>
             {selectedMandate ? (
-              <div className="font-mono text-[11px] text-[#475569] tabular-nums">
+              <div className="font-mono text-[11px] text-[#52525B] tabular-nums">
                 {selectedMandate.parameters.fundName} · {selectedMandate.parameters.currency}{' '}
                 {selectedMandate.parameters.fundSize}
                 {selectedMandate.parameters.unitLabel} · Cheque {selectedMandate.parameters.targetCheckMin}–
@@ -1356,13 +1380,13 @@ export function NewThesisWizardView({
                 {selectedMandate.exclusions.length} exclusion(s)
               </div>
             ) : (
-              <div className="text-[11px] text-[#64748B]">
+              <div className="text-[11.5px] text-[#71717A]">
                 Thesis mandate alignment and scoring thresholds will use the fund math and rubric weights configured below.
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
             <label htmlFor="wizard-mandate-switcher" className="sr-only">
               Switch governing Fund DNA mandate
             </label>
@@ -1379,7 +1403,7 @@ export function NewThesisWizardView({
                   if (found) applyMandateToWizard(found);
                 }
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-white border border-[#CBD5E1] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#1D4ED8] max-w-[240px]"
+              className="w-full sm:w-auto sm:max-w-[260px] px-3 py-2 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs font-medium text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
             >
               <option value="none">Custom Wizard Parameters Only</option>
               {availableMandates.map((m) => (
@@ -1398,44 +1422,72 @@ export function NewThesisWizardView({
         )}
       </section>
 
-      {/* Stepper Indicator */}
-      <div className="grid grid-cols-5 gap-2">
+      {/* 5-Step Wizard Header Pills (Horizontal touch scroll at 390px, 5-col grid sm+) */}
+      <nav
+        data-motion-wizard
+        aria-label="Thesis wizard steps"
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:grid sm:grid-cols-5 sm:overflow-visible sm:pb-0"
+      >
         {[
-          { n: 1, label: '1. Industry' },
-          { n: 2, label: '2. Fund Math' },
-          { n: 3, label: '3. Rubric' },
-          { n: 4, label: '4. Sources' },
-          { n: 5, label: '5. Execute' },
-        ].map((item) => (
-          <button
-            key={item.n}
-            type="button"
-            disabled={isRunning}
-            onClick={() => setStep(item.n)}
-            className={`px-3 py-2 rounded-xl border text-xs font-medium text-left transition interactive-press ${
-              step === item.n
-                ? isSauceActive
-                  ? 'bg-[#240B26] text-white border-[#240B26] font-semibold'
-                  : 'bg-[#111318] text-white border-[#111318] font-semibold'
-                : step > item.n
-                  ? 'bg-[#0F766E]/10 text-[#0F766E] border-[#0F766E]/35'
-                  : 'bg-white text-[#64748B] border-[#E2DFD7] hover:border-[#CFCBC0]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+          { n: 1, num: '01', name: 'Industry' },
+          { n: 2, num: '02', name: 'Fund Math' },
+          { n: 3, num: '03', name: 'Rubric' },
+          { n: 4, num: '04', name: 'Sources' },
+          { n: 5, num: '05', name: 'Execute' },
+        ].map((item) => {
+          const isCurrent = step === item.n;
+          const isComplete = step > item.n;
+          return (
+            <button
+              key={item.n}
+              type="button"
+              disabled={isRunning}
+              aria-current={isCurrent ? 'step' : undefined}
+              onClick={() => setStep(item.n)}
+              className={`shrink-0 min-w-[116px] sm:min-w-0 px-3 py-2.5 rounded-xl border text-xs text-left transition interactive-press flex items-center justify-between gap-2 ${
+                isCurrent
+                  ? isSauceActive
+                    ? 'bg-[#240B26] text-white border-[#240B26] font-semibold shadow-sm'
+                    : 'bg-[#111318] text-white border-[#111318] font-semibold shadow-sm'
+                  : isComplete
+                    ? 'bg-[#0F766E]/[0.07] text-[#0F766E] border-[#0F766E]/30 hover:bg-[#0F766E]/[0.11] font-medium'
+                    : 'bg-white text-[#52525B] border-[#E7E5E0] hover:border-[#D6D3CC] hover:text-[#111318] font-medium'
+              }`}
+            >
+              <span className="truncate">
+                <span
+                  className={`font-mono text-[10px] mr-1.5 tabular-nums ${
+                    isCurrent
+                      ? 'text-white/75'
+                      : isComplete
+                        ? 'text-[#0F766E]'
+                        : 'text-[#A1A1AA]'
+                  }`}
+                >
+                  {item.n}.
+                </span>
+                {item.name}
+              </span>
+              {isComplete && <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E] shrink-0" />}
+            </button>
+          );
+        })}
+      </nav>
 
-      <div className="espresso-card rounded-2xl p-6 space-y-5">
+      <div
+        data-motion-wizard
+        className="espresso-card rounded-2xl p-5 sm:p-6 space-y-5"
+      >
         {step === 1 && (
-          <div key="wizard-step-1" className="space-y-4 tab-content-enter">
-            <h2 className="font-display text-lg font-semibold text-[#0F172A]">
-              Step 1: Define Target Industry &amp; Business Model Archetype
-            </h2>
-            <p className="text-xs text-[#475569]">
-              Every industry generates its own tailored taxonomy, regulatory audit, unit economics waterfall, sector gate framework, Mandate Alignment score, and 7-Point Devil&apos;s Advocate review.
-            </p>
+          <div key="wizard-step-1" className="space-y-4 sm:space-y-5 tab-content-enter">
+            <div className="space-y-1">
+              <h2 className="font-serif text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[#111318]">
+                Step 1: Define Target Industry &amp; Business Model Archetype
+              </h2>
+              <p className="text-xs text-[#52525B] leading-relaxed max-w-[68ch]">
+                Every industry generates its own tailored taxonomy, regulatory audit, unit economics waterfall, sector gate framework, Mandate Alignment score, and 7-Point Devil&apos;s Advocate review.
+              </p>
+            </div>
 
             <div className="flex flex-wrap gap-2">
               {SECTOR_QUICK_PICKS.map((p) => (
@@ -1443,16 +1495,16 @@ export function NewThesisWizardView({
                   key={p.label}
                   type="button"
                   onClick={() => applyQuickPick(p)}
-                  className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs text-[#111318] font-medium transition interactive-press"
+                  className="px-3 py-1.5 rounded-full bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs text-[#27272A] font-medium transition interactive-press"
                 >
                   {p.label}
                 </button>
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                   Industry / Sector *
                 </label>
                 <input
@@ -1460,11 +1512,11 @@ export function NewThesisWizardView({
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
                   placeholder="e.g., Pet Nutrition, Healthy Snacks, Vertical Fintech..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                   Geography Focus
                 </label>
                 <input
@@ -1472,14 +1524,14 @@ export function NewThesisWizardView({
                   value={geography}
                   onChange={(e) => setGeography(e.target.value)}
                   placeholder="e.g., India, US & India, Europe..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                   Sub-Sector / Wedge Description
                 </label>
                 <input
@@ -1487,17 +1539,17 @@ export function NewThesisWizardView({
                   value={subSector}
                   onChange={(e) => setSubSector(e.target.value)}
                   placeholder="e.g., Clean-label consumable refills, regulated EHR workflows..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                   Business Model Archetype
                 </label>
                 <select
                   value={archetype}
                   onChange={(e) => setArchetype(e.target.value as BusinessModelArchetype)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#1D4ED8]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 >
                   <option value="consumer_repeat_cpg">Consumer Brand / Repeat CPG</option>
                   <option value="b2b_saas">B2B SaaS / Vertical Software</option>
@@ -1510,33 +1562,47 @@ export function NewThesisWizardView({
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
+            <div className="space-y-2.5 pt-3 border-t border-[#EEECE6]">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F766E] font-semibold">
                 Research Execution Mode (Controls Real Loop Depth, Counter-Evidence &amp; Monte Carlo Budget)
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div
+                ref={depthCardsRef}
+                role="group"
+                aria-label="Research depth mode"
+                className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4"
+              >
                 {RESEARCH_MODES.map((m) => {
                   const active = researchMode === m.mode;
                   return (
                     <button
                       key={m.mode}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         setResearchMode(m.mode);
                         setPlanPreview(null);
                       }}
-                      className={`p-3.5 rounded-xl border text-left transition interactive-press space-y-1.5 ${
+                      className={`p-4 rounded-xl border text-left transition-all duration-200 interactive-press space-y-2 ${
                         active
-                          ? 'bg-[#1D4ED8]/[0.05] border-[#1D4ED8]'
-                          : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                          ? 'bg-white border-[#1D4ED8] ring-1 ring-[#1D4ED8]/20 shadow-[0_10px_24px_-14px_rgba(29,78,216,0.28)] -translate-y-[1px]'
+                          : 'bg-[#FAF9F6] border-[#E7E5E0] hover:bg-white hover:border-[#D6D3CC] hover:shadow-[0_6px_18px_-12px_rgba(17,19,24,0.12)]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-sm font-bold text-[#0F172A]">{m.label}</span>
-                        {active && <CheckCircle2 className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0" />}
+                        <span className="font-display text-sm font-semibold text-[#111318]">
+                          {m.label}
+                        </span>
+                        {active ? (
+                          <CheckCircle2 className="h-4 w-4 text-[#1D4ED8] shrink-0" />
+                        ) : (
+                          <span className="h-3.5 w-3.5 rounded-full border border-[#D6D3CC] shrink-0" />
+                        )}
                       </div>
-                      <div className="font-mono text-[10px] text-[#B45309]">{m.badge}</div>
-                      <p className="text-[11px] text-[#475569] leading-relaxed">{m.details}</p>
+                      <div className="inline-block px-2 py-0.5 rounded-md bg-[#B45309]/[0.07] border border-[#B45309]/20 font-mono text-[10px] text-[#B45309] tabular-nums">
+                        {m.badge}
+                      </div>
+                      <p className="text-[11.5px] text-[#52525B] leading-relaxed">{m.details}</p>
                     </button>
                   );
                 })}
@@ -1546,97 +1612,97 @@ export function NewThesisWizardView({
         )}
 
         {step === 2 && (
-          <div key="wizard-step-2" className="space-y-4 tab-content-enter">
-            <h2 className="font-display text-lg font-semibold text-[#0F172A]">
+          <div key="wizard-step-2" className="space-y-4 sm:space-y-5 tab-content-enter">
+            <h2 className="font-serif text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[#111318]">
               Step 2: Fund Economics &amp; Optional Explicit Model Assumptions
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Reporting Currency</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Reporting Currency</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 >
                   <option value="INR_CR">INR Crore (₹ cr)</option>
                   <option value="USD_M">USD Millions ($M)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Initial Cheque ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Initial Cheque ({sym} {unit})</label>
                 <input
                   type="number"
                   min={0.5}
                   step={0.5}
                   value={checkSize}
                   onChange={(e) => setCheckSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm font-mono tabular-nums text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Entry Post-Money ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Entry Post-Money ({sym} {unit})</label>
                 <input
                   type="number"
                   min={1}
                   value={entryPostMoney}
                   onChange={(e) => setEntryPostMoney(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm font-mono tabular-nums text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Fund Size ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Fund Size ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={fundSize}
                   onChange={(e) => setFundSize(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm font-mono tabular-nums text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Breakout Scale Target ({sym} {unit})</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Breakout Scale Target ({sym} {unit})</label>
                 <input
                   type="number"
                   min={10}
                   value={targetRevenueScale}
                   onChange={(e) => setTargetRevenueScale(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm font-mono tabular-nums text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">Model Horizon (Years)</label>
+                <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">Model Horizon (Years)</label>
                 <input
                   type="number"
                   min={6}
                   max={10}
                   value={horizonYears}
                   onChange={(e) => setHorizonYears(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm font-mono tabular-nums text-[#0F172A]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-sm font-mono tabular-nums text-[#111318] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
                 />
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="p-4 sm:p-5 rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
-                  <div className="text-xs font-semibold text-[#0F172A] flex items-center gap-1.5">
+                  <div className="text-xs font-semibold text-[#111318] flex items-center gap-1.5 tabular-nums">
                     <Sliders className="h-3.5 w-3.5 text-[#B45309]" />
                     Optional Explicit Model Assumptions ({enteredAssumptionsCount} entered)
                   </div>
-                  <p className="text-[11px] text-[#64748B]">
+                  <p className="text-[11px] text-[#71717A] mt-0.5 leading-relaxed">
                     Leave blank unless entering verified figures or explicit scenarios. Blank fields stay honestly marked <code className="font-mono text-[#B91C1C]">unknown</code> until researched — never fabricated.
                   </p>
                 </div>
                 <select
                   value={assumptionTag}
                   onChange={(e) => setAssumptionTag(e.target.value as 'user_provided' | 'explicit_scenario_assumption')}
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] font-mono text-[10px] text-[#B45309]"
+                  className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg bg-white border border-[#E7E5E0] font-mono text-[10px] text-[#B45309] focus:outline-none focus:border-[#1D4ED8]"
                 >
                   <option value="user_provided">Tag: User-Provided Assumption (UPA)</option>
                   <option value="explicit_scenario_assumption">Tag: Explicit Scenario Assumption (HYP)</option>
                 </select>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs font-mono">
                 {(
                   [
                     { key: 'base_market_retail_value', label: `Base TAM (${sym}${unit})` },
@@ -1648,14 +1714,14 @@ export function NewThesisWizardView({
                   ] as Array<{ key: keyof OptionalAssumptionDraft; label: string }>
                 ).map((f) => (
                   <label key={f.key} className="space-y-1">
-                    <span className="block text-[10px] text-[#64748B]">{f.label}</span>
+                    <span className="block text-[10px] text-[#71717A]">{f.label}</span>
                     <input
                       type="number"
                       step="any"
                       value={assumptionDraft[f.key]}
                       onChange={(e) => setAssumptionDraft((prev) => ({ ...prev, [f.key]: e.target.value }))}
                       placeholder="Blank (unknown)"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-[#0F172A] placeholder:text-[#94A3B8]"
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-[#E7E5E0] tabular-nums text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </label>
                 ))}
@@ -1665,10 +1731,10 @@ export function NewThesisWizardView({
         )}
 
         {step === 3 && (
-          <div key="wizard-step-3" className="space-y-4 tab-content-enter">
+          <div key="wizard-step-3" className="space-y-4 sm:space-y-5 tab-content-enter">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
-                <Scale className="h-4 w-4 text-[#1D4ED8]" />
+              <h2 className="font-serif text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[#111318] flex items-center gap-2">
+                <Scale className="h-4 w-4 text-[#1D4ED8] shrink-0" />
                 Step 3: 7-Criterion Scoring Rubric Weights
               </h2>
               <span
@@ -1681,17 +1747,20 @@ export function NewThesisWizardView({
                 Sum: {weightTotal}% (auto-normalizes to 100%)
               </span>
             </div>
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {criteria.map((c, idx) => (
-                <div key={c.key} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold text-[#0F172A]">
+                <div
+                  key={c.key}
+                  className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#111318]">
                       <span className="font-mono text-[#1D4ED8] mr-1.5">{c.key}</span>
                       {c.label}
                     </div>
-                    <div className="text-[11px] text-[#64748B]">{c.description}</div>
+                    <div className="text-[11px] text-[#71717A] mt-0.5 leading-relaxed">{c.description}</div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-3 w-full sm:w-auto shrink-0">
                     <input
                       type="range"
                       min={0}
@@ -1704,9 +1773,9 @@ export function NewThesisWizardView({
                           prev.map((item, i) => (i === idx ? { ...item, weightPct: val } : item))
                         );
                       }}
-                      className="w-32 cobalt-slider"
+                      className="flex-1 sm:flex-none sm:w-32 cobalt-slider"
                     />
-                    <span className="w-10 text-right font-mono text-xs font-bold tabular-nums text-[#0F172A]">
+                    <span className="w-10 text-right font-mono text-xs font-bold tabular-nums text-[#111318]">
                       {c.weightPct}%
                     </span>
                   </div>
@@ -1717,10 +1786,10 @@ export function NewThesisWizardView({
         )}
 
         {step === 4 && (
-          <div key="wizard-step-4" className="space-y-4 tab-content-enter">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
-                <Globe className="h-4 w-4 text-[#0F766E]" />
+          <div key="wizard-step-4" className="space-y-4 sm:space-y-5 tab-content-enter">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-serif text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[#111318] flex items-center gap-2">
+                <Globe className="h-4 w-4 text-[#0F766E] shrink-0" />
                 Step 4: Live Dynamic Research Plan Preview &amp; Sources
               </h2>
               <button
@@ -1735,9 +1804,9 @@ export function NewThesisWizardView({
             </div>
 
             {planPreview && (
-              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#0F766E]/35 space-y-3 text-xs">
+              <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#0F766E]/35 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-[#0F172A]">
+                  <div className="font-semibold text-[#111318]">
                     Vertical: <span className="text-[#0F766E]">{planPreview.vertical.replace(/_/g, ' ')}</span> · Mode:{' '}
                     <span className="text-[#B45309]">{planPreview.modeBudget.label}</span>
                   </div>
@@ -1745,9 +1814,9 @@ export function NewThesisWizardView({
                     {planPreview.modeBudget.maxIterations} iters · {planPreview.modeBudget.maxQueries} queries · 0 hardcoded facts
                   </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div>
-                    <div className="font-mono text-[10px] uppercase text-[#64748B] mb-1">
+                    <div className="font-mono text-[10px] uppercase text-[#71717A] mb-1">
                       Primary Source Categories ({planPreview.sourcePlan.primaryCategories.length})
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -1763,37 +1832,37 @@ export function NewThesisWizardView({
                       Excluded Sources ({planPreview.sourcePlan.excludedCategories.length})
                     </div>
                     {planPreview.sourcePlan.excludedCategories.slice(0, 3).map((ex) => (
-                      <div key={ex.category} className="text-[11px] text-[#475569]">
+                      <div key={ex.category} className="text-[11px] text-[#52525B]">
                         <span className="font-mono text-[#B91C1C]">{ex.category}:</span> {ex.reason}
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="text-[11px] text-[#475569]">
+                <div className="text-[11px] text-[#52525B]">
                   <strong className="text-[#B45309]">Regulatory Frame:</strong> {planPreview.regulatoryMap.title} ({planPreview.regulatoryMap.governingBodies.join(', ')})
                 </div>
               </div>
             )}
 
-            <label className="flex items-center gap-3 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] cursor-pointer">
+            <label className="flex items-start sm:items-center gap-3 p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors cursor-pointer">
               <input
                 type="checkbox"
                 checked={enableLivePublicDiscovery}
                 onChange={(e) => setEnableLivePublicDiscovery(e.target.checked)}
-                className="accent-[#1D4ED8] h-4 w-4"
+                className="accent-[#1D4ED8] h-4 w-4 mt-0.5 sm:mt-0 shrink-0"
               />
               <div>
-                <div className="text-xs font-semibold text-[#0F172A]">
+                <div className="text-xs font-semibold text-[#111318]">
                   Enable Live Vertical-Aware Source Harvesting
                 </div>
-                <div className="text-[11px] text-[#64748B]">
+                <div className="text-[11px] text-[#71717A] mt-0.5 leading-relaxed">
                   Executes SSRF-guarded live fetches across industry-appropriate registries (OpenAlex, CrossRef, SEC EDGAR, RSS, Tavily/Exa when configured; GitHub/HN strictly restricted to tech verticals).
                 </div>
               </div>
             </label>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                 Optional Target Public URLs (one per line)
               </label>
               <textarea
@@ -1801,12 +1870,12 @@ export function NewThesisWizardView({
                 value={targetUrlsText}
                 onChange={(e) => setTargetUrlsText(e.target.value)}
                 placeholder="https://example-company.com"
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs font-mono text-[#0F172A]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs font-mono text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                 Optional Seed Startup CSV (companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote)
               </label>
               <textarea
@@ -1814,12 +1883,12 @@ export function NewThesisWizardView({
                 value={seedCsvText}
                 onChange={(e) => setSeedCsvText(e.target.value)}
                 placeholder={'companyName,websiteUrl,sector,stage,geography,pitchDescription,tractionNote'}
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs font-mono text-[#0F172A]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs font-mono text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-mono uppercase text-[#64748B] mb-1">
+              <label className="block text-[10px] font-mono uppercase tracking-wider text-[#71717A] mb-1.5">
                 Optional Analyst Hypothesis / Primary Context Notes
               </label>
               <textarea
@@ -1827,21 +1896,21 @@ export function NewThesisWizardView({
                 value={primaryNotes}
                 onChange={(e) => setPrimaryNotes(e.target.value)}
                 placeholder="Paste any partner hypotheses, survey targets, or diligence context..."
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#CBD5E1] text-xs text-[#0F172A]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E7E5E0] hover:border-[#D6D3CC] text-xs text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 transition"
               />
             </div>
           </div>
         )}
 
         {step === 5 && (
-          <div key="wizard-step-5" className="space-y-4 tab-content-enter">
+          <div key="wizard-step-5" className="space-y-4 sm:space-y-5 tab-content-enter">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-semibold text-[#0F172A] flex items-center gap-2">
-                <Cpu className="h-4 w-4 text-[#1D4ED8]" />
+              <h2 className="font-serif text-[20px] sm:text-[22px] font-medium tracking-[-0.015em] text-[#111318] flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-[#1D4ED8] shrink-0" />
                 Step 5: Execute Live Streaming 7-Agent Thesis Pipeline
               </h2>
               {(isRunning || runElapsedMs > 0) && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] tabular-nums text-[#0F172A]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[11px] tabular-nums text-[#111318]">
                   <Clock className="h-3.5 w-3.5 text-[#1D4ED8]" />
                   Elapsed: {formatDurationMs(runElapsedMs)}
                   {lastHeartbeatAt && isRunning && (
@@ -1851,31 +1920,31 @@ export function NewThesisWizardView({
               )}
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs tabular-nums">
-              <div>
-                <div className="text-[10px] text-[#64748B] uppercase">Industry</div>
-                <div className="text-[#0F172A] font-semibold mt-0.5 truncate">{industry || 'Not set'}</div>
+            <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 font-mono text-xs tabular-nums">
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#71717A] uppercase">Industry</div>
+                <div className="text-[#111318] font-semibold mt-0.5 truncate">{industry || 'Not set'}</div>
               </div>
-              <div>
-                <div className="text-[10px] text-[#64748B] uppercase">Research Mode</div>
-                <div className="text-[#1D4ED8] font-semibold mt-0.5">
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#71717A] uppercase">Research Mode</div>
+                <div className="text-[#1D4ED8] font-semibold mt-0.5 truncate">
                   {RESEARCH_MODES.find((m) => m.mode === researchMode)?.label}
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] text-[#64748B] uppercase">Fund Mandate</div>
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#71717A] uppercase">Fund Mandate</div>
                 <div className="text-[#0F766E] font-semibold mt-0.5 truncate">
                   {selectedMandate ? selectedMandate.name : 'Custom Wizard'}
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] text-[#64748B] uppercase">Cheque / Entry</div>
-                <div className="text-[#0F172A] font-semibold mt-0.5">
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#71717A] uppercase">Cheque / Entry</div>
+                <div className="text-[#111318] font-semibold mt-0.5">
                   {sym}{checkSize}{unit} @ {sym}{entryPostMoney}{unit}
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] text-[#64748B] uppercase">Explicit Inputs</div>
+              <div className="min-w-0">
+                <div className="text-[10px] text-[#71717A] uppercase">Explicit Inputs</div>
                 <div className="text-[#B45309] font-semibold mt-0.5">
                   {enteredAssumptionsCount === 0 ? 'None (0 fabricated)' : `${enteredAssumptionsCount} tagged`}
                 </div>
@@ -1916,13 +1985,13 @@ export function NewThesisWizardView({
                 }
               />
             ) : (
-              <div className="rounded-2xl bg-white border border-[#E6E4DE] divide-y divide-[#F4F2EC] overflow-hidden">
+              <div className="rounded-2xl bg-white border border-[#E7E5E0] divide-y divide-[#EEECE6] overflow-hidden">
                 {liveSteps.map((st) => (
                   <div
                     key={st.stepId}
-                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-[#FAF9F6] transition-colors"
                   >
-                    <span className="text-[#0F172A] font-medium flex items-center gap-2.5">
+                    <span className="text-[#111318] font-medium flex items-center gap-2.5">
                       <span className="h-3.5 w-3.5 rounded-full border border-[#D6D3CC] bg-[#FAF9F6] inline-block shrink-0" />
                       <span>{st.label}</span>
                     </span>
@@ -1936,7 +2005,7 @@ export function NewThesisWizardView({
 
             {/* Final V5 Pipeline Telemetry Summary */}
             {finalTelemetry && (
-              <div className="rounded-xl bg-[#0F766E]/[0.05] border border-[#0F766E]/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#0F172A]">
+              <div className="rounded-xl bg-[#0F766E]/[0.05] border border-[#0F766E]/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#111318]">
                 <span className="text-[#0F766E] font-semibold">
                   Pipeline Complete · {formatDurationMs(finalTelemetry.totalElapsedMs)}
                 </span>
@@ -1956,11 +2025,11 @@ export function NewThesisWizardView({
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       Interrupted-Run Recovery · All Wizard Inputs Preserved
                     </div>
-                    <div className="text-xs font-semibold text-[#0F172A]">
+                    <div className="text-xs font-semibold text-[#111318]">
                       Stopped at Step {interruptedRun.stepIndexReached + 1} of 7 — {interruptedRun.stepLabelReached}
                     </div>
                   </div>
-                  <div className="font-mono text-[10px] tabular-nums text-[#64748B]">
+                  <div className="font-mono text-[10px] tabular-nums text-[#71717A]">
                     {interruptedRun.completedStepsCount}/7 completed · {formatDurationMs(interruptedRun.elapsedMs)}
                     {interruptedRun.runId ? ` · ${interruptedRun.runId}` : ''}
                   </div>
@@ -1988,7 +2057,7 @@ export function NewThesisWizardView({
                         interruptedRun?.runId || activeRunId || undefined
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F8FAFC] border border-[#CBD5E1] text-[#0F172A] font-semibold text-xs disabled:opacity-50 transition interactive-press"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#FAF9F6] border border-[#E7E5E0] text-[#111318] font-semibold text-xs disabled:opacity-50 transition interactive-press"
                   >
                     <Layers className="h-3.5 w-3.5 text-[#0F766E]" />
                     Fallback Sync Generate
@@ -1998,7 +2067,7 @@ export function NewThesisWizardView({
                       type="button"
                       disabled={isRunning}
                       onClick={() => void handleRunStreamingGeneration(undefined)}
-                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[#475569] hover:text-[#0F172A] hover:bg-white/70 font-medium text-xs disabled:opacity-50 transition"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[#52525B] hover:text-[#111318] hover:bg-white/70 font-medium text-xs disabled:opacity-50 transition"
                     >
                       Restart Fresh
                     </button>
@@ -2008,12 +2077,12 @@ export function NewThesisWizardView({
             )}
 
             {errorMsg && !interruptedRun && !hasRunActivity && (
-              <div className="p-3 rounded-xl bg-[#B91C1C]/10 border border-[#B91C1C]/35 text-xs text-[#0F172A]">
+              <div className="p-3 rounded-xl bg-[#B91C1C]/10 border border-[#B91C1C]/35 text-xs text-[#111318]">
                 {errorMsg}
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
                 disabled={isRunning}
@@ -2043,7 +2112,7 @@ export function NewThesisWizardView({
                 <button
                   type="button"
                   onClick={() => abortRef.current?.abort()}
-                  className="px-4 py-3.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-semibold text-[#B91C1C] transition interactive-press"
+                  className="px-4 py-3.5 rounded-xl bg-[#FAF9F6] hover:bg-[#FEF2F2] border border-[#E7E5E0] text-xs font-semibold text-[#B91C1C] transition interactive-press"
                 >
                   Cancel Run
                 </button>
@@ -2053,12 +2122,12 @@ export function NewThesisWizardView({
         )}
 
         {/* Footer Stepper Controls */}
-        <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0]">
+        <div className="flex items-center justify-between pt-4 border-t border-[#EEECE6]">
           <button
             type="button"
             disabled={step === 1 || isRunning}
             onClick={() => setStep((s) => Math.max(1, s - 1))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] disabled:opacity-40 text-xs text-[#0F172A] transition interactive-press"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E7E5E0] disabled:opacity-40 text-xs font-medium text-[#111318] transition interactive-press"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Previous
@@ -2067,7 +2136,7 @@ export function NewThesisWizardView({
             <button
               type="button"
               onClick={() => setStep((s) => Math.min(5, s + 1))}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white font-semibold text-xs transition interactive-press ${
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-semibold text-xs transition interactive-press ${
                 isSauceActive ? 'bg-[#240B26] hover:bg-[#311034]' : 'bg-[#111318] hover:bg-[#27272A]'
               }`}
             >

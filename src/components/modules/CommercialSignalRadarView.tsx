@@ -5,7 +5,6 @@
 // Brand Activity, Distribution & Regulatory/Corporate registries.
 // Every observation shows source, observation date, confidence & explicit limitations.
 
-import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
@@ -45,7 +44,7 @@ import {
   type BklitChartPoint,
   type BklitChartSeries,
 } from '@/components/charts/BklitAreaChart';
-import { useAnimeStaggerReveal } from '@/lib/motion/animeMotion';
+import { useAnimeStaggerReveal, useAnimeStateConfirm } from '@/lib/motion/animeMotion';
 
 function formatShortObsDate(isoDate: string): string {
   const parsed = Date.parse(isoDate);
@@ -273,10 +272,11 @@ export function CommercialSignalRadarView({
   const [linkThesisId, setLinkThesisId] = useState(launchContext?.thesisId ?? '');
   const [linkingThesis, setLinkingThesis] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [confirmTick, setConfirmTick] = useState(0);
 
   const channelGridRef = useRef<HTMLElement | null>(null);
-  const gsapRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
+  const signalConfirmRef = useRef<HTMLSpanElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -402,8 +402,11 @@ export function CommercialSignalRadarView({
     channelGridRef,
     '[data-motion-channel]',
     [selectedProfile?.companyId ?? '', categoryFilter],
-    { y: 6, staggerMs: 32 }
+    { y: 7, duration: 320, staggerMs: 38 }
   );
+
+  useAnimeStateConfirm(signalConfirmRef, confirmTick > 0 ? confirmTick : null);
+  useAnimeStateConfirm(noticeRef, notice ? `${notice.tone}:${notice.text}` : null);
 
   const evidenceTimeline = useMemo<{
     data: BklitChartPoint[];
@@ -639,6 +642,7 @@ export function CommercialSignalRadarView({
         typeof json.observedInScanCount === 'number'
           ? json.observedInScanCount
           : prof.observations.slice(0, scannedCount).filter((o) => o.status === 'observed').length;
+      setConfirmTick((t) => t + 1);
       setNotice({
         tone: 'ok',
         text: `Scanned ${prof.companyName} across ${scannedCount} channel(s) (${observedInScan} brand-verified public match(es) · Tavily: ${json.providerStatus?.tavily ?? 'checked'}, Exa: ${json.providerStatus?.exa ?? 'checked'}).`,
@@ -701,6 +705,7 @@ export function CommercialSignalRadarView({
       setObsSummary('');
       setObsSourceUrl('');
       setShowManualForm(false);
+      setConfirmTick((t) => t + 1);
       setNotice({ tone: 'ok', text: `Logged verified commercial observation for ${prof.companyName}.` });
     } catch {
       setNotice({ tone: 'err', text: 'Network error saving observation.' });
@@ -731,6 +736,7 @@ export function CommercialSignalRadarView({
       }
       const prof = json.profile as CommercialSignalProfile;
       setProfiles((prev) => prev.map((p) => (p.companyId === prof.companyId ? prof : p)));
+      setConfirmTick((t) => t + 1);
       setNotice({
         tone: 'ok',
         text: `Linked ${prof.companyName} to "${resolveThesisTitle(linkThesisId, orgTheses)}".`,
@@ -798,34 +804,34 @@ export function CommercialSignalRadarView({
   );
 
   return (
-    <div ref={gsapRootRef} className="space-y-6">
+    <div className="space-y-6">
       {/* Module Identity Header */}
-      <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#0F766E] font-semibold">
-              <Radio className="h-3.5 w-3.5" />
-              <span>Module 2 · Independent Product</span>
+      <header className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#0F766E] font-semibold">
+              <Radio className="h-3.5 w-3.5 shrink-0" />
+              <span>02 · Commercial Signal Radar</span>
             </div>
-            <h1 className="editorial-heading text-[28px] leading-tight text-[#111318] font-normal">
+            <h1 className="font-serif text-2xl sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.15] text-[#111318]">
               Commercial Signal Radar
             </h1>
-            <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
-              Verify whether an Indian consumer brand shows genuine shelf, quick-commerce, ad and statutory traction — with strict brand-entity matching, verified organic vs paid/PR proxy separation, freshness decay, and explicit limitations.
+            <p className="max-w-[66ch] text-[13.5px] text-[#52525B] leading-relaxed">
+              Verify Indian consumer brand traction across marketplace, quick-commerce, ad and statutory channels with strict organic vs. proxy separation.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] font-mono text-[11px] text-[#3F3F46]">
-              11 India Consumer Channels
+          <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
+            <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[11px] tabular-nums text-[#3F3F46]">
+              11 India Channels
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] font-mono text-[11px] text-[#3F3F46]">
-              {profiles.length} Tracked Brands
+            <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[11px] tabular-nums text-[#3F3F46]">
+              {profiles.length} Tracked Brand{profiles.length === 1 ? '' : 's'}
             </span>
           </div>
         </div>
 
         {/* Scan New / Existing Brand Bar */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-3 border-t border-[#EEECE6]">
           <div className="lg:col-span-4">
             <label htmlFor="csr-scan-name" className="sr-only">
               Brand or startup name
@@ -836,7 +842,7 @@ export function CommercialSignalRadarView({
               value={scanName}
               onChange={(e) => setScanName(e.target.value)}
               placeholder="Brand or startup name (e.g. Skillmatics, Smartivity, Whole Truth)..."
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <div className="lg:col-span-3">
@@ -849,7 +855,7 @@ export function CommercialSignalRadarView({
               value={scanSector}
               onChange={(e) => setScanSector(e.target.value)}
               placeholder="Category / sector"
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <div className="lg:col-span-3">
@@ -862,14 +868,14 @@ export function CommercialSignalRadarView({
               value={scanWebsite}
               onChange={(e) => setScanWebsite(e.target.value)}
               placeholder="Website URL (https://..., optional)"
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <button
             type="button"
             disabled={scanning}
             onClick={() => void handleRunScan()}
-            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition interactive-press disabled:opacity-60"
+            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium interactive-press disabled:opacity-60"
           >
             {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radio className="h-3.5 w-3.5" />}
             <span>{scanning ? 'Scanning...' : 'Scan Signals'}</span>
@@ -879,7 +885,7 @@ export function CommercialSignalRadarView({
         {/* Quick pick from Shared Canonical Companies */}
         {orgCompanies.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-            <span className="font-mono text-[10px] uppercase text-[#71717A] mr-1">
+            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A] mr-1">
               Workspace Companies:
             </span>
             {orgCompanies.slice(0, 8).map((c) => (
@@ -900,7 +906,7 @@ export function CommercialSignalRadarView({
                     });
                   }
                 }}
-                className="px-2 py-0.5 rounded-md bg-[#FAF9F6] hover:bg-[#111318] text-[#3F3F46] hover:text-white border border-[#E6E4DE] transition interactive-press"
+                className="px-2.5 py-1 rounded-md bg-[#FAF9F6] hover:bg-[#111318] text-[#3F3F46] hover:text-white border border-[#E7E5E0] interactive-press"
               >
                 {c.companyName}
               </button>
@@ -911,8 +917,9 @@ export function CommercialSignalRadarView({
 
       {notice && (
         <div
+          ref={noticeRef}
           role="status"
-          className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
+          className={`rounded-xl px-4 py-2.5 text-xs border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
             notice.tone === 'ok'
               ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
               : notice.tone === 'warn'
@@ -921,7 +928,11 @@ export function CommercialSignalRadarView({
           }`}
         >
           <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="font-mono text-[10px] underline">
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="self-end sm:self-auto font-mono text-[10px] underline interactive-press"
+          >
             Dismiss
           </button>
         </div>
@@ -929,9 +940,9 @@ export function CommercialSignalRadarView({
 
       {/* Pending Comparison Tray (1 brand selected) */}
       {comparedProfiles.length === 1 && (
-        <section className="rounded-2xl bg-[#FAF9F6] border border-[#D4D4D8] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-[#111318]">
-            <span className="font-mono text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-[#111318] text-white">
+        <section className="rounded-2xl bg-[#FAF9F6] border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[#111318]">
+            <span className="font-mono text-[10px] uppercase font-semibold tabular-nums px-2 py-0.5 rounded bg-[#111318] text-white">
               Compare Tray (1/4)
             </span>
             <span>
@@ -941,7 +952,7 @@ export function CommercialSignalRadarView({
           <button
             type="button"
             onClick={() => setCompareIds([])}
-            className="text-xs text-[#71717A] hover:text-[#111318] underline"
+            className="self-start sm:self-auto text-xs text-[#71717A] hover:text-[#111318] underline interactive-press"
           >
             Clear Tray
           </button>
@@ -950,16 +961,16 @@ export function CommercialSignalRadarView({
 
       {/* Side-by-Side Commercial Comparison Table (2-4 brands) */}
       {comparedProfiles.length >= 2 && (
-        <section className="rounded-2xl bg-white border border-[#111318]/25 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+        <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3.5 tab-content-enter">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-[#EEECE6]">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318]">
               Commercial Signal Comparison ({comparedProfiles.length}/4 Brands) —{' '}
               {comparedProfiles.map((p) => p.companyName).join(' vs ')}
             </div>
             <button
               type="button"
               onClick={() => setCompareIds([])}
-              className="text-xs text-[#71717A] hover:text-[#111318]"
+              className="self-start sm:self-auto text-xs text-[#71717A] hover:text-[#111318] interactive-press"
             >
               Clear All
             </button>
@@ -967,17 +978,17 @@ export function CommercialSignalRadarView({
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#E6E4DE] font-mono text-[10px] uppercase text-[#71717A]">
-                  <th className="py-2 pr-3 min-w-[140px]">Channel</th>
+                <tr className="border-b border-[#EEECE6] font-mono text-[10px] uppercase tracking-[0.08em] text-[#71717A]">
+                  <th className="py-2.5 pr-3 min-w-[140px]">Channel</th>
                   {comparedProfiles.map((brand) => (
-                    <th key={brand.companyId} className="py-2 px-3 min-w-[200px]">
+                    <th key={brand.companyId} className="py-2.5 px-3 min-w-[200px]">
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-[#111318] font-semibold truncate">{brand.companyName}</span>
                         <button
                           type="button"
                           onClick={() => toggleCompare(brand.companyId)}
                           aria-label={`Remove ${brand.companyName} from comparison`}
-                          className="p-0.5 rounded hover:bg-[#F4F4F5] text-[#71717A] hover:text-[#111318]"
+                          className="p-0.5 rounded hover:bg-[#F4F2EC] text-[#71717A] hover:text-[#111318] interactive-press"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -986,12 +997,12 @@ export function CommercialSignalRadarView({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F0EEE8]">
+              <tbody className="divide-y divide-[#EEECE6]">
                 {channels.map((ch) => (
-                  <tr key={ch.key} className="align-top">
-                    <td className="py-2.5 pr-3">
+                  <tr key={ch.key} className="align-top transition-colors duration-[140ms] hover:bg-[#FAF9F5]">
+                    <td className="py-3 pr-3">
                       <div className="font-medium text-[#111318]">{ch.label}</div>
-                      <div className="font-mono text-[9.5px] uppercase text-[#71717A]">
+                      <div className="font-mono text-[9.5px] uppercase text-[#71717A] mt-0.5">
                         {CATEGORY_LABELS[ch.category]}
                       </div>
                     </td>
@@ -999,7 +1010,7 @@ export function CommercialSignalRadarView({
                       const obs = selectAuthoritativeChannelObservation(brand.observations, ch.key);
                       if (!obs) {
                         return (
-                          <td key={brand.companyId} className="py-2.5 px-3 text-[#71717A]">
+                          <td key={brand.companyId} className="py-3 px-3 text-[#71717A]">
                             Not scanned
                           </td>
                         );
@@ -1009,7 +1020,7 @@ export function CommercialSignalRadarView({
                       const nature = SIGNAL_NATURE_META[inferClientSignalNature(obs)];
                       const safeHref = obs.sourceUrl && isSafeHttpUrl(obs.sourceUrl) ? obs.sourceUrl : null;
                       return (
-                        <td key={brand.companyId} className="py-2.5 px-3 space-y-1">
+                        <td key={brand.companyId} className="py-3 px-3 space-y-1">
                           <div className="flex flex-wrap items-center gap-1">
                             <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold ${st.cls}`}>
                               {st.label}
@@ -1029,7 +1040,7 @@ export function CommercialSignalRadarView({
                             </span>
                           )}
                           {obs.evidenceMetric && (
-                            <div className="font-mono text-[10.5px] font-semibold text-[#0F766E]">
+                            <div className="font-mono text-[10.5px] font-semibold tabular-nums text-[#0F766E]">
                               {obs.evidenceMetric}
                             </div>
                           )}
@@ -1057,7 +1068,7 @@ export function CommercialSignalRadarView({
       {/* Main Split: Tracked Brands Directory + Commercial Signal Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Directory */}
-        <aside className="lg:col-span-4 rounded-2xl bg-white border border-[#E6E4DE] p-4 space-y-3">
+        <aside className="lg:col-span-4 rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-4 sm:p-5 space-y-3">
           <div className="relative">
             <label htmlFor="csr-filter-brands" className="sr-only">
               Filter scanned brands
@@ -1069,17 +1080,19 @@ export function CommercialSignalRadarView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter scanned brands..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] focus:outline-none focus:border-[#111318]"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
 
           {loading ? (
-            <div className="py-8 text-center text-xs text-[#71717A]">Loading signal profiles...</div>
+            <div className="py-10 px-6 text-center text-xs text-[#71717A]">Loading signal profiles...</div>
           ) : filteredProfiles.length === 0 ? (
-            <div className="py-8 text-center space-y-2">
-              <Radio className="h-6 w-6 text-[#A1A1AA] mx-auto" />
-              <div className="text-xs font-medium text-[#111318]">No brands scanned yet</div>
-              <p className="text-[11px] text-[#71717A]">
+            <div className="py-10 px-6 text-center space-y-2.5">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <Radio className="h-4 w-4" />
+              </div>
+              <div className="text-xs font-semibold text-[#111318]">No brands scanned yet</div>
+              <p className="text-[11.5px] text-[#71717A] leading-relaxed">
                 Enter any Indian consumer brand above to scan public marketplace, Q-commerce &amp; statutory signals.
               </p>
             </div>
@@ -1098,17 +1111,17 @@ export function CommercialSignalRadarView({
                 return (
                   <div
                     key={prof.companyId}
-                    className={`rounded-xl border p-3 transition ${
+                    className={`rounded-xl border p-3 transition-colors duration-[140ms] ${
                       isSelected
                         ? 'bg-[#111318] text-white border-[#111318]'
-                        : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
+                        : 'bg-[#FAF9F6] hover:bg-[#FAF9F5] hover:border-[#D6D3CC] text-[#111318] border-[#E7E5E0]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => setSelectedCompanyId(prof.companyId)}
-                        className="min-w-0 flex-1 text-left focus:outline-none focus-visible:underline"
+                        className="min-w-0 flex-1 text-left focus:outline-none focus-visible:underline interactive-press"
                       >
                         <div className="text-xs font-semibold truncate">{prof.companyName}</div>
                         <div
@@ -1128,13 +1141,13 @@ export function CommercialSignalRadarView({
                             ? 'bg-[#0F766E] text-white border-[#0F766E]'
                             : isSelected
                               ? 'border-white/25 text-white/80 hover:text-white'
-                              : 'border-[#D4D4D8] text-[#52525B] hover:border-[#111318]'
+                              : 'border-[#D6D3CC] text-[#52525B] hover:border-[#111318]'
                         }`}
                       >
                         {comparing ? 'Comparing' : 'Compare'}
                       </button>
                     </div>
-                    <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-current/10 font-mono text-[10px]">
+                    <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-current/10 font-mono text-[10px] tabular-nums">
                       <span>
                         {obsCnt}/{channels.length || 11} observed
                         {verifiedCnt > 0 ? ` · ${verifiedCnt} verified` : ''}
@@ -1151,55 +1164,45 @@ export function CommercialSignalRadarView({
         {/* Right Commercial Signal Card & Observation Timeline */}
         <div className="lg:col-span-8 space-y-5 min-w-0">
           {!selectedProfile ? (
-            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] p-10 text-center space-y-3">
-              <Radio className="h-8 w-8 text-[#71717A] mx-auto" />
-              <div className="text-sm font-medium text-[#111318]">
+            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] shadow-[0_1px_2px_rgba(17,19,24,0.03)] py-10 px-6 text-center space-y-3">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <Radio className="h-4 w-4" />
+              </div>
+              <div className="text-sm font-semibold text-[#111318]">
                 Commercial Signal Card Workspace
               </div>
-              <p className="text-xs text-[#71717A] max-w-md mx-auto">
+              <p className="text-xs text-[#71717A] max-w-md mx-auto leading-relaxed">
                 Scan a brand independently above or send any startup from Thesis Tracker to monitor Amazon India, Flipkart, Nykaa, Blinkit, Zepto, Instamart, Meta Ad Library, MCA, FSSAI, BIS &amp; IP India observations.
               </p>
             </div>
           ) : (
-            <>
+            <div key={selectedProfile.companyId} className="space-y-5 tab-content-enter">
               {/* Signal Card Header + Cross-Module Actions */}
-              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+              <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-xl font-semibold text-[#111318]">
+                      <h2 className="font-serif text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#111318]">
                         {selectedProfile.companyName}
                       </h2>
-                      <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[10.5px] font-semibold text-[#0F766E]">
+                      <span
+                        ref={signalConfirmRef}
+                        className="px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[10.5px] font-semibold tabular-nums text-[#0F766E]"
+                      >
                         {selectedStats.observedCount}/{channels.length || 11} Channels Observed
                       </span>
-                      <span className="font-mono text-[10px] text-[#71717A]">
+                      <span className="font-mono text-[10.5px] tabular-nums text-[#71717A]">
                         v{selectedProfile.version}
                       </span>
                     </div>
-                    <p className="text-xs text-[#52525B] mt-1">
+                    <p className="text-xs text-[#52525B] mt-1 tabular-nums">
                       {selectedProfile.sector} · {selectedProfile.geography}
                       {selectedProfile.lastScannedAt &&
                         ` · Last scanned ${selectedProfile.lastScannedAt.slice(0, 16).replace('T', ' ')} UTC`}
                     </p>
-                    {/* Epistemic Separation Strip: Verified Manual / Organic vs Weak Proxies */}
-                    <div className="flex flex-wrap items-center gap-1.5 mt-2 font-mono text-[10px]">
-                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46]">
-                        Analyst Verified: {selectedStats.verifiedManualCount}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#0F766E]">
-                        Organic Demand: {selectedStats.organicObservedCount}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF]">
-                        Statutory: {selectedStats.statutoryObservedCount}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
-                        Public Proxies / Paid / PR: {selectedStats.publicProxyCount}
-                      </span>
-                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {categoryFilter !== 'all' && filteredChannels.length > 0 && (
                       <button
                         type="button"
@@ -1214,7 +1217,7 @@ export function CommercialSignalRadarView({
                             expectedVersion: selectedProfile.version,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium tabular-nums text-[#1D4ED8] interactive-press"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
                         Scan {CATEGORY_LABELS[categoryFilter]} ({filteredChannels.length})
@@ -1248,8 +1251,28 @@ export function CommercialSignalRadarView({
                   </div>
                 </div>
 
+                {/* Epistemic Separation Strip: Verified Manual / Organic vs Weak Proxies */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono tabular-nums">
+                  <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-3 py-2">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[#71717A]">Analyst Verified</div>
+                    <div className="text-sm font-semibold text-[#065F46] mt-0.5">{selectedStats.verifiedManualCount}</div>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-3 py-2">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[#71717A]">Organic Demand</div>
+                    <div className="text-sm font-semibold text-[#0F766E] mt-0.5">{selectedStats.organicObservedCount}</div>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-3 py-2">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[#71717A]">Statutory</div>
+                    <div className="text-sm font-semibold text-[#1E40AF] mt-0.5">{selectedStats.statutoryObservedCount}</div>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-3 py-2">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[#71717A]">Public / Paid Proxies</div>
+                    <div className="text-sm font-semibold text-[#92400E] mt-0.5">{selectedStats.publicProxyCount}</div>
+                  </div>
+                </div>
+
                 {/* Cross-Module Handoff Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#F0EEE8]">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-3 border-t border-[#EEECE6]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
@@ -1260,7 +1283,7 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? linkThesisId ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Briefcase className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Open Deal Room
@@ -1274,7 +1297,7 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Calculator className="h-3.5 w-3.5 text-[#0F766E]" />
                       Model Investment
@@ -1288,7 +1311,7 @@ export function CommercialSignalRadarView({
                           thesisId: selectedProfile.linkedThesisIds[0] ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <FileOutput className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Create IC Pack
@@ -1303,7 +1326,7 @@ export function CommercialSignalRadarView({
                           <button
                             type="button"
                             onClick={() => onNavigateModule('reader', { thesisId: tid })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 hover:bg-[#DBEAFE] max-w-[220px]"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 hover:bg-[#DBEAFE] max-w-[200px] interactive-press"
                             title={title}
                           >
                             <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
@@ -1314,7 +1337,7 @@ export function CommercialSignalRadarView({
                             disabled={linkingThesis}
                             onClick={() => void handleUnlinkThesis(tid)}
                             aria-label={`Unlink thesis ${title}`}
-                            className="px-1.5 py-1.5 border-l border-[#BFDBFE] hover:bg-[#DBEAFE] text-[#1D4ED8] disabled:opacity-50"
+                            className="px-1.5 py-1.5 border-l border-[#BFDBFE] hover:bg-[#DBEAFE] text-[#1D4ED8] disabled:opacity-50 interactive-press"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -1324,7 +1347,7 @@ export function CommercialSignalRadarView({
                   </div>
 
                   {/* Link to Thesis selector */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
                     <label htmlFor="csr-link-thesis" className="sr-only">
                       Select thesis to link
                     </label>
@@ -1332,7 +1355,7 @@ export function CommercialSignalRadarView({
                       id="csr-link-thesis"
                       value={linkThesisId}
                       onChange={(e) => setLinkThesisId(e.target.value)}
-                      className="px-2 py-1 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] text-[#111318] max-w-[180px]"
+                      className="flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] text-[#111318] sm:max-w-[180px]"
                     >
                       <option value="">Link to thesis...</option>
                       <option value={BENCHMARK_THESIS_ID}>{BENCHMARK_THESIS_TITLE}</option>
@@ -1346,7 +1369,7 @@ export function CommercialSignalRadarView({
                       type="button"
                       disabled={!linkThesisId || linkingThesis}
                       onClick={() => void handleLinkThesis()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white text-[11px] font-medium disabled:opacity-40 transition interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F4F2EC] hover:bg-[#111318] text-[#111318] hover:text-white text-[11px] font-medium disabled:opacity-40 interactive-press shrink-0"
                     >
                       <Link2 className="h-3 w-3" />
                       Link
@@ -1358,9 +1381,9 @@ export function CommercialSignalRadarView({
                 {showManualForm && (
                   <form
                     onSubmit={(e) => void handleLogManualObservation(e)}
-                    className="rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] p-4 space-y-3"
+                    className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] p-4 space-y-3 tab-content-enter"
                   >
-                    <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#111318]">
+                    <div className="font-mono text-[10px] uppercase tracking-[0.1em] font-semibold text-[#111318]">
                       Log Primary Analyst Commercial Observation (Protected From Automated Overwrites)
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1489,14 +1512,14 @@ export function CommercialSignalRadarView({
                       <button
                         type="button"
                         onClick={() => setShowManualForm(false)}
-                        className="px-3 py-1.5 rounded-lg text-xs text-[#52525B] interactive-press"
+                        className="px-3 py-1.5 rounded-lg text-xs text-[#52525B] hover:text-[#111318] interactive-press"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={savingObs}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] text-white text-xs font-medium disabled:opacity-50 interactive-press"
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-medium disabled:opacity-50 interactive-press"
                       >
                         {savingObs ? 'Saving...' : 'Save Observation'}
                       </button>
@@ -1533,10 +1556,10 @@ export function CommercialSignalRadarView({
                       key={cat}
                       type="button"
                       onClick={() => setCategoryFilter(cat)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition interactive-press ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border interactive-press ${
                         categoryFilter === cat
                           ? 'bg-[#111318] text-white border-[#111318]'
-                          : 'bg-white text-[#52525B] border-[#E6E4DE] hover:border-[#111318]'
+                          : 'bg-white text-[#52525B] border-[#E7E5E0] hover:border-[#C8C4BA] hover:bg-[#FAF9F5]'
                       }`}
                     >
                       {cat === 'all' ? 'All 11 Channels' : CATEGORY_LABELS[cat]}
@@ -1559,17 +1582,17 @@ export function CommercialSignalRadarView({
                     <article
                       key={ch.key}
                       data-motion-channel
-                      className="rounded-xl bg-white border border-[#E6E4DE] p-4 flex flex-col justify-between gap-2.5"
+                      className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] hover:border-[#D6D3CC] transition-colors duration-[140ms] p-4 flex flex-col justify-between gap-3 min-w-0"
                     >
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
-                          <div>
+                          <div className="min-w-0">
                             <div className="text-xs font-semibold text-[#111318]">{ch.label}</div>
-                            <div className="font-mono text-[9.5px] uppercase text-[#71717A]">
+                            <div className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#71717A] mt-0.5">
                               {CATEGORY_LABELS[ch.category]}
                             </div>
                           </div>
-                          <div className="flex flex-wrap items-center justify-end gap-1">
+                          <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
                             <span className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${st.cls}`}>
                               {st.label}
                             </span>
@@ -1595,7 +1618,7 @@ export function CommercialSignalRadarView({
                           </div>
                         )}
                         {obs?.evidenceMetric && (
-                          <div className="font-mono text-xs font-semibold text-[#0F766E] bg-[#ECFDF5]/60 border border-[#A7F3D0]/70 rounded-md px-2 py-1">
+                          <div className="font-mono text-xs font-semibold tabular-nums text-[#0F766E] bg-[#ECFDF5]/60 border border-[#A7F3D0]/70 rounded-lg px-2.5 py-1.5">
                             {obs.evidenceMetric}
                           </div>
                         )}
@@ -1604,7 +1627,7 @@ export function CommercialSignalRadarView({
                         </p>
                       </div>
 
-                      <div className="pt-2 border-t border-[#F0EEE8] space-y-1 text-[10.5px] text-[#71717A]">
+                      <div className="pt-2.5 border-t border-[#EEECE6] space-y-1 text-[10.5px] text-[#71717A]">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <span>
                             Source: <strong className="text-[#3F3F46]">{obs?.sourceName || 'Pending'}</strong>
@@ -1622,7 +1645,7 @@ export function CommercialSignalRadarView({
                           )}
                         </div>
                         {obs && (
-                          <div className="flex items-center gap-1 text-[10px]">
+                          <div className="flex items-center gap-1 text-[10px] font-mono tabular-nums">
                             <Clock className="h-3 w-3 shrink-0" />
                             <span>
                               Observed {obs.observedAt.slice(0, 10)}
@@ -1643,20 +1666,23 @@ export function CommercialSignalRadarView({
               </section>
 
               {/* Historical Commercial Observations Log */}
-              <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+              <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318] flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5" />
                     Historical Observations Timeline ({selectedProfile.observations.length})
                   </div>
                 </div>
-                <div className="divide-y divide-[#F0EEE8] max-h-64 overflow-y-auto">
+                <div className="divide-y divide-[#EEECE6] max-h-64 overflow-y-auto">
                   {selectedProfile.observations.slice(0, 25).map((obs) => {
                     const fr = FRESHNESS_STYLES[obs.freshness ?? computeClientObservationFreshness(obs)];
                     const nature = SIGNAL_NATURE_META[inferClientSignalNature(obs)];
                     const safeHref = obs.sourceUrl && isSafeHttpUrl(obs.sourceUrl) ? obs.sourceUrl : null;
                     return (
-                      <div key={obs.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                      <div
+                        key={obs.id}
+                        className="py-2.5 px-2 -mx-2 rounded-lg transition-colors duration-[140ms] hover:bg-[#FAF9F5] flex items-start justify-between gap-3 text-xs"
+                      >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#111318]">{obs.channelLabel}</span>
@@ -1678,7 +1704,7 @@ export function CommercialSignalRadarView({
                             )}
                           </div>
                           <p className="text-[#3F3F46] line-clamp-2">{obs.summary}</p>
-                          <div className="text-[10.5px] text-[#71717A]">
+                          <div className="text-[10.5px] text-[#71717A] tabular-nums">
                             {obs.sourceName} · Recorded by {obs.recordedBy} · {obs.observedAt.slice(0, 16).replace('T', ' ')} UTC
                             {obs.sourcePublishedAt ? ` · Published ${obs.sourcePublishedAt}` : ''}
                           </div>
@@ -1698,7 +1724,7 @@ export function CommercialSignalRadarView({
                   })}
                 </div>
               </section>
-            </>
+            </div>
           )}
         </div>
       </div>

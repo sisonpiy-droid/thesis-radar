@@ -6,7 +6,6 @@
 // 1-click Approve/Dismiss on Revision Proposals, catalyst calendar, and conviction log.
 // Only thesis text, retrieved cited sources, logged monitoring events, and analyst entries are shown. Nothing is fabricated.
 
-import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -651,13 +650,12 @@ export function ThesisTrackerView({
 
   const readOnly = data?.thesis.readOnlyReference ?? false;
   const field =
-    'w-full rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-2 text-xs text-[#111318] focus:border-[#111318] focus:outline-none';
+    'w-full rounded-xl border border-[#E7E5E0] bg-white px-3 py-2 text-xs text-[#111318] placeholder:text-[#A1A1AA] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/10 focus:outline-none transition';
   const btn =
-    'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold border border-[#E2DFD7] bg-white text-[#111318] hover:border-[#111318] hover:bg-[#111318] hover:text-white transition interactive-press disabled:opacity-50';
+    'inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold border border-[#E7E5E0] bg-white text-[#111318] hover:border-[#111318] hover:bg-[#111318] hover:text-white transition interactive-press disabled:opacity-50';
 
   // Centralized Anime.js v4 motion hooks for Hero Thesis Tracker
   const trackerContainerRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => animateStaggerEntrance(trackerContainerRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const heroStatusRef = useRef<HTMLElement | null>(null);
 
   const latestTrackerUpdatedAt = useMemo(() => {
@@ -682,7 +680,9 @@ export function ThesisTrackerView({
     [data?.thesis.id ?? thesisId],
     {
       y: 6,
+      duration: 300,
       staggerMs: 40,
+      fromOpacity: 0.35,
       disabled: !data,
     }
   );
@@ -923,18 +923,24 @@ export function ThesisTrackerView({
   };
 
   return (
-    <div ref={trackerContainerRef} className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-[#14171A]">Thesis Tracker</h1>
-          <p className="text-xs text-[#3F4542] mt-1 max-w-xl">
+    <div ref={trackerContainerRef} className="space-y-5 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5">
+        <div className="min-w-0">
+          <h1 className="font-serif text-[26px] sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.18] text-[#111318]">
+            Thesis Tracker
+          </h1>
+          <p className="text-[13px] text-[#52525B] mt-1.5 max-w-[60ch] leading-relaxed">
             A thesis stays useful only while it can still be proven wrong. Mark each falsification condition as you test it, log catalysts, and record why conviction moved.
           </p>
         </div>
         {selectableTheses.length > 0 && (
-          <label className="text-xs text-[#3F4542]">
+          <label className="w-full sm:w-auto text-[11px] font-mono uppercase tracking-wider text-[#71717A]">
             Thesis
-            <select className={`${field} mt-1 min-w-[16rem]`} value={thesisId} onChange={(e) => setThesisId(e.target.value)}>
+            <select
+              className={`${field} mt-1.5 w-full sm:min-w-[18rem] sm:max-w-[26rem] font-sans`}
+              value={thesisId}
+              onChange={(e) => setThesisId(e.target.value)}
+            >
               {selectableTheses.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.title} ({t.isReferenceCase ? 'Reference Benchmark' : `v${t.version}`})
@@ -946,12 +952,12 @@ export function ThesisTrackerView({
       </div>
 
       {selectableTheses.length === 0 && (
-        <div className="rounded-2xl bg-white border border-[#E6E4DE] p-8 sm:p-10 text-center space-y-4">
-          <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E6E4DE] flex items-center justify-center text-[#52525B]">
+        <div className="rounded-2xl bg-white border border-[#E7E5E0] p-8 sm:p-10 text-center space-y-4">
+          <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
             <Radar className="h-5 w-5" />
           </div>
           <div className="space-y-1.5 max-w-lg mx-auto">
-            <h2 className="font-display text-base font-semibold text-[#111318]">
+            <h2 className="font-serif text-lg font-medium text-[#111318]">
               No active workspace theses being tracked yet
             </h2>
             <p className="text-xs text-[#52525B] leading-relaxed">
@@ -964,7 +970,7 @@ export function ThesisTrackerView({
                 type="button"
                 disabled={isCloningRef}
                 onClick={onCloneReference}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium transition interactive-press disabled:opacity-60"
               >
                 {isCloningRef ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 {isCloningRef ? 'Cloning Benchmark...' : 'Clone Reference Case to Track'}
@@ -974,7 +980,7 @@ export function ThesisTrackerView({
               <button
                 type="button"
                 onClick={onCreateNew}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] transition"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-[#FAF9F6] border border-[#E7E5E0] text-xs font-medium text-[#111318] transition interactive-press"
               >
                 Create New Thesis
               </button>
@@ -983,7 +989,7 @@ export function ThesisTrackerView({
               <button
                 type="button"
                 onClick={onOpenReference}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-[#52525B] hover:text-[#111318] transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-[#52525B] hover:text-[#111318] transition interactive-press"
               >
                 Inspect Toys Reference
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -1003,7 +1009,7 @@ export function ThesisTrackerView({
               <button
                 type="button"
                 onClick={() => setThesisId(referenceCase.id)}
-                className="px-3 py-1.5 rounded-lg bg-[#111318] text-white text-[11px] font-medium hover:bg-[#27272A] transition"
+                className="px-3 py-1.5 rounded-lg bg-[#111318] text-white text-[11px] font-medium hover:bg-[#27272A] transition interactive-press"
               >
                 Track Toys Reference Benchmark
               </button>
@@ -1013,7 +1019,7 @@ export function ThesisTrackerView({
                 type="button"
                 disabled={isCloningRef}
                 onClick={onCloneReference}
-                className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] text-[#111318] text-[11px] font-medium hover:bg-[#F4F2EC] transition disabled:opacity-60"
+                className="px-3 py-1.5 rounded-lg bg-white border border-[#E7E5E0] text-[#111318] text-[11px] font-medium hover:bg-[#FAF9F6] transition interactive-press disabled:opacity-60"
               >
                 Clone Editable Copy
               </button>
@@ -1026,8 +1032,8 @@ export function ThesisTrackerView({
           role="status"
           className={`rounded-xl px-3.5 py-2.5 text-xs border flex flex-wrap items-center justify-between gap-2 ${
             scanNotice.tone === 'ok'
-              ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#0F172A]'
-              : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#0F172A]'
+              ? 'bg-[#0F766E]/10 border-[#0F766E]/35 text-[#111318]'
+              : 'bg-[#B91C1C]/10 border-[#B91C1C]/35 text-[#111318]'
           }`}
         >
           <span>{scanNotice.text}</span>
@@ -1035,7 +1041,7 @@ export function ThesisTrackerView({
             <button
               type="button"
               onClick={() => onOpenThesis(data.thesis.id)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-semibold transition shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-[11px] font-semibold transition interactive-press shrink-0"
             >
               Open Thesis &amp; Refine Drawer
               <ArrowUpRight className="h-3 w-3" />
@@ -1044,7 +1050,7 @@ export function ThesisTrackerView({
         </div>
       )}
       {loading && !data && (
-        <div className="rounded-2xl bg-white border border-[#E6E4DE] p-6 flex items-center gap-2 text-xs text-[#3F4542]">
+        <div className="rounded-2xl bg-white border border-[#E7E5E0] p-6 flex items-center gap-2 text-xs text-[#52525B]">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading tracker...
         </div>
       )}
@@ -1054,14 +1060,14 @@ export function ThesisTrackerView({
           <div data-motion-tracker>
             <section
               ref={heroStatusRef}
-              className={`rounded-2xl bg-white border border-[#E6E4DE] border-t-4 ${effectiveHeaderAccent} p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)] space-y-4`}
+              className={`rounded-2xl bg-white border border-[#E7E5E0] border-t-4 ${effectiveHeaderAccent} p-5 sm:p-6 shadow-[0_1px_2px_rgba(17,19,24,0.03)] space-y-4`}
               aria-live="polite"
             >
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2 min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+              <div className="space-y-2.5 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 tabular-nums">
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold uppercase tracking-wide ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-semibold uppercase tracking-wide ${
                       data.status.state === 'holding' && isUninvestableOrWeak
                         ? 'border-[#B45309]/40 bg-[#B45309]/10 text-[#B45309]'
                         : STATE_STYLE[data.status.state]
@@ -1073,7 +1079,7 @@ export function ThesisTrackerView({
                       : ''}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold uppercase ${verdictBadge.cls}`}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-mono text-[10px] font-bold uppercase ${verdictBadge.cls}`}
                   >
                     {activeVerdict === 'not_investable' ? (
                       <ShieldAlert className="h-3 w-3" />
@@ -1083,18 +1089,18 @@ export function ThesisTrackerView({
                   {qualityBadge && qualitySummary && (
                     <span
                       title={qualitySummary.reviewerSummary}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${qualityBadge.cls}`}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${qualityBadge.cls}`}
                     >
                       {qualityBadge.label} ({qualitySummary.overallQualityScore}/100)
                     </span>
                   )}
                   {mandateFitScore !== null && (
-                    <span className="px-2 py-0.5 rounded-md border border-[#E6E4DE] bg-[#F8F7F4] font-mono text-[10px] text-[#3F3F46]">
+                    <span className="px-2 py-0.5 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] font-mono text-[10px] text-[#3F3F46] tabular-nums">
                       Mandate Fit {mandateFitScore}/100
                     </span>
                   )}
                   {skepticismScore !== null && (
-                    <span className="px-2 py-0.5 rounded-md border border-[#E6E4DE] bg-[#F8F7F4] font-mono text-[10px] text-[#3F3F46]">
+                    <span className="px-2 py-0.5 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] font-mono text-[10px] text-[#3F3F46] tabular-nums">
                       Skepticism {skepticismScore}/100
                     </span>
                   )}
@@ -1105,20 +1111,20 @@ export function ThesisTrackerView({
                   )}
                 </div>
 
-                <div className="font-display text-lg font-bold text-[#14171A]">
+                <div className="font-serif text-[20px] sm:text-[23px] font-medium tracking-[-0.015em] leading-snug text-[#111318]">
                   {data.status.headline}
                 </div>
 
                 {isUninvestableOrWeak && (
                   <div
-                    className={`rounded-xl border px-3 py-2 text-xs flex items-start gap-2 ${
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
                       activeVerdict === 'not_investable'
                         ? 'border-[#B91C1C]/35 bg-[#B91C1C]/[0.05] text-[#991B1B]'
                         : 'border-[#B45309]/35 bg-[#B45309]/[0.06] text-[#92400E]'
                     }`}
                   >
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <div>
+                    <div className="leading-relaxed">
                       <strong>
                         {activeVerdict === 'not_investable'
                           ? 'Investability Gate: NOT INVESTABLE.'
@@ -1133,8 +1139,8 @@ export function ThesisTrackerView({
                   (qualitySummary.readinessStatus === 'weak_research_flagged' ||
                     qualitySummary.readinessStatus === 'needs_verification' ||
                     qualitySummary.flaggedWeaknessesCount > 0) && (
-                    <div className="rounded-xl border border-[#B45309]/30 bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E] space-y-1">
-                      <div className="font-semibold flex items-center gap-1.5">
+                    <div className="rounded-xl border border-[#B45309]/30 bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E] space-y-1">
+                      <div className="font-semibold flex items-center gap-1.5 tabular-nums">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                         Research Quality Gate Warning ({qualitySummary.flaggedWeaknessesCount} flag
                         {qualitySummary.flaggedWeaknessesCount === 1 ? '' : 's'}
@@ -1153,19 +1159,19 @@ export function ThesisTrackerView({
                     </div>
                   )}
 
-                <ul className="space-y-1 text-xs text-[#3F4542] list-disc pl-4">
+                <ul className="space-y-1 text-xs text-[#52525B] list-disc pl-4 leading-relaxed">
                   {data.status.reasons.map((r, i) => (
                     <li key={i}>{r}</li>
                   ))}
                 </ul>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 lg:justify-end shrink-0">
                 <button
                   type="button"
                   disabled={scanning || busy}
                   onClick={() => void handleScanLiveCatalysts()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition interactive-press"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-sm disabled:opacity-60 transition interactive-press"
                 >
                   {scanning ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1201,14 +1207,14 @@ export function ThesisTrackerView({
 
             {/* Contextual Cross-Module Handoffs across all connected ThesisRadar modules */}
             {onNavigateModule && (
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E6E4DE]">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#64748B] mr-1">
+              <div className="flex flex-wrap items-center gap-2 pt-3.5 border-t border-[#EEECE6]">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
                   Continue in Module:
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('commercial-signals')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] hover:text-[#0F766E] text-xs font-medium text-[#111318] transition interactive-press"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#0F766E] hover:text-[#0F766E] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
                   Commercial Signals
@@ -1216,7 +1222,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('deal-intelligence')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-medium text-[#111318] transition interactive-press"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Briefcase className="h-3.5 w-3.5 text-[#1D4ED8]" />
                   Deal Room
@@ -1224,7 +1230,7 @@ export function ThesisTrackerView({
                 <button
                   type="button"
                   onClick={() => handleCrossModuleLaunch('financial-modelling')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-xs font-medium text-[#111318] transition interactive-press"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#111318] text-xs font-medium text-[#111318] transition interactive-press"
                 >
                   <Calculator className="h-3.5 w-3.5 text-[#B45309]" />
                   Model Returns
@@ -1240,7 +1246,7 @@ export function ThesisTrackerView({
               </div>
             )}
 
-            <div className="text-[11px] text-[#3F4542]">
+            <div className="text-[11px] font-mono text-[#71717A] tabular-nums">
               {data.status.daysSinceActivity !== null && (
                 <>Last activity {data.status.daysSinceActivity} days ago. </>
               )}
@@ -1253,7 +1259,7 @@ export function ThesisTrackerView({
 
           {/* Feature #8: Live Catalyst Scan Results — Crimson Falsification Alerts & Emerald Safe-Bucket Bring-Back Triggers */}
           {(scanning || scanResult) && (
-            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
+            <section className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {scanning ? (
@@ -1261,13 +1267,13 @@ export function ThesisTrackerView({
                   ) : (
                     <Sparkles className="h-4 w-4 text-[#1D4ED8]" />
                   )}
-                  <h2 className="font-display text-base font-bold text-[#0F172A]">
+                  <h2 className="font-serif text-[19px] font-medium text-[#111318] tabular-nums">
                     {scanning
                       ? 'Scanning Live Watchlist Catalysts (Exa + Tavily + SEC EDGAR + Public RSS)...'
                       : `Live Catalyst Scan Report · ${scanResult!.scannedAt.slice(0, 16).replace('T', ' ')} UTC`}
                   </h2>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
                   {scanning
                     ? ['Exa', 'Tavily', 'SEC EDGAR', 'Public RSS'].map((lbl) => (
                         <span
@@ -1284,7 +1290,7 @@ export function ThesisTrackerView({
                             <span
                               key={s.source}
                               title={s.note}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium ${SOURCE_PILL_STYLE[s.status]}`}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium tabular-nums ${SOURCE_PILL_STYLE[s.status]}`}
                             >
                               <span>{s.label}</span>
                               <span>
@@ -1292,7 +1298,7 @@ export function ThesisTrackerView({
                               </span>
                             </span>
                           ))}
-                          <span className="px-2 py-0.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] font-mono text-[10px] text-[#334155]">
+                          <span className="px-2 py-0.5 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] font-mono text-[10px] text-[#52525B]">
                             {scanResult.llmUsed ? `Gemini (${scanResult.modelUsed})` : 'Deterministic'}
                           </span>
                         </>
@@ -1305,7 +1311,7 @@ export function ThesisTrackerView({
                   {/* Triggered Falsification Alerts (Crimson) */}
                   <div className="rounded-xl border border-[#B91C1C]/35 bg-[#B91C1C]/[0.04] p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5 tabular-nums">
                         <AlertTriangle className="h-3.5 w-3.5" />
                         Triggered Falsification Alerts ({scanResult.triggeredFalsifications.length})
                       </span>
@@ -1314,7 +1320,7 @@ export function ThesisTrackerView({
                       </span>
                     </div>
                     {scanResult.triggeredFalsifications.length === 0 ? (
-                      <p className="text-xs text-[#475569]">
+                      <p className="text-xs text-[#52525B]">
                         No retrieved external signals triggered a thesis falsification condition during this scan.
                       </p>
                     ) : (
@@ -1322,7 +1328,7 @@ export function ThesisTrackerView({
                         {scanResult.triggeredFalsifications.map((alert, idx) => (
                           <div
                             key={`${alert.sourceUrl}-${idx}`}
-                            className="rounded-lg bg-white border border-[#B91C1C]/30 p-3 space-y-1.5 text-xs"
+                            className="rounded-xl bg-white border border-[#B91C1C]/30 hover:border-[#B91C1C]/50 transition-colors p-3.5 space-y-1.5 text-xs"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="font-semibold text-[#B91C1C]">{alert.signalTitle}</div>
@@ -1330,18 +1336,18 @@ export function ThesisTrackerView({
                                 <span className="px-1.5 py-0.5 rounded border border-[#B91C1C]/35 bg-[#B91C1C]/10 font-mono text-[9px] uppercase font-semibold text-[#B91C1C]">
                                   {alert.materiality}
                                 </span>
-                                <span className="font-mono text-[10px] text-[#64748B]">
+                                <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
                                   {alert.sourceDate}
                                 </span>
                               </div>
                             </div>
-                            <div className="text-[11px] text-[#0F172A]">
+                            <div className="text-[11px] text-[#111318]">
                               <span className="font-mono uppercase text-[10px] text-[#B91C1C] font-semibold">
                                 Matched Kill Condition:{' '}
                               </span>
                               {alert.condition}
                             </div>
-                            <p className="text-[11px] text-[#334155] leading-relaxed">
+                            <p className="text-[11px] text-[#3F3F46] leading-relaxed">
                               {alert.evidenceSummary}
                             </p>
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1355,7 +1361,7 @@ export function ThesisTrackerView({
                                   Verify Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                                 </a>
                               ) : (
-                                <span className="font-mono text-[10px] text-[#64748B]">
+                                <span className="font-mono text-[10px] text-[#71717A]">
                                   Source URL unverified
                                 </span>
                               )}
@@ -1371,7 +1377,7 @@ export function ThesisTrackerView({
                                       note: `${alert.signalTitle}${isSafeHttpUrl(alert.sourceUrl) ? ` (${alert.sourceUrl})` : ''}`,
                                     })
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold text-[10px] disabled:opacity-50 transition"
+                                  className="px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white font-semibold text-[10px] disabled:opacity-50 transition interactive-press"
                                 >
                                   Mark Condition Triggered
                                 </button>
@@ -1386,7 +1392,7 @@ export function ThesisTrackerView({
                   {/* Safe-Bucket Bring-Back Triggers (Emerald) */}
                   <div className="rounded-xl border border-[#0F766E]/35 bg-[#0F766E]/[0.04] p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#0F766E] flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#0F766E] flex items-center gap-1.5 tabular-nums">
                         <ShieldCheck className="h-3.5 w-3.5" />
                         Safe-Bucket Bring-Back Triggers ({scanResult.triggeredSafeBucket.length})
                       </span>
@@ -1395,7 +1401,7 @@ export function ThesisTrackerView({
                       </span>
                     </div>
                     {scanResult.triggeredSafeBucket.length === 0 ? (
-                      <p className="text-xs text-[#475569]">
+                      <p className="text-xs text-[#52525B]">
                         No Safe-Bucket company matched a live bring-back trigger in this scan.
                       </p>
                     ) : (
@@ -1403,23 +1409,23 @@ export function ThesisTrackerView({
                         {scanResult.triggeredSafeBucket.map((sb, idx) => (
                           <div
                             key={`${sb.companyName}-${idx}`}
-                            className="rounded-xl bg-white border border-[#0F766E]/30 p-3 space-y-2 text-xs"
+                            className="rounded-xl bg-white border border-[#0F766E]/30 hover:border-[#0F766E]/50 transition-colors p-3.5 space-y-2 text-xs"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-semibold text-[#0F766E]">
                                 {sb.companyName} — {sb.signalTitle}
                               </span>
-                              <span className="font-mono text-[10px] text-[#64748B]">
+                              <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
                                 {sb.sourceDate}
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#0F172A]">
+                            <div className="text-[11px] text-[#111318]">
                               <span className="font-mono uppercase text-[10px] text-[#0F766E] font-semibold">
                                 Bring-Back Trigger:{' '}
                               </span>
                               {sb.bringBackTrigger}
                             </div>
-                            <p className="text-[11px] text-[#334155] leading-relaxed">
+                            <p className="text-[11px] text-[#3F3F46] leading-relaxed">
                               {sb.evidenceSummary}
                             </p>
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1433,7 +1439,7 @@ export function ThesisTrackerView({
                                   Inspect Retrieved Source <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                                 </a>
                               ) : (
-                                <span className="font-mono text-[10px] text-[#64748B]">
+                                <span className="font-mono text-[10px] text-[#71717A]">
                                   Source URL unverified
                                 </span>
                               )}
@@ -1446,7 +1452,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#0F766E] text-[10px] font-medium text-[#0F766E] transition interactive-press"
+                                    className="px-2 py-1 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#0F766E] text-[10px] font-medium text-[#0F766E] transition interactive-press"
                                   >
                                     Commercial Signals →
                                   </button>
@@ -1457,7 +1463,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#1D4ED8] text-[10px] font-medium text-[#1D4ED8] transition interactive-press"
+                                    className="px-2 py-1 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#1D4ED8] text-[10px] font-medium text-[#1D4ED8] transition interactive-press"
                                   >
                                     Deal Room →
                                   </button>
@@ -1468,7 +1474,7 @@ export function ThesisTrackerView({
                                         companyName: sb.companyName,
                                       })
                                     }
-                                    className="px-2 py-1 rounded-md border border-[#E6E4DE] bg-[#FAF9F7] hover:border-[#111318] text-[10px] font-medium text-[#111318] transition interactive-press"
+                                    className="px-2 py-1 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] hover:border-[#111318] text-[10px] font-medium text-[#111318] transition interactive-press"
                                   >
                                     Model Returns →
                                   </button>
@@ -1498,12 +1504,12 @@ export function ThesisTrackerView({
 
           {/* Pending Revision Proposals — 1-Click Approve / Dismiss */}
           {pendingProposals.length > 0 && (
-            <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+            <section className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6 space-y-3.5">
               <div>
-                <h2 className="font-display text-base font-bold text-[#14171A]">
+                <h2 className="font-serif text-[19px] sm:text-[20px] font-medium tracking-[-0.015em] text-[#111318] tabular-nums">
                   Pending Revision Proposals ({pendingProposals.length})
                 </h2>
-                <p className="text-xs text-[#3F4542] mt-0.5">
+                <p className="text-xs text-[#52525B] mt-0.5 leading-relaxed">
                   Version-preserving revision proposals generated by incremental evidence-graph propagation. Approve to adopt or dismiss while preserving audit history.
                 </p>
               </div>
@@ -1514,9 +1520,9 @@ export function ThesisTrackerView({
                   return (
                     <div
                       key={prop.id}
-                      className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 space-y-2 text-xs"
+                      className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors p-3.5 space-y-2 text-xs"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2.5">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
@@ -1524,13 +1530,13 @@ export function ThesisTrackerView({
                             >
                               {prop.materiality}
                             </span>
-                            <span className="font-mono text-[10px] text-[#64748B]">
+                            <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
                               {prop.id} · {prop.createdAt.slice(0, 10)}
                             </span>
                           </div>
-                          <div className="font-medium text-[#0F172A] leading-snug">{prop.summary}</div>
+                          <div className="font-medium text-[#111318] leading-snug">{prop.summary}</div>
                           {(prop.affectedHypotheses.length > 0 || prop.affectedModels.length > 0) && (
-                            <div className="text-[11px] text-[#475569]">
+                            <div className="text-[11px] text-[#52525B] tabular-nums">
                               Impacts {prop.affectedHypotheses.length} hypothesis/recommendation node(s) ·{' '}
                               {prop.affectedModels.length} model input(s)
                             </div>
@@ -1568,24 +1574,31 @@ export function ThesisTrackerView({
             </section>
           )}
 
-          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
-            <h2 className="font-display text-base font-bold text-[#14171A]">Falsification scorecard</h2>
-            <p className="text-xs text-[#3F4542] mt-1">These are the conditions the thesis itself says would prove it wrong.</p>
+          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6">
+            <h2 className="font-serif text-[19px] sm:text-[20px] font-medium tracking-[-0.015em] text-[#111318]">
+              Falsification scorecard
+            </h2>
+            <p className="text-xs text-[#52525B] mt-1 leading-relaxed">
+              These are the conditions the thesis itself says would prove it wrong.
+            </p>
             {data.conditions.length === 0 ? (
-              <p className="mt-3 text-xs text-[#3F4542]">This thesis lists no falsification conditions.</p>
+              <p className="mt-3 text-xs text-[#52525B]">This thesis lists no falsification conditions.</p>
             ) : (
-              <ul className="mt-3 divide-y divide-[#E6E4DE]">
+              <ul className="mt-3.5 divide-y divide-[#EEECE6]">
                 {data.conditions.map((c) => {
                   const mark = data.record.conditions[keys[c]];
                   const status = mark?.status ?? 'untested';
                   const isEditingThis = editingCondition?.conditionText === c;
                   return (
-                    <li key={c} className="py-3 space-y-2.5">
-                      <div className="grid gap-2 md:grid-cols-[1fr_auto] items-start">
-                        <div>
-                          <div className="text-sm text-[#14171A]">{c}</div>
+                    <li
+                      key={c}
+                      className="py-3 px-2.5 -mx-2.5 rounded-xl hover:bg-[#FAF9F6] transition-colors space-y-2.5"
+                    >
+                      <div className="grid gap-2.5 md:grid-cols-[1fr_auto] items-start">
+                        <div className="min-w-0">
+                          <div className="text-sm text-[#111318] leading-snug">{c}</div>
                           {mark?.note && (
-                            <div className="text-xs text-[#3F4542] mt-1">{mark.note}</div>
+                            <div className="text-xs text-[#52525B] mt-1 leading-relaxed">{mark.note}</div>
                           )}
                         </div>
                         <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Status of: ${c}`}>
@@ -1617,7 +1630,7 @@ export function ThesisTrackerView({
                                   ? 'bg-[#111318] text-white border-[#111318]'
                                   : isEditingThis && editingCondition.status === s
                                     ? 'bg-[#F4F2EC] text-[#111318] border-[#111318]'
-                                    : 'border-[#E2DFD7] text-[#111318] hover:border-[#111318]'
+                                    : 'bg-white border-[#E7E5E0] text-[#27272A] hover:border-[#111318]'
                               } disabled:opacity-50`}
                             >
                               {s}
@@ -1628,7 +1641,7 @@ export function ThesisTrackerView({
                       {isEditingThis && !readOnly && (
                         <form
                           key={`${editingCondition.conditionText}:${editingCondition.status}`}
-                          className="rounded-xl border border-[#E6E4DE] bg-[#FAF9F7] p-3 flex flex-wrap items-center gap-2 tab-content-enter"
+                          className="rounded-xl border border-[#E7E5E0] bg-white p-3 flex flex-wrap items-center gap-2 tab-content-enter"
                           onSubmit={async (e) => {
                             e.preventDefault();
                             const ok = await act({
@@ -1651,7 +1664,7 @@ export function ThesisTrackerView({
                             onChange={(e) =>
                               setEditingCondition({ ...editingCondition, note: e.target.value })
                             }
-                            className="flex-1 min-w-[14rem] rounded-lg border border-[#E2DFD7] bg-white px-2.5 py-1.5 text-xs text-[#111318] focus:border-[#111318] focus:outline-none"
+                            className="w-full sm:flex-1 sm:min-w-[14rem] rounded-lg border border-[#E7E5E0] bg-[#FAF9F6] focus:bg-white px-2.5 py-1.5 text-xs text-[#111318] focus:border-[#1D4ED8] focus:outline-none transition"
                           />
                           <button
                             type="submit"
@@ -1664,7 +1677,7 @@ export function ThesisTrackerView({
                             type="button"
                             disabled={busy}
                             onClick={() => setEditingCondition(null)}
-                            className="px-3 py-1.5 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#111318] text-[#3F4542] text-xs font-medium transition interactive-press"
+                            className="px-3 py-1.5 rounded-lg bg-white border border-[#E7E5E0] hover:border-[#111318] text-[#52525B] text-xs font-medium transition interactive-press"
                           >
                             Cancel
                           </button>
@@ -1708,21 +1721,36 @@ export function ThesisTrackerView({
             </div>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
-              <h2 className="font-display text-base font-bold text-[#14171A]">Catalyst calendar</h2>
+          <div className="grid gap-4 sm:gap-5 lg:grid-cols-2">
+            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6">
+              <h2 className="font-serif text-[19px] sm:text-[20px] font-medium tracking-[-0.015em] text-[#111318]">
+                Catalyst calendar
+              </h2>
               {data.record.catalysts.length === 0 ? (
-                <p className="mt-2 text-xs text-[#3F4542]">No catalysts logged. Add the dated events that would confirm or challenge the thesis.</p>
+                <p className="mt-2 text-xs text-[#52525B] leading-relaxed">
+                  No catalysts logged. Add the dated events that would confirm or challenge the thesis.
+                </p>
               ) : (
-                <ul className="mt-3 divide-y divide-[#E6E4DE]">
+                <ul className="mt-3 divide-y divide-[#EEECE6]">
                   {data.record.catalysts.map((k) => (
-                    <li key={k.id} className="py-2 flex items-start justify-between gap-3 text-xs">
-                      <div>
-                        <span className="font-mono">{k.date}</span> <span className="text-[#14171A]">{k.event}</span>
-                        <span className="text-[#3F4542]"> · {k.expectedImpact}</span>
+                    <li
+                      key={k.id}
+                      className="py-2.5 px-2 -mx-2 rounded-lg hover:bg-[#FAF9F6] transition-colors flex items-start justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 leading-relaxed">
+                        <span className="font-mono tabular-nums text-[#52525B]">{k.date}</span>{' '}
+                        <span className="text-[#111318] font-medium">{k.event}</span>
+                        <span className="text-[#71717A]"> · {k.expectedImpact}</span>
                       </div>
                       {!readOnly && (
-                        <button type="button" className="underline text-[#3F4542]" disabled={busy} onClick={() => void act({ action: 'remove_catalyst', id: k.id })}>Remove</button>
+                        <button
+                          type="button"
+                          className="underline text-[#71717A] hover:text-[#111318] transition shrink-0"
+                          disabled={busy}
+                          onClick={() => void act({ action: 'remove_catalyst', id: k.id })}
+                        >
+                          Remove
+                        </button>
                       )}
                     </li>
                   ))}
@@ -1730,13 +1758,13 @@ export function ThesisTrackerView({
               )}
               {!readOnly && (
                 <form
-                  className="mt-4 grid gap-2 sm:grid-cols-[9rem_1fr_8rem_auto]"
+                  className="mt-4 grid grid-cols-1 sm:grid-cols-[9rem_1fr_8rem_auto] gap-2"
                   onSubmit={async (e) => {
                     e.preventDefault();
                     if (await act({ action: 'add_catalyst', ...cat })) setCat({ date: '', event: '', expectedImpact: 'unknown' });
                   }}
                 >
-                  <input aria-label="Catalyst date" type="date" required className={field} value={cat.date} onChange={(e) => setCat({ ...cat, date: e.target.value })} />
+                  <input aria-label="Catalyst date" type="date" required className={`${field} font-mono tabular-nums`} value={cat.date} onChange={(e) => setCat({ ...cat, date: e.target.value })} />
                   <input aria-label="Catalyst event" required placeholder="What happens" className={field} value={cat.event} onChange={(e) => setCat({ ...cat, event: e.target.value })} />
                   <select aria-label="Expected impact" className={field} value={cat.expectedImpact} onChange={(e) => setCat({ ...cat, expectedImpact: e.target.value })}>
                     <option value="supports">Supports</option><option value="challenges">Challenges</option><option value="unknown">Unknown</option>
@@ -1746,25 +1774,31 @@ export function ThesisTrackerView({
               )}
             </section>
 
-            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
-              <h2 className="font-display text-base font-bold text-[#14171A]">Conviction log</h2>
+            <section data-motion-tracker className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6">
+              <h2 className="font-serif text-[19px] sm:text-[20px] font-medium tracking-[-0.015em] text-[#111318]">
+                Conviction log
+              </h2>
               {data.record.convictionLog.length === 0 ? (
-                <p className="mt-2 text-xs text-[#3F4542]">
+                <p className="mt-2 text-xs text-[#52525B] leading-relaxed">
                   No entries. The thesis was prepared with its own stated conviction; log a change here when evidence moves it.
                 </p>
               ) : (
-                <ul className="mt-3 divide-y divide-[#E6E4DE]">
+                <ul className="mt-3 divide-y divide-[#EEECE6]">
                   {[...data.record.convictionLog].reverse().map((c) => (
-                    <li key={c.id} className="py-2 text-xs">
-                      <span className="font-mono">{c.date}</span> <strong className="text-[#14171A]">{c.conviction}</strong>
-                      <div className="text-[#3F4542] mt-0.5">{c.note}</div>
+                    <li
+                      key={c.id}
+                      className="py-2.5 px-2 -mx-2 rounded-lg hover:bg-[#FAF9F6] transition-colors text-xs"
+                    >
+                      <span className="font-mono tabular-nums text-[#52525B]">{c.date}</span>{' '}
+                      <strong className="text-[#111318]">{c.conviction}</strong>
+                      <div className="text-[#52525B] mt-0.5 leading-relaxed">{c.note}</div>
                     </li>
                   ))}
                 </ul>
               )}
               {!readOnly && (
                 <form
-                  className="mt-4 grid gap-2 sm:grid-cols-[7rem_1fr_auto]"
+                  className="mt-4 grid grid-cols-1 sm:grid-cols-[7rem_1fr_auto] gap-2"
                   onSubmit={async (e) => {
                     e.preventDefault();
                     if (await act({ action: 'log_conviction', ...conv })) setConv({ conviction: conv.conviction, note: '' });
@@ -1780,21 +1814,24 @@ export function ThesisTrackerView({
             </section>
           </div>
 
-          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E6E4DE] p-5">
+          <section data-motion-tracker className="rounded-2xl bg-white border border-[#E7E5E0] p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-[#14171A]">
+              <h2 className="font-serif text-[19px] sm:text-[20px] font-medium tracking-[-0.015em] text-[#111318] tabular-nums">
                 Thesis Evolution &amp; Evidence Log ({evolutionEvents.length || data.events.length})
               </h2>
-              <span className="font-mono text-[10px] text-[#64748B]">
+              <span className="font-mono text-[10px] text-[#71717A]">
                 What We Believed → What We Learned → Decision Implication
               </span>
             </div>
             {evolutionEvents.length > 0 ? (
-              <ul className="mt-3 divide-y divide-[#E2E8F0]">
+              <ul className="mt-3.5 divide-y divide-[#EEECE6]">
                 {evolutionEvents.map((ev) => {
                   const matCls = MATERIALITY_BADGE[ev.materiality] ?? MATERIALITY_BADGE.medium;
                   return (
-                    <li key={ev.id} className="py-3 space-y-1 text-xs">
+                    <li
+                      key={ev.id}
+                      className="py-3 px-2.5 -mx-2.5 rounded-xl hover:bg-[#FAF9F6] transition-colors space-y-1 text-xs"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
@@ -1802,22 +1839,22 @@ export function ThesisTrackerView({
                           >
                             {ev.materiality}
                           </span>
-                          <span className="font-mono text-[10px] text-[#475569] uppercase">
+                          <span className="font-mono text-[10px] text-[#52525B] uppercase">
                             {ev.sourceCategory.replace(/_/g, ' ')}
                           </span>
                         </div>
-                        <span className="font-mono text-[10px] text-[#64748B]">
+                        <span className="font-mono text-[10px] text-[#71717A] tabular-nums">
                           {ev.createdAt.slice(0, 10)}
                         </span>
                       </div>
-                      <div className="text-[#334155]">
-                        <strong className="text-[#0F172A]">Believed:</strong> {ev.whatWeBelieved}
+                      <div className="text-[#3F3F46]">
+                        <strong className="text-[#111318]">Believed:</strong> {ev.whatWeBelieved}
                       </div>
-                      <div className="text-[#0F172A]">
+                      <div className="text-[#111318]">
                         <strong>Learned:</strong> {ev.whatWeLearned}
                       </div>
-                      <div className="text-[#475569]">
-                        <strong className="text-[#0F172A]">Changed:</strong> {ev.whatChanged}
+                      <div className="text-[#52525B]">
+                        <strong className="text-[#111318]">Changed:</strong> {ev.whatChanged}
                       </div>
                       <div className="text-[#1D4ED8] font-medium">
                         <strong>Implication:</strong> {ev.decisionImplication}
@@ -1827,15 +1864,19 @@ export function ThesisTrackerView({
                 })}
               </ul>
             ) : data.events.length === 0 ? (
-              <p className="mt-2 text-xs text-[#3F4542]">
+              <p className="mt-2.5 text-xs text-[#52525B] leading-relaxed">
                 No monitoring updates yet. Click &ldquo;Check for New Signals (Exa + Tavily)&rdquo; above or log a signal from the thesis reader and it will appear here.
               </p>
             ) : (
-              <ul className="mt-3 divide-y divide-[#B8C2BD]">
+              <ul className="mt-3.5 divide-y divide-[#EEECE6]">
                 {data.events.map((e, i) => (
-                  <li key={e.id ?? i} className="py-2 text-xs">
-                    <span className="font-mono">{e.createdAt.slice(0, 10)}</span> <strong className="text-[#14171A]">{e.materiality}</strong>
-                    <div className="text-[#3F4542] mt-0.5">{e.whatChanged}</div>
+                  <li
+                    key={e.id ?? i}
+                    className="py-2.5 px-2 -mx-2 rounded-lg hover:bg-[#FAF9F6] transition-colors text-xs"
+                  >
+                    <span className="font-mono tabular-nums text-[#52525B]">{e.createdAt.slice(0, 10)}</span>{' '}
+                    <strong className="text-[#111318]">{e.materiality}</strong>
+                    <div className="text-[#52525B] mt-0.5 leading-relaxed">{e.whatChanged}</div>
                   </li>
                 ))}
               </ul>

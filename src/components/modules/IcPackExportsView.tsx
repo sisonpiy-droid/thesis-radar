@@ -8,7 +8,6 @@
 // Assembles from persisted Thesis + Commercial Signals + Deal Intelligence + Financial Models
 // OR standalone manual authoring, with persisted Export History.
 
-import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -75,11 +74,10 @@ export function IcPackExportsView({
   } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const loadedDraftKeyRef = useRef<string | null>(null);
-  const gsapRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const packWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const confirmPillRef = useRef<HTMLSpanElement | null>(null);
   const exportHistoryPillRef = useRef<HTMLSpanElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -199,7 +197,8 @@ export function IcPackExportsView({
   );
 
   useAnimeStaggerReveal(packWorkspaceRef, '[data-motion-pack]', [selectedPack?.id ?? ''], {
-    y: 6,
+    y: 7,
+    duration: 320,
     staggerMs: 38,
   });
 
@@ -208,6 +207,7 @@ export function IcPackExportsView({
     exportHistoryPillRef,
     confirmFeedback?.kind === 'export' ? confirmFeedback.key : null
   );
+  useAnimeStateConfirm(noticeRef, notice ? `${notice.tone}:${notice.text}` : null);
 
   async function handleAssemblePack(e: React.FormEvent) {
     e.preventDefault();
@@ -239,6 +239,11 @@ export function IcPackExportsView({
       const created = json.pack as IcPackRecord;
       setPacks((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
       setSelectedPackId(created.id);
+      setConfirmFeedback({
+        key: Date.now(),
+        label: `Assembled v${created.version}`,
+        kind: 'save',
+      });
       setNotice({
         tone: 'ok',
         text: `Assembled IC Pack "${created.title}" (v${created.version}) from live workspace records.`,
@@ -395,30 +400,30 @@ export function IcPackExportsView({
   }
 
   return (
-    <div ref={gsapRootRef} className="space-y-6">
+    <div className="space-y-6">
       {/* Header + Assemble Bar */}
-      <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#1D4ED8] font-semibold">
-              <FileOutput className="h-3.5 w-3.5" />
-              <span>Module 5 · Independent Product</span>
+      <header className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#1D4ED8] font-semibold">
+              <FileOutput className="h-3.5 w-3.5 shrink-0" />
+              <span>05 · IC Pack &amp; Exports</span>
             </div>
-            <h1 className="editorial-heading text-[28px] leading-tight text-[#111318] font-normal">
+            <h1 className="font-serif text-2xl sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.15] text-[#111318]">
               IC Pack &amp; Exports
             </h1>
-            <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
-              Assemble, version and export boardroom-ready Investment Committee materials — 1-Page Investment Pre-Read PDF, 10-Slide IC Presentation PPTX, and live formula-driven Financial Excel Workbooks — from persisted Thesis, Signal, Deal &amp; Model records or standalone drafting.
+            <p className="max-w-[66ch] text-[13.5px] text-[#52525B] leading-relaxed">
+              Assemble, version, and export boardroom-ready Investment Committee PDFs, 10-slide decks, and live formula financial workbooks.
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] font-mono text-[11px] text-[#3F3F46]">
+          <span className="self-start px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[11px] tabular-nums text-[#3F3F46] shrink-0">
             {packs.length} Saved IC Pack{packs.length === 1 ? '' : 's'}
           </span>
         </div>
 
         <form
           onSubmit={(e) => void handleAssemblePack(e)}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-3 border-t border-[#EEECE6]"
         >
           <div className="lg:col-span-3">
             <label htmlFor="icp-new-company" className="sr-only">
@@ -430,7 +435,7 @@ export function IcPackExportsView({
               value={newCompanyName}
               onChange={(e) => setNewCompanyName(e.target.value)}
               placeholder="Company / IC Pack name (standalone or linked)..."
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <div className="lg:col-span-3">
@@ -501,9 +506,10 @@ export function IcPackExportsView({
 
       {notice && (
         <div
+          ref={noticeRef}
           role="status"
           aria-live="polite"
-          className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
+          className={`rounded-xl px-4 py-2.5 text-xs border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
             notice.tone === 'ok'
               ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
               : notice.tone === 'warn'
@@ -512,7 +518,11 @@ export function IcPackExportsView({
           }`}
         >
           <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="font-mono text-[10px] underline">
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="self-end sm:self-auto font-mono text-[10px] underline interactive-press"
+          >
             Dismiss
           </button>
         </div>
@@ -520,17 +530,21 @@ export function IcPackExportsView({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Saved Packs Sidebar */}
-        <aside className="lg:col-span-3 rounded-2xl bg-white border border-[#E6E4DE] p-4 space-y-2.5">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+        <aside className="lg:col-span-3 rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-4 sm:p-5 space-y-2.5">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A]">
             Saved Investment Materials
           </div>
           {loading ? (
-            <div className="py-6 text-center text-xs text-[#71717A]">Loading IC Packs...</div>
+            <div className="py-10 px-6 text-center text-xs text-[#71717A]">Loading IC Packs...</div>
           ) : packs.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#71717A] space-y-1">
-              <FileOutput className="h-5 w-5 mx-auto text-[#A1A1AA]" />
-              <div>No IC Packs saved yet.</div>
-              <div className="text-[11px]">Assemble one above to generate PDF, PPTX &amp; XLSX deliverables.</div>
+            <div className="py-10 px-6 text-center text-xs text-[#71717A] space-y-2.5">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <FileOutput className="h-4 w-4" />
+              </div>
+              <div className="font-semibold text-[#111318]">No IC Packs saved yet</div>
+              <div className="text-[11.5px] leading-relaxed">
+                Assemble one above to generate PDF, PPTX &amp; XLSX deliverables.
+              </div>
             </div>
           ) : (
             packs.map((p) => {
@@ -543,17 +557,17 @@ export function IcPackExportsView({
                     setSelectedPackId(p.id);
                     setConfirmFeedback(null);
                   }}
-                  className={`w-full text-left rounded-xl border p-3 transition interactive-press ${
+                  className={`w-full text-left rounded-xl border p-3 transition-colors duration-[140ms] interactive-press ${
                     active
                       ? 'bg-[#111318] text-white border-[#111318]'
-                      : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
+                      : 'bg-[#FAF9F6] hover:bg-[#FAF9F5] hover:border-[#D6D3CC] text-[#111318] border-[#E7E5E0]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold truncate">{p.companyName}</span>
-                    <span className="font-mono text-[10px] opacity-75">v{p.version}</span>
+                    <span className="font-mono text-[10px] tabular-nums opacity-75">v{p.version}</span>
                   </div>
-                  <div className={`text-[10.5px] truncate mt-0.5 ${active ? 'text-white/70' : 'text-[#71717A]'}`}>
+                  <div className={`text-[10.5px] truncate mt-0.5 tabular-nums ${active ? 'text-white/70' : 'text-[#71717A]'}`}>
                     {p.sector} · {p.exportHistory.length} export(s)
                   </div>
                 </button>
@@ -565,29 +579,31 @@ export function IcPackExportsView({
         {/* Active Editorial IC Pack Editor & Export Bar */}
         <div ref={packWorkspaceRef} className="lg:col-span-9 space-y-5 min-w-0">
           {!selectedPack || !draftSections ? (
-            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] p-10 text-center space-y-2">
-              <FileOutput className="h-7 w-7 text-[#71717A] mx-auto" />
-              <div className="text-sm font-medium text-[#111318]">IC Pack Export Studio</div>
-              <p className="text-xs text-[#71717A] max-w-md mx-auto">
+            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] shadow-[0_1px_2px_rgba(17,19,24,0.03)] py-10 px-6 text-center space-y-3">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <FileOutput className="h-4 w-4" />
+              </div>
+              <div className="text-sm font-semibold text-[#111318]">IC Pack Export Studio</div>
+              <p className="text-xs text-[#71717A] max-w-md mx-auto leading-relaxed">
                 Assemble an IC Pack from any Thesis, Commercial Signal profile, Deal Room and Financial Model — or author one standalone — then export directly to PDF, 10-Slide PPTX and formula XLSX.
               </p>
             </div>
           ) : (
-            <>
+            <div key={selectedPack.id} className="space-y-5 tab-content-enter">
               {/* Deliverable Download Trio + Source Links */}
-              <section data-motion-pack className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+              <section data-motion-pack className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-xl font-semibold text-[#111318]">
+                      <h2 className="font-serif text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#111318]">
                         {selectedPack.title}
                       </h2>
                       <span
                         ref={confirmPillRef}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-semibold tabular-nums ${
                           confirmFeedback
                             ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#0F766E]'
-                            : 'bg-[#FAF9F6] border-[#E6E4DE] text-[#52525B]'
+                            : 'bg-[#FAF9F6] border-[#E7E5E0] text-[#52525B]'
                         }`}
                       >
                         {confirmFeedback ? (
@@ -603,12 +619,12 @@ export function IcPackExportsView({
                         )}
                       </span>
                     </div>
-                    <div className="text-xs text-[#71717A] mt-0.5">
+                    <div className="text-xs text-[#71717A] mt-1 tabular-nums">
                       Version v{selectedPack.version} · Updated {selectedPack.updatedAt.slice(0, 16).replace('T', ' ')} UTC
                       {selectedPack.lastEditedByName ? ` by ${selectedPack.lastEditedByName}` : ''}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {hasLinkedSources && (
                       <button
                         type="button"
@@ -628,7 +644,7 @@ export function IcPackExportsView({
                       type="button"
                       disabled={saving}
                       onClick={() => void handleSaveEdits()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50 interactive-press"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium tabular-nums disabled:opacity-50 interactive-press"
                     >
                       {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                       Save Version v{selectedPack.version + 1}
@@ -637,7 +653,7 @@ export function IcPackExportsView({
                 </div>
 
                 {staleSources.length > 0 && (
-                  <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-xs text-[#92400E] flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-xs text-[#92400E] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       Linked source updates available: {staleSources.join(', ')}. Refresh to sync latest numbers into this IC Pack.
@@ -646,7 +662,7 @@ export function IcPackExportsView({
                       type="button"
                       disabled={refreshingSources}
                       onClick={() => void handleRefreshFromSources()}
-                      className="font-mono text-[10.5px] font-semibold underline interactive-press"
+                      className="self-start sm:self-auto font-mono text-[10.5px] font-semibold underline interactive-press"
                     >
                       Refresh now
                     </button>
@@ -654,7 +670,7 @@ export function IcPackExportsView({
                 )}
 
                 {!selectedPack.linkedModelId && (
-                  <div className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] px-3.5 py-2 text-[11.5px] text-[#92400E] flex items-center gap-2">
+                  <div className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] px-3.5 py-2 text-[11.5px] text-[#92400E] flex items-center gap-2 tabular-nums">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                     <span>
                       No saved Financial Model linked — the Financial Workbook (.XLSX) export uses baseline template inputs (₹5 cr cheque, ₹55 cr pre-money, 65% CAGR) until you attach a model from Module 4.
@@ -668,7 +684,7 @@ export function IcPackExportsView({
                     type="button"
                     disabled={exportingFormat !== null}
                     onClick={() => void triggerDownload('preread-pdf')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60 interactive-press"
+                    className="rounded-xl border border-[#E7E5E0] hover:border-[#C8C4BA] bg-[#FAF9F6] hover:bg-white p-4 text-left space-y-1.5 transition-colors duration-[140ms] group disabled:opacity-60 interactive-press"
                   >
                     <div className="flex items-center justify-between">
                       <FileText className="h-4 w-4 text-[#B91C1C]" />
@@ -679,7 +695,7 @@ export function IcPackExportsView({
                       )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">A. 1-Page Pre-Read (.PDF)</div>
-                    <div className="text-[10.5px] text-[#71717A]">
+                    <div className="text-[10.5px] text-[#71717A] leading-relaxed">
                       Overview, thesis, competition, traction, commercial signals, mandate fit, risks &amp; next step
                     </div>
                   </button>
@@ -688,7 +704,7 @@ export function IcPackExportsView({
                     type="button"
                     disabled={exportingFormat !== null}
                     onClick={() => void triggerDownload('deck-pptx')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60 interactive-press"
+                    className="rounded-xl border border-[#E7E5E0] hover:border-[#C8C4BA] bg-[#FAF9F6] hover:bg-white p-4 text-left space-y-1.5 transition-colors duration-[140ms] group disabled:opacity-60 interactive-press"
                   >
                     <div className="flex items-center justify-between">
                       <Presentation className="h-4 w-4 text-[#1D4ED8]" />
@@ -699,7 +715,7 @@ export function IcPackExportsView({
                       )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">B. 10-Slide IC Deck (.PPTX)</div>
-                    <div className="text-[10.5px] text-[#71717A]">
+                    <div className="text-[10.5px] text-[#71717A] leading-relaxed">
                       Opportunity → Company → Market → Competition → Model → Traction → Recommendation
                     </div>
                   </button>
@@ -708,7 +724,7 @@ export function IcPackExportsView({
                     type="button"
                     disabled={exportingFormat !== null}
                     onClick={() => void triggerDownload('model-xlsx')}
-                    className="rounded-xl border border-[#E6E4DE] hover:border-[#111318] bg-[#FAF9F6] hover:bg-white p-3.5 text-left space-y-1 transition group disabled:opacity-60 interactive-press"
+                    className="rounded-xl border border-[#E7E5E0] hover:border-[#C8C4BA] bg-[#FAF9F6] hover:bg-white p-4 text-left space-y-1.5 transition-colors duration-[140ms] group disabled:opacity-60 interactive-press"
                   >
                     <div className="flex items-center justify-between">
                       <FileSpreadsheet className="h-4 w-4 text-[#0F766E]" />
@@ -719,19 +735,19 @@ export function IcPackExportsView({
                       )}
                     </div>
                     <div className="text-xs font-semibold text-[#111318]">C. Financial Workbook (.XLSX)</div>
-                    <div className="text-[10.5px] text-[#71717A]">
+                    <div className="text-[10.5px] text-[#71717A] leading-relaxed">
                       6 live-formula Excel tabs: Assumptions, Revenue, Ownership, Scenarios, Sensitivity, Sources
                     </div>
                   </button>
                 </div>
 
                 {/* Linked Provenance Navigation */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#F0EEE8]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#EEECE6]">
                   {selectedPack.linkedThesisId && (
                     <button
                       type="button"
                       onClick={() => onNavigateModule('reader', { thesisId: selectedPack.linkedThesisId! })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EFF6FF] text-[#1D4ED8] text-[11px] font-medium interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] text-[11px] font-medium interactive-press"
                     >
                       <ArrowUpRight className="h-3 w-3" /> Original Thesis
                     </button>
@@ -746,7 +762,7 @@ export function IcPackExportsView({
                           companyName: selectedPack.companyName,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
                     >
                       <Briefcase className="h-3 w-3" /> Company Deal Room
                     </button>
@@ -761,7 +777,7 @@ export function IcPackExportsView({
                           companyName: selectedPack.companyName,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
                     >
                       <Calculator className="h-3 w-3" /> Financial Model
                     </button>
@@ -775,7 +791,7 @@ export function IcPackExportsView({
                           companyName: selectedPack.companyName,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FAF9F6] hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[#111318] text-[11px] font-medium interactive-press"
                     >
                       <Radio className="h-3 w-3" /> Commercial Signals
                     </button>
@@ -784,8 +800,8 @@ export function IcPackExportsView({
               </section>
 
               {/* Editorial Section Editor */}
-              <section data-motion-pack className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-                <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+              <section data-motion-pack className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-4">
+                <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318]">
                   Editorial Document Content (Powers Pre-Read PDF &amp; 10-Slide IC Deck)
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -820,7 +836,7 @@ export function IcPackExportsView({
                           onChange={(e) =>
                             setDraftSections((prev) => (prev ? { ...prev, [key]: e.target.value } : prev))
                           }
-                          className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                          className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed transition-colors focus:outline-none focus:border-[#111318]"
                         />
                       </div>
                     );
@@ -853,25 +869,25 @@ export function IcPackExportsView({
                         );
                       }}
                       placeholder="Enter one diligence question per line..."
-                      className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                      className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed transition-colors focus:outline-none focus:border-[#111318]"
                     />
                   </div>
                 </div>
               </section>
 
               {/* Persisted Export History */}
-              <section data-motion-pack className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5" />
+              <section data-motion-pack className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318] flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
                     Export History ({selectedPack.exportHistory.length})
                   </div>
                   <span
                     ref={exportHistoryPillRef}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium ${
+                    className={`self-start sm:self-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium tabular-nums ${
                       confirmFeedback?.kind === 'export'
                         ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#0F766E] font-semibold'
-                        : 'bg-[#FAF9F6] border-[#E6E4DE] text-[#71717A]'
+                        : 'bg-[#FAF9F6] border-[#E7E5E0] text-[#71717A]'
                     }`}
                   >
                     {confirmFeedback?.kind === 'export' ? (
@@ -885,20 +901,25 @@ export function IcPackExportsView({
                   </span>
                 </div>
                 {selectedPack.exportHistory.length === 0 ? (
-                  <p className="text-xs text-[#71717A]">
-                    No exports generated yet. Click PDF, PPTX or XLSX above to download and record audit history.
-                  </p>
+                  <div className="py-10 px-6 text-center">
+                    <p className="text-xs text-[#71717A] leading-relaxed">
+                      No exports generated yet. Click PDF, PPTX or XLSX above to download and record audit history.
+                    </p>
+                  </div>
                 ) : (
-                  <div className="divide-y divide-[#F0EEE8] text-xs">
+                  <div className="divide-y divide-[#EEECE6] text-xs">
                     {selectedPack.exportHistory.map((ex) => (
-                      <div key={ex.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div
+                        key={ex.id}
+                        className="py-2.5 px-2 -mx-2 rounded-lg transition-colors duration-[140ms] hover:bg-[#FAF9F5] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5"
+                      >
                         <div className="min-w-0">
                           <span className="font-medium text-[#111318] break-all">{ex.fileName}</span>
-                          <span className="ml-2 font-mono text-[10px] text-[#71717A]">
+                          <span className="ml-2 font-mono text-[10px] tabular-nums text-[#71717A]">
                             v{ex.packVersion} · {ex.format}
                           </span>
                         </div>
-                        <span className="font-mono text-[10.5px] text-[#71717A]">
+                        <span className="font-mono text-[10.5px] tabular-nums text-[#71717A] shrink-0">
                           {ex.exportedBy} · {ex.exportedAt.slice(0, 16).replace('T', ' ')} UTC
                         </span>
                       </div>
@@ -906,7 +927,7 @@ export function IcPackExportsView({
                   </div>
                 )}
               </section>
-            </>
+            </div>
           )}
         </div>
       </div>

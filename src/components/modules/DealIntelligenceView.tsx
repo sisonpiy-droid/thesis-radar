@@ -5,7 +5,6 @@
 // attaches exact page/slide/sheet/row/cell citations, detects cross-document contradictions,
 // evaluates Sauce.vc mandate gates, generates VOI diligence questions & editable Partner Pre-Read.
 
-import { animateStaggerEntrance } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -162,10 +161,9 @@ export function DealIntelligenceView({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const syncedRoomKeyRef = useRef<string | null>(null);
-  const gsapRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const dealWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const preReadConfirmRef = useRef<HTMLSpanElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
 
   const loadRooms = useCallback(async () => {
     setLoading(true);
@@ -647,37 +645,39 @@ export function DealIntelligenceView({
   }, [selectedRoom]);
 
   useAnimeStaggerReveal(dealWorkspaceRef, '[data-motion-deal]', [selectedRoom?.id ?? ''], {
-    y: 6,
-    staggerMs: 36,
+    y: 7,
+    duration: 320,
+    staggerMs: 38,
   });
 
   useAnimeStateConfirm(preReadConfirmRef, preReadSavedTick > 0 ? preReadSavedTick : null);
+  useAnimeStateConfirm(noticeRef, notice ? `${notice.tone}:${notice.text}` : null);
 
   return (
-    <div ref={gsapRootRef} className="space-y-6">
+    <div className="space-y-6">
       {/* Module Header & New Standalone / Linked Deal Room Creator */}
-      <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#1D4ED8] font-semibold">
-              <Briefcase className="h-3.5 w-3.5" />
-              <span>Module 3 · Independent Product</span>
+      <header className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#1D4ED8] font-semibold">
+              <Briefcase className="h-3.5 w-3.5 shrink-0" />
+              <span>03 · Deal Intelligence</span>
             </div>
-            <h1 className="editorial-heading text-[28px] leading-tight text-[#111318] font-normal">
+            <h1 className="font-serif text-2xl sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.15] text-[#111318]">
               Deal Intelligence
             </h1>
-            <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
-              Evaluate individual startups directly from uploaded Pitch Decks (PDF/DOCX), MIS spreadsheets (XLSX/CSV) and Founder Call Notes — with exact slide/cell/paragraph citations, period-aware contradiction detection, Sauce.vc mandate &amp; kill-flag gating, and editable Partner Pre-Reads.
+            <p className="max-w-[66ch] text-[13.5px] text-[#52525B] leading-relaxed">
+              Ingest pitch decks, MIS spreadsheets, and founder call notes to reconcile cited metrics, flag contradictions, and draft Partner Pre-Reads.
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E6E4DE] font-mono text-[11px] text-[#3F3F46]">
+          <span className="self-start px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[11px] tabular-nums text-[#3F3F46] shrink-0">
             {rooms.length} Active Deal Room{rooms.length === 1 ? '' : 's'}
           </span>
         </div>
 
         <form
           onSubmit={(e) => void handleCreateRoom(e)}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-2 border-t border-[#F0EEE8]"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-3 border-t border-[#EEECE6]"
         >
           <div className="lg:col-span-4">
             <label htmlFor="di-new-company" className="sr-only">
@@ -690,7 +690,7 @@ export function DealIntelligenceView({
               value={newCompany}
               onChange={(e) => setNewCompany(e.target.value)}
               placeholder="Startup name to open Deal Room..."
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <div className="lg:col-span-2">
@@ -703,7 +703,7 @@ export function DealIntelligenceView({
               value={newSector}
               onChange={(e) => setNewSector(e.target.value)}
               placeholder="Sector"
-              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318]"
+              className="w-full px-3 py-2 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
           <div className="lg:col-span-2">
@@ -754,8 +754,9 @@ export function DealIntelligenceView({
 
       {notice && (
         <div
+          ref={noticeRef}
           role="status"
-          className={`rounded-xl px-4 py-2.5 text-xs border flex items-center justify-between gap-2 ${
+          className={`rounded-xl px-4 py-2.5 text-xs border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
             notice.tone === 'ok'
               ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
               : notice.tone === 'warn'
@@ -764,7 +765,11 @@ export function DealIntelligenceView({
           }`}
         >
           <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="font-mono text-[10px] underline">
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="self-end sm:self-auto font-mono text-[10px] underline interactive-press"
+          >
             Dismiss
           </button>
         </div>
@@ -772,7 +777,7 @@ export function DealIntelligenceView({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Deal Room Sidebar */}
-        <aside className="lg:col-span-3 rounded-2xl bg-white border border-[#E6E4DE] p-4 space-y-3">
+        <aside className="lg:col-span-3 rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-4 sm:p-5 space-y-3">
           <div className="relative">
             <label htmlFor="di-search-rooms" className="sr-only">
               Search deal rooms
@@ -784,17 +789,21 @@ export function DealIntelligenceView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search deal rooms..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs transition-colors focus:outline-none focus:border-[#111318]"
             />
           </div>
 
           {loading ? (
-            <div className="py-6 text-center text-xs text-[#71717A]">Loading Deal Rooms...</div>
+            <div className="py-10 px-6 text-center text-xs text-[#71717A]">Loading Deal Rooms...</div>
           ) : filteredRooms.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#71717A] space-y-1.5">
-              <Briefcase className="h-5 w-5 mx-auto text-[#A1A1AA]" />
-              <div>No Deal Rooms yet.</div>
-              <div className="text-[11px]">Create a standalone Deal Room above or launch one from Thesis Tracker.</div>
+            <div className="py-10 px-6 text-center text-xs text-[#71717A] space-y-2.5">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <Briefcase className="h-4 w-4" />
+              </div>
+              <div className="font-semibold text-[#111318]">No Deal Rooms yet</div>
+              <div className="text-[11.5px] leading-relaxed">
+                Create a standalone Deal Room above or launch one from Thesis Tracker.
+              </div>
             </div>
           ) : (
             <div className="space-y-2 max-h-[680px] overflow-y-auto">
@@ -805,21 +814,21 @@ export function DealIntelligenceView({
                     key={rm.id}
                     type="button"
                     onClick={() => handleSelectRoom(rm.id)}
-                    className={`w-full text-left rounded-xl border p-3 transition interactive-press ${
+                    className={`w-full text-left rounded-xl border p-3 transition-colors duration-[140ms] interactive-press ${
                       active
                         ? 'bg-[#111318] text-white border-[#111318]'
-                        : 'bg-[#FAF9F6] hover:bg-white text-[#111318] border-[#E6E4DE]'
+                        : 'bg-[#FAF9F6] hover:bg-[#FAF9F5] hover:border-[#D6D3CC] text-[#111318] border-[#E7E5E0]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold truncate">{rm.companyName}</span>
-                      <span className="font-mono text-[10px] opacity-75">v{rm.version}</span>
+                      <span className="font-mono text-[10px] tabular-nums opacity-75">v{rm.version}</span>
                     </div>
-                    <div className={`text-[10.5px] mt-0.5 truncate ${active ? 'text-white/70' : 'text-[#71717A]'}`}>
+                    <div className={`text-[10.5px] mt-0.5 truncate tabular-nums ${active ? 'text-white/70' : 'text-[#71717A]'}`}>
                       {rm.stage} · {rm.documents.length} docs · {rm.extractedMetrics.length} metrics
                     </div>
                     {rm.contradictions.length > 0 && (
-                      <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] font-mono text-[9.5px] font-semibold">
+                      <div className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] font-mono text-[9.5px] font-semibold tabular-nums">
                         <AlertTriangle className="h-2.5 w-2.5" />
                         {rm.contradictions.length} Contradiction{rm.contradictions.length > 1 ? 's' : ''}
                       </div>
@@ -834,31 +843,33 @@ export function DealIntelligenceView({
         {/* Active Deal Room Workspace */}
         <div ref={dealWorkspaceRef} className="lg:col-span-9 space-y-5 min-w-0">
           {!selectedRoom ? (
-            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] p-10 text-center space-y-2">
-              <Briefcase className="h-7 w-7 text-[#71717A] mx-auto" />
-              <div className="text-sm font-medium text-[#111318]">Select or Open a Deal Room</div>
-              <p className="text-xs text-[#71717A] max-w-md mx-auto">
+            <div className="rounded-2xl bg-white border border-dashed border-[#D6D3CC] shadow-[0_1px_2px_rgba(17,19,24,0.03)] py-10 px-6 text-center space-y-3">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <Briefcase className="h-4 w-4" />
+              </div>
+              <div className="text-sm font-semibold text-[#111318]">Select or Open a Deal Room</div>
+              <p className="text-xs text-[#71717A] max-w-md mx-auto leading-relaxed">
                 Upload a Pitch Deck (PDF/DOCX), MIS Excel/CSV, and Founder Call Notes to extract cited unit economics, catch contradictions, check Sauce.vc gates, and generate a Partner Pre-Read.
               </p>
             </div>
           ) : (
-            <>
+            <div key={selectedRoom.id} className="space-y-5 tab-content-enter">
               {/* Deal Room Header + Cross-Module Handoffs */}
-              <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+              <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-xl font-semibold text-[#111318]">
+                      <h2 className="font-serif text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#111318]">
                         {selectedRoom.companyName}
                       </h2>
-                      <span className="px-2 py-0.5 rounded bg-[#F4F2EC] border border-[#E2DFD7] font-mono text-[10px] text-[#3F3F46]">
+                      <span className="px-2 py-0.5 rounded-md bg-[#F4F2EC] border border-[#E7E5E0] font-mono text-[10px] text-[#3F3F46]">
                         {selectedRoom.stage} · {selectedRoom.sector}
                       </span>
-                      <span className="font-mono text-[10px] text-[#71717A]">
+                      <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
                         v{selectedRoom.version} · {selectedRoom.documents.length}/30 doc(s)
                       </span>
                       {selectedRoom.processingStatus === 'needs_ocr' && (
-                        <span className="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#FDE68A] font-mono text-[10px] font-semibold text-[#B45309]">
+                        <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] font-mono text-[10px] font-semibold text-[#B45309]">
                           OCR Needed
                         </span>
                       )}
@@ -871,14 +882,14 @@ export function DealIntelligenceView({
                   </div>
 
                   {/* Cross-Module Contextual Actions */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {selectedRoom.linkedThesisId && (
                       <button
                         type="button"
                         onClick={() =>
                           onNavigateModule('reader', { thesisId: selectedRoom.linkedThesisId! })
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[11px] font-medium text-[#1D4ED8] interactive-press"
                       >
                         <ArrowUpRight className="h-3.5 w-3.5" />
                         Compare with Thesis
@@ -893,7 +904,7 @@ export function DealIntelligenceView({
                           thesisId: selectedRoom.linkedThesisId ?? null,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Radio className="h-3.5 w-3.5 text-[#0F766E]" />
                       Commercial Signals
@@ -908,7 +919,7 @@ export function DealIntelligenceView({
                           dealId: selectedRoom.id,
                         })
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#FAF9F5] border border-[#E2DFD7] text-[11px] font-medium text-[#111318] interactive-press"
                     >
                       <Calculator className="h-3.5 w-3.5 text-[#1D4ED8]" />
                       Send Metrics to Model
@@ -933,13 +944,13 @@ export function DealIntelligenceView({
               </section>
 
               {/* Document Upload & Text Ingestion Dock */}
-              <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
-                    <FileUp className="h-3.5 w-3.5" />
+              <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318] flex items-center gap-1.5">
+                    <FileUp className="h-3.5 w-3.5 shrink-0" />
                     Ingest Deal Documents (PDF/DOCX · XLSX/CSV MIS · Call Notes)
                   </div>
-                  <div className="flex items-center gap-1.5" role="group" aria-label="Document type">
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Document type">
                     {(
                       [
                         ['pitch_deck', 'Pitch Deck'],
@@ -955,7 +966,7 @@ export function DealIntelligenceView({
                         className={`px-2.5 py-1 rounded-md text-[11px] font-medium border interactive-press ${
                           docKind === k
                             ? 'bg-[#111318] text-white border-[#111318]'
-                            : 'bg-[#FAF9F6] text-[#52525B] border-[#E2DFD7]'
+                            : 'bg-[#FAF9F6] text-[#52525B] border-[#E7E5E0] hover:border-[#C8C4BA]'
                         }`}
                       >
                         {lbl}
@@ -964,7 +975,7 @@ export function DealIntelligenceView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
                   {/* Direct Drag-and-Drop / Keyboard-Accessible File Picker */}
                   <label
                     htmlFor="di-file-upload"
@@ -986,10 +997,10 @@ export function DealIntelligenceView({
                       }
                     }}
                     onDrop={handleDrop}
-                    className={`md:col-span-5 rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-all duration-150 focus-within:ring-2 focus-within:ring-[#111318] focus-within:ring-offset-1 ${
+                    className={`md:col-span-5 rounded-xl border-2 border-dashed p-5 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-all duration-150 focus-within:ring-2 focus-within:ring-[#111318] focus-within:ring-offset-1 ${
                       isDragging
                         ? 'border-[#1D4ED8] bg-[#EFF6FF] scale-[1.015] shadow-sm ring-2 ring-[#1D4ED8]/15'
-                        : 'border-[#D4D4D8] bg-[#FAF9F6] hover:border-[#111318]'
+                        : 'border-[#D6D3CC] bg-[#FAF9F6] hover:border-[#111318] hover:bg-[#FAF9F5]'
                     }`}
                   >
                     <FileSpreadsheet
@@ -1021,7 +1032,7 @@ export function DealIntelligenceView({
                   </label>
 
                   {/* Paste Notes / Deck / MIS Text */}
-                  <form onSubmit={(e) => void handleTextIngest(e)} className="md:col-span-7 space-y-2">
+                  <form onSubmit={(e) => void handleTextIngest(e)} className="md:col-span-7 space-y-2.5">
                     <div>
                       <label htmlFor="di-doc-label" className="sr-only">
                         Document label
@@ -1032,7 +1043,7 @@ export function DealIntelligenceView({
                         value={docName}
                         onChange={(e) => setDocName(e.target.value)}
                         placeholder="Document label (e.g. Seed-Deck-v3.pdf or Q3-MIS.csv)"
-                        className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+                        className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs transition-colors focus:outline-none focus:border-[#111318]"
                       />
                     </div>
                     <div>
@@ -1045,14 +1056,14 @@ export function DealIntelligenceView({
                         value={docText}
                         onChange={(e) => setDocText(e.target.value)}
                         placeholder="Or paste slide text / MIS rows / founder call notes (e.g. Slide 6: Annualised Revenue ₹18 cr, Brand Gross Margin 58%, 12m Repeat Rate 34%, CAC Payback 9 months, Pre-Money Valuation ₹65 cr)..."
-                        className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs"
+                        className="w-full px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-xs transition-colors focus:outline-none focus:border-[#111318]"
                       />
                     </div>
                     <div className="flex justify-end">
                       <button
                         type="submit"
                         disabled={ingesting || !docText.trim()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] text-white text-xs font-medium disabled:opacity-50 interactive-press"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium disabled:opacity-50 interactive-press"
                       >
                         {ingesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                         Extract &amp; Reconcile
@@ -1063,19 +1074,19 @@ export function DealIntelligenceView({
 
                 {/* Uploaded Documents List with Remove Action */}
                 {selectedRoom.documents.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-2 border-t border-[#F0EEE8]">
+                  <div className="flex flex-wrap gap-2 pt-3 border-t border-[#EEECE6]">
                     {selectedRoom.documents.map((d) => (
                       <div
                         key={d.id}
                         className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center gap-2 ${
                           d.needsOcr
                             ? 'bg-[#FFFBEB] border-[#FDE68A]'
-                            : 'bg-[#FAF9F6] border-[#E6E4DE]'
+                            : 'bg-[#FAF9F6] border-[#E7E5E0]'
                         }`}
                       >
                         <FileText className="h-3.5 w-3.5 text-[#52525B] shrink-0" />
                         <span className="font-medium text-[#111318]">{d.name}</span>
-                        <span className="font-mono text-[9.5px] uppercase text-[#71717A]">
+                        <span className="font-mono text-[9.5px] uppercase tabular-nums text-[#71717A]">
                           {d.kind.replace(/_/g, ' ')} · {d.pageOrSheetCount}p
                         </span>
                         {d.needsOcr && (
@@ -1108,9 +1119,9 @@ export function DealIntelligenceView({
 
               {/* Contradictions Alert Banner */}
               {selectedRoom.contradictions.length > 0 && (
-                <section data-motion-deal className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 space-y-3">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#B91C1C] flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4" />
+                <section data-motion-deal className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#B91C1C] flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
                     Contradictions &amp; Arithmetic Inconsistencies Detected ({selectedRoom.contradictions.length})
                   </div>
                   <div className="space-y-2.5">
@@ -1124,18 +1135,18 @@ export function DealIntelligenceView({
                         </div>
                         <p className="text-[11px] text-[#7F1D1D]">{c.summary}</p>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E6E4DE]">
+                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E7E5E0]">
                             <div className="font-mono text-[10px] text-[#71717A]">
                               {c.claimA.source} · {c.claimA.location}
                             </div>
-                            <div className="text-sm font-bold text-[#111318] mt-0.5">{c.claimA.value}</div>
+                            <div className="text-sm font-bold font-mono tabular-nums text-[#111318] mt-0.5">{c.claimA.value}</div>
                             <p className="text-[11px] text-[#52525B] line-clamp-2 mt-0.5">&ldquo;{c.claimA.excerpt}&rdquo;</p>
                           </div>
-                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E6E4DE]">
+                          <div className="rounded-lg bg-[#FAF9F6] p-2.5 border border-[#E7E5E0]">
                             <div className="font-mono text-[10px] text-[#71717A]">
                               {c.claimB.source} · {c.claimB.location}
                             </div>
-                            <div className="text-sm font-bold text-[#111318] mt-0.5">{c.claimB.value}</div>
+                            <div className="text-sm font-bold font-mono tabular-nums text-[#111318] mt-0.5">{c.claimB.value}</div>
                             <p className="text-[11px] text-[#52525B] line-clamp-2 mt-0.5">&ldquo;{c.claimB.excerpt}&rdquo;</p>
                           </div>
                         </div>
@@ -1148,13 +1159,13 @@ export function DealIntelligenceView({
               {/* Non-Contradiction Reconciliation Notes (Period / Projection / Scope Deltas) */}
               {(selectedRoom.reconciliationNotes?.length ?? 0) > 0 && (
                 <section data-motion-deal className="rounded-2xl bg-[#EFF6FF]/70 border border-[#BFDBFE] p-4 space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-wider font-semibold text-[#1E40AF] flex items-center gap-1.5">
-                    <Info className="h-3.5 w-3.5" />
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#1E40AF] flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 shrink-0" />
                     Period / Basis / Scope Reconciliation Notes ({selectedRoom.reconciliationNotes!.length})
                   </div>
                   <div className="space-y-1.5 text-xs text-[#1E3A8A]">
                     {selectedRoom.reconciliationNotes!.map((note) => (
-                      <div key={note.id} className="rounded-lg bg-white/80 border border-[#DBEAFE] px-3 py-2 text-[11px]">
+                      <div key={note.id} className="rounded-lg bg-white/85 border border-[#DBEAFE] px-3 py-2 text-[11px]">
                         {note.summary}
                       </div>
                     ))}
@@ -1167,9 +1178,9 @@ export function DealIntelligenceView({
                 <section
                   data-motion-deal
                   aria-label="Metric Reconciliation and Sauce Mandate Threshold Strip"
-                  className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3.5"
+                  className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3.5"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div>
                       <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                         Visual Financial Reconciliation · Sauce Mandate Gates
@@ -1195,7 +1206,7 @@ export function DealIntelligenceView({
                   </div>
 
                   {reconciliationTracks.length === 0 ? (
-                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-3.5 py-2.5 text-xs text-[#52525B] flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-3.5 py-2.5 text-xs text-[#52525B] tabular-nums flex flex-wrap items-center justify-between gap-2">
                       <span>
                         {selectedRoom.extractedMetrics.length} extracted metric(s) and{' '}
                         {selectedRoom.contradictions.length} contradiction(s) logged — upload Pitch Deck or MIS figures for Gross Margin, Pre-Money Valuation, CAC Payback, 12m Repeat, or Annualised Revenue to plot Sauce mandate tracks.
@@ -1217,10 +1228,10 @@ export function DealIntelligenceView({
                         return (
                           <div
                             key={t.spec.key}
-                            className={`rounded-xl border p-3 space-y-2 ${
+                            className={`rounded-xl border p-3.5 space-y-2 transition-colors duration-[140ms] ${
                               t.contradiction
                                 ? 'bg-[#FEF2F2]/35 border-[#FECACA]'
-                                : 'bg-[#FAF9F6] border-[#E6E4DE]'
+                                : 'bg-[#FAF9F6] border-[#E7E5E0] hover:border-[#D6D3CC]'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -1229,7 +1240,7 @@ export function DealIntelligenceView({
                                   {t.spec.label}
                                 </span>
                                 <span
-                                  className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold shrink-0 ${toneCls}`}
+                                  className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-semibold tabular-nums shrink-0 ${toneCls}`}
                                 >
                                   {t.statusLabel}
                                 </span>
@@ -1326,7 +1337,7 @@ export function DealIntelligenceView({
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] text-[#71717A]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] tabular-nums text-[#71717A]">
                               <span className="text-[#92400E] font-medium">
                                 {t.spec.gateLabel}
                                 {!t.showGateMarkerOnTrack && t.req7YrCagr !== null
@@ -1354,20 +1365,25 @@ export function DealIntelligenceView({
               {/* Cited Financial Metrics + Sauce Mandate Gate Matrix */}
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
                 {/* Extracted Metrics with Exact Citations & Qualifiers */}
-                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318]">
                     Cited Extracted Metrics ({selectedRoom.extractedMetrics.length})
                   </div>
                   {selectedRoom.extractedMetrics.length === 0 ? (
-                    <p className="text-xs text-[#71717A]">
-                      No metrics extracted yet. Upload a Pitch Deck, MIS spreadsheet, DOCX, or Call Notes above.
-                    </p>
+                    <div className="py-10 px-6 text-center space-y-2">
+                      <p className="text-xs text-[#71717A] leading-relaxed">
+                        No metrics extracted yet. Upload a Pitch Deck, MIS spreadsheet, DOCX, or Call Notes above.
+                      </p>
+                    </div>
                   ) : (
-                    <div className="divide-y divide-[#F0EEE8]">
+                    <div className="divide-y divide-[#EEECE6]">
                       {selectedRoom.extractedMetrics.map((m) => {
                         const isAuth = authoritativeIds.has(m.id);
                         return (
-                          <div key={m.id} className="py-2.5 space-y-1">
+                          <div
+                            key={m.id}
+                            className="py-2.5 px-2 -mx-2 rounded-lg transition-colors duration-[140ms] hover:bg-[#FAF9F5] space-y-1"
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span className="text-xs font-medium text-[#111318] truncate">{m.label}</span>
@@ -1389,7 +1405,7 @@ export function DealIntelligenceView({
                                 {m.epistemicTag.replace(/_/g, ' ')}
                               </span>
                               {m.period && (
-                                <span className="px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#3F3F46] font-mono">
+                                <span className="px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#3F3F46] font-mono tabular-nums">
                                   {m.period}
                                 </span>
                               )}
@@ -1419,8 +1435,8 @@ export function DealIntelligenceView({
                   )}
 
                   {selectedRoom.missingMetrics.length > 0 && (
-                    <div className="pt-3 border-t border-[#F0EEE8] space-y-1.5">
-                      <div className="font-mono text-[10px] uppercase text-[#B45309] font-semibold">
+                    <div className="pt-3 border-t border-[#EEECE6] space-y-1.5">
+                      <div className="font-mono text-[10px] uppercase text-[#B45309] font-semibold tabular-nums">
                         Missing Required VC Metrics ({selectedRoom.missingMetrics.length})
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -1439,13 +1455,13 @@ export function DealIntelligenceView({
                 </section>
 
                 {/* Sauce.vc Mandate Evaluation + Kill Flags */}
-                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                    <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318]">
                       Sauce.vc Mandate Evaluation
                     </div>
                     {trippedKillFlags.length > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] font-mono text-[10px] font-semibold text-[#B91C1C]">
+                      <span className="px-2 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] font-mono text-[10px] font-semibold tabular-nums text-[#B91C1C]">
                         {trippedKillFlags.length} Kill Flag{trippedKillFlags.length > 1 ? 's' : ''} Tripped
                       </span>
                     )}
@@ -1468,7 +1484,7 @@ export function DealIntelligenceView({
                     {selectedRoom.mandateEvaluation.map((row) => (
                       <div
                         key={row.gate}
-                        className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3 flex items-start justify-between gap-2.5 text-xs"
+                        className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors duration-[140ms] p-3.5 flex items-start justify-between gap-2.5 text-xs"
                       >
                         <div className="space-y-0.5 min-w-0">
                           <div className="font-semibold text-[#111318]">
@@ -1478,11 +1494,11 @@ export function DealIntelligenceView({
                                 Mandatory
                               </span>
                             )}
-                            <span className="font-mono text-[10.5px] font-normal text-[#71717A]">
+                            <span className="font-mono text-[10.5px] font-normal tabular-nums text-[#71717A]">
                               ({row.mandateRule})
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#3F3F46]">{row.observed}</div>
+                          <div className="text-[11px] text-[#3F3F46] tabular-nums">{row.observed}</div>
                           <div className="text-[10.5px] text-[#71717A]">{row.note}</div>
                         </div>
                         <span
@@ -1507,15 +1523,18 @@ export function DealIntelligenceView({
 
               {/* VOI Diligence Questions + Editable Partner Pre-Read */}
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-                  <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318]">
                     High-Value Diligence Questions ({selectedRoom.diligenceQuestions.length})
                   </div>
                   <div className="space-y-2.5">
                     {selectedRoom.diligenceQuestions.map((dq, idx) => (
-                      <div key={dq.id} className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3 text-xs space-y-1">
+                      <div
+                        key={dq.id}
+                        className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors duration-[140ms] p-3.5 text-xs space-y-1"
+                      >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[10px] uppercase text-[#52525B]">
+                          <span className="font-mono text-[10px] uppercase tabular-nums text-[#52525B]">
                             Q{idx + 1} · {dq.category.replace(/_/g, ' ')}
                           </span>
                           <span
@@ -1535,10 +1554,10 @@ export function DealIntelligenceView({
                   </div>
                 </section>
 
-                <section data-motion-deal className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318]">
+                <section data-motion-deal className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318]">
                         Editable Partner Pre-Read
                       </div>
                       {isPreReadDirty ? (
@@ -1548,7 +1567,7 @@ export function DealIntelligenceView({
                       ) : preReadSavedTick > 0 ? (
                         <span
                           ref={preReadConfirmRef}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[9.5px] font-semibold text-[#0F766E]"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] font-mono text-[9.5px] font-semibold tabular-nums text-[#0F766E]"
                         >
                           <CheckCircle2 className="h-2.5 w-2.5" />
                           Saved v{selectedRoom.version}
@@ -1567,7 +1586,7 @@ export function DealIntelligenceView({
                             e.target.value as DealRoomRecord['partnerPreRead']['suggestedNextStep']
                           )
                         }
-                        className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium"
+                        className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E2DFD7] text-[11px] font-medium"
                       >
                         <option value="Advance to Partner Meeting">Advance to Partner Meeting</option>
                         <option value="Targeted Diligence First">Targeted Diligence First</option>
@@ -1630,7 +1649,7 @@ export function DealIntelligenceView({
                       rows={3}
                       value={takeaway}
                       onChange={(e) => setTakeaway(e.target.value)}
-                      className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed"
+                      className="w-full p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#111318] leading-relaxed transition-colors focus:outline-none focus:border-[#111318]"
                     />
                   </div>
 
@@ -1638,7 +1657,7 @@ export function DealIntelligenceView({
                     <div>
                       <label
                         htmlFor="di-preread-strengths"
-                        className="block font-mono text-[10px] uppercase text-[#065F46] mb-1"
+                        className="block font-mono text-[10px] uppercase tabular-nums text-[#065F46] mb-1"
                       >
                         Strengths ({linesToArray(strengthsText).length}, one per line)
                       </label>
@@ -1654,7 +1673,7 @@ export function DealIntelligenceView({
                     <div>
                       <label
                         htmlFor="di-preread-concerns"
-                        className="block font-mono text-[10px] uppercase text-[#991B1B] mb-1"
+                        className="block font-mono text-[10px] uppercase tabular-nums text-[#991B1B] mb-1"
                       >
                         Key Concerns ({linesToArray(concernsText).length}, one per line)
                       </label>
@@ -1669,7 +1688,7 @@ export function DealIntelligenceView({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71717A]">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px] text-[#71717A] pt-1">
                     <span>
                       {selectedRoom.partnerPreRead.editedBy
                         ? `Last edited by ${selectedRoom.partnerPreRead.editedBy}`
@@ -1700,7 +1719,7 @@ export function DealIntelligenceView({
                   </div>
                 </section>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

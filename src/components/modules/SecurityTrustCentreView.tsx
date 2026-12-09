@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { DatabaseAndTeamAdminPanel } from '@/components/DatabaseAndTeamAdminPanel';
 import { SkeletonBlock } from '@/components/ui/DesignPrimitives';
-import { useAnimeStaggerReveal } from '@/lib/motion/animeMotion';
+import { useAnimeStaggerReveal, useAnimeStateConfirm } from '@/lib/motion/animeMotion';
 import type { SecurityControlItem, SecurityControlStatus } from '@/app/api/security-posture/route';
 import type { DatabaseStatus } from '@/lib/platform/types';
 
@@ -83,17 +83,21 @@ export function SecurityTrustCentreView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const verifiedStampRef = useRef<HTMLSpanElement | null>(null);
 
   useAnimeStaggerReveal(
     containerRef,
     '[data-motion-sec]',
     [loading, data?.controls?.length],
     {
-      y: 6,
-      staggerMs: 36,
+      y: 7,
+      duration: 320,
+      staggerMs: 38,
       disabled: loading || !data,
     }
   );
+
+  useAnimeStateConfirm(verifiedStampRef, data?.checkedAt ?? null);
 
   const loadPosture = useCallback(async () => {
     setLoading(true);
@@ -126,53 +130,64 @@ export function SecurityTrustCentreView() {
   return (
     <div ref={containerRef} className="space-y-6">
       {/* Header */}
-      <header className="rounded-2xl bg-white border border-[#E6E4DE] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#0F766E] font-semibold">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Module 6 · Platform Administration &amp; Trust</span>
+      <header className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#0F766E] font-semibold">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>06 · Security &amp; Trust Centre</span>
             </div>
-            <h1 className="editorial-heading text-[28px] leading-tight text-[#111318] font-normal">
+            <h1 className="font-serif text-2xl sm:text-[30px] font-medium tracking-[-0.02em] leading-[1.15] text-[#111318]">
               Security &amp; Trust Centre
             </h1>
-            <p className="text-xs text-[#52525B] max-w-2xl leading-relaxed">
-              Live server-verified security posture for institutional VC review. Every control below is classified strictly as Implemented, Partially Implemented, or Unconfigured based on actual runtime state — with zero unverified marketing guarantees.
+            <p className="max-w-[66ch] text-[13.5px] text-[#52525B] leading-relaxed">
+              Live server-verified security posture classifying runtime controls as Implemented, Partially Implemented, or Unconfigured with zero unverified claims.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadPosture()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] interactive-press"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-            Re-Verify Posture
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {data?.checkedAt && (
+              <span
+                ref={verifiedStampRef}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E7E5E0] font-mono text-[10.5px] tabular-nums text-[#52525B]"
+              >
+                <CheckCircle2 className="h-3 w-3 text-[#0F766E]" />
+                Verified {data.checkedAt.slice(11, 19)} UTC
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadPosture()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAF9F6] hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] interactive-press"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+              Re-Verify Posture
+            </button>
+          </div>
         </div>
 
         {loading && !data ? (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F0EEE8]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#EEECE6]">
             <SkeletonBlock className="h-[66px] w-full" />
             <SkeletonBlock className="h-[66px] w-full" />
             <SkeletonBlock className="h-[66px] w-full" />
             <SkeletonBlock className="h-[66px] w-full" />
           </div>
         ) : data ? (
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-[#F0EEE8] font-mono">
-            <div data-motion-sec="summary" className="rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] p-3">
-              <div className="text-[10px] uppercase text-[#0F766E]">Implemented Controls</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#EEECE6] font-mono tabular-nums">
+            <div data-motion-sec="summary" className="rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] p-3.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-[#0F766E]">Implemented Controls</div>
               <div className="text-xl font-bold text-[#0F766E] mt-0.5">{data.summaryCounts.implemented}</div>
             </div>
-            <div data-motion-sec="summary" className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] p-3">
-              <div className="text-[10px] uppercase text-[#B45309]">Partially Implemented</div>
+            <div data-motion-sec="summary" className="rounded-xl bg-[#FFFBEB]/70 border border-[#FDE68A] p-3.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-[#B45309]">Partially Implemented</div>
               <div className="text-xl font-bold text-[#B45309] mt-0.5">{data.summaryCounts.partial}</div>
             </div>
-            <div data-motion-sec="summary" className="rounded-xl bg-[#F4F4F5] border border-[#E4E4E7] p-3">
-              <div className="text-[10px] uppercase text-[#52525B]">Unconfigured Controls</div>
+            <div data-motion-sec="summary" className="rounded-xl bg-[#F4F4F5] border border-[#E4E4E7] p-3.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-[#52525B]">Unconfigured Controls</div>
               <div className="text-xl font-bold text-[#52525B] mt-0.5">{data.summaryCounts.unconfigured}</div>
             </div>
-            <div data-motion-sec="summary" className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-3">
-              <div className="text-[10px] uppercase text-[#71717A]">Active Session Role</div>
+            <div data-motion-sec="summary" className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] p-3.5">
+              <div className="text-[10px] uppercase tracking-[0.06em] text-[#71717A]">Active Session Role</div>
               <div className="text-sm font-bold text-[#111318] mt-1 uppercase">
                 {data.organisation.currentUserRole} · {data.organisation.isVisitor ? 'Visitor session' : data.organisation.authenticated ? 'Signed In' : 'Public demo'}
               </div>
@@ -186,7 +201,7 @@ export function SecurityTrustCentreView() {
       {error && (
         <div
           role="alert"
-          className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 flex flex-wrap items-center justify-between gap-4"
+          className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
         >
           <div className="flex items-start gap-3 min-w-0">
             <AlertTriangle className="h-4 w-4 text-[#B91C1C] shrink-0 mt-0.5" />
@@ -201,7 +216,7 @@ export function SecurityTrustCentreView() {
             type="button"
             onClick={() => void loadPosture()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium interactive-press disabled:opacity-60"
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-[#27272A] text-white text-xs font-medium interactive-press disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             Retry Verification
@@ -212,7 +227,7 @@ export function SecurityTrustCentreView() {
       {/* Clean Skeleton Loading Layout */}
       {loading && !data && (
         <div className="space-y-6" aria-busy="true" aria-label="Loading security posture">
-          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
+          <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-4">
             <SkeletonBlock className="h-4 w-56" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <SkeletonBlock className="h-32 w-full" />
@@ -221,7 +236,7 @@ export function SecurityTrustCentreView() {
               <SkeletonBlock className="h-32 w-full" />
             </div>
           </section>
-          <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+          <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
             <SkeletonBlock className="h-4 w-48" />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
               <SkeletonBlock className="h-24 w-full" />
@@ -229,7 +244,7 @@ export function SecurityTrustCentreView() {
               <SkeletonBlock className="h-24 w-full" />
             </div>
           </section>
-          <section className="rounded-xl bg-white border border-[#E6E4DE] p-5 space-y-3">
+          <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
             <SkeletonBlock className="h-5 w-64" />
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <SkeletonBlock className="h-16 w-full" />
@@ -243,9 +258,9 @@ export function SecurityTrustCentreView() {
 
       {/* Verified Security Control Matrix */}
       {data && (
-        <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-4">
-          <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5" />
+        <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-4">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318] flex items-center gap-1.5">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
             Verified Security &amp; Governance Controls
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -255,11 +270,11 @@ export function SecurityTrustCentreView() {
                 <article
                   key={ctrl.id}
                   data-motion-sec="control"
-                  className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-4 space-y-2"
+                  className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors duration-[140ms] p-4 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-[9.5px] uppercase text-[#71717A]">{ctrl.area}</div>
+                    <div className="min-w-0">
+                      <div className="font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#71717A]">{ctrl.area}</div>
                       <div className="text-xs font-semibold text-[#111318] mt-0.5">{ctrl.title}</div>
                     </div>
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-semibold shrink-0 ${st.cls}`}>
@@ -270,7 +285,7 @@ export function SecurityTrustCentreView() {
                     </span>
                   </div>
                   <p className="text-xs text-[#3F3F46] leading-relaxed">{ctrl.summary}</p>
-                  <div className="font-mono text-[10px] text-[#71717A] pt-1 border-t border-[#ECEAE3]">
+                  <div className="font-mono text-[10px] text-[#71717A] pt-2 border-t border-[#EEECE6]">
                     Verification: {ctrl.verificationBasis}
                   </div>
                 </article>
@@ -282,18 +297,22 @@ export function SecurityTrustCentreView() {
 
       {/* Truthful AI Provider & Data-Handling Disclosures */}
       {data && (
-        <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-          <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
-            <Cpu className="h-3.5 w-3.5" />
+        <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3.5">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#111318] flex items-center gap-1.5">
+            <Cpu className="h-3.5 w-3.5 shrink-0" />
             AI Provider &amp; Data-Handling Disclosures
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             {data.aiProviderDisclosures.map((p) => (
-              <div key={p.provider} className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] p-4 space-y-1.5 text-xs">
+              <div
+                key={p.provider}
+                data-motion-sec="provider"
+                className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] hover:border-[#D6D3CC] transition-colors duration-[140ms] p-4 space-y-1.5 text-xs"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#111318]">{p.provider}</span>
                   <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
+                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${
                       p.configured
                         ? 'bg-[#ECFDF5] text-[#0F766E] border-[#A7F3D0]'
                         : 'bg-[#F4F4F5] text-[#52525B] border-[#E4E4E7]'
@@ -320,28 +339,28 @@ export function SecurityTrustCentreView() {
 
       {/* Persisted Audit & Access History */}
       {data && (
-        <section className="rounded-2xl bg-white border border-[#E6E4DE] p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-mono text-[10.5px] uppercase tracking-wider font-semibold text-[#111318] flex items-center gap-1.5">
-              <History className="h-3.5 w-3.5" />
+        <section className="rounded-2xl bg-white border border-[#E7E5E0] shadow-[0_1px_2px_rgba(17,19,24,0.03)] p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] font-semibold tabular-nums text-[#111318] flex items-center gap-1.5">
+              <History className="h-3.5 w-3.5 shrink-0" />
               {data.directoryRestricted
                 ? 'Organisation Audit & Access History'
                 : `Organisation Audit & Access History (${data.auditLogs.length})`}
             </div>
             {data.directoryRestricted ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E6E4DE] font-mono text-[10px] text-[#52525B]">
+              <span className="self-start sm:self-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F2EC] border border-[#E7E5E0] font-mono text-[10px] text-[#52525B]">
                 <Lock className="h-3 w-3" />
                 Partner / Admin Only
               </span>
             ) : (
-              <div className="inline-flex items-center gap-1.5 text-xs text-[#71717A]">
+              <div className="inline-flex items-center gap-1.5 text-xs tabular-nums text-[#71717A]">
                 <Users className="h-3.5 w-3.5" />
                 <span>{data.members.length} team member(s)</span>
               </div>
             )}
           </div>
           {data.directoryRestricted ? (
-            <div className="rounded-xl bg-[#FAF9F6] border border-[#E6E4DE] px-4 py-3 text-xs text-[#52525B] leading-relaxed">
+            <div className="rounded-xl bg-[#FAF9F6] border border-[#E7E5E0] px-4 py-3.5 text-xs text-[#52525B] leading-relaxed">
               <span className="font-medium text-[#111318]">
                 Role-based access control active.
               </span>{' '}
@@ -352,28 +371,35 @@ export function SecurityTrustCentreView() {
                 : 'You are viewing the read-only public demo. Sign in with a Partner or Admin account via the bottom-right IC Copilot dock to inspect organisation members and persisted audit logs.'}
             </div>
           ) : data.auditLogs.length === 0 ? (
-            <p className="text-xs text-[#71717A]">No audit events recorded for this organisation yet.</p>
+            <div className="py-10 px-6 text-center space-y-2.5">
+              <div className="mx-auto h-10 w-10 rounded-xl bg-[#F4F2EC] border border-[#E7E5E0] flex items-center justify-center text-[#52525B]">
+                <History className="h-4 w-4" />
+              </div>
+              <p className="text-xs text-[#71717A] leading-relaxed">
+                No audit events recorded for this organisation yet.
+              </p>
+            </div>
           ) : (
             <div className="overflow-x-auto max-h-72 overflow-y-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#E6E4DE] font-mono text-[10px] uppercase text-[#71717A]">
-                    <th className="py-2 pr-3">Timestamp (UTC)</th>
-                    <th className="py-2 px-3">Action</th>
-                    <th className="py-2 px-3">Resource</th>
-                    <th className="py-2 pl-3">Actor Role</th>
+                  <tr className="border-b border-[#EEECE6] font-mono text-[10px] uppercase tracking-[0.06em] text-[#71717A]">
+                    <th className="py-2.5 pr-3 whitespace-nowrap">Timestamp (UTC)</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Action</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Resource</th>
+                    <th className="py-2.5 pl-3 whitespace-nowrap">Actor Role</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#F0EEE8] font-mono text-[11px]">
+                <tbody className="divide-y divide-[#EEECE6] font-mono text-[11px] tabular-nums">
                   {data.auditLogs.map((a) => (
-                    <tr key={a.id}>
-                      <td className="py-1.5 pr-3 text-[#71717A]">{a.createdAt.slice(0, 19).replace('T', ' ')}</td>
-                      <td className="py-1.5 px-3 font-semibold text-[#111318]">{a.action}</td>
-                      <td className="py-1.5 px-3 text-[#52525B]">
+                    <tr key={a.id} className="transition-colors duration-[140ms] hover:bg-[#FAF9F5]">
+                      <td className="py-2 pr-3 text-[#71717A] whitespace-nowrap">{a.createdAt.slice(0, 19).replace('T', ' ')}</td>
+                      <td className="py-2 px-3 font-semibold text-[#111318] whitespace-nowrap">{a.action}</td>
+                      <td className="py-2 px-3 text-[#52525B] whitespace-nowrap">
                         {a.resourceType}
                         {a.resourceId ? ` · ${a.resourceId.slice(0, 22)}` : ''}
                       </td>
-                      <td className="py-1.5 pl-3 uppercase text-[#0F766E]">{a.actorRole}</td>
+                      <td className="py-2 pl-3 uppercase text-[#0F766E] whitespace-nowrap">{a.actorRole}</td>
                     </tr>
                   ))}
                 </tbody>

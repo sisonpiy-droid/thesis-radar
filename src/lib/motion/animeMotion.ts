@@ -237,3 +237,40 @@ export function useAnimeTabIndicator(
     return () => window.removeEventListener('resize', onResize);
   }, [stripRef, indicatorRef, activeKey]);
 }
+
+/**
+ * Lightweight institutional panel reveal for route views, cards, and modals.
+ * Smooth 220ms opacity (0.88 -> 1) + subtle translateY(6 -> 0), cleans inline styles
+ * on completion, and acts as an instant no-op under prefers-reduced-motion.
+ */
+export function useAnimePanelReveal(
+  ref: RefObject<HTMLElement | null>,
+  deps: DependencyList = [],
+  opts?: {
+    y?: number;
+    duration?: number;
+    fromOpacity?: number;
+    disabled?: boolean;
+  }
+) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || opts?.disabled || isReducedMotionPreferred()) return;
+
+    const anim = animate(el, {
+      opacity: [opts?.fromOpacity ?? 0.88, 1],
+      translateY: [opts?.y ?? 6, 0],
+      duration: opts?.duration ?? 220,
+      ease: MOTION_TOKENS.easeEditorial,
+      onComplete: () => {
+        cleanInlineStyles(anim);
+      },
+    });
+
+    return () => {
+      anim.pause();
+      cleanInlineStyles(anim);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
