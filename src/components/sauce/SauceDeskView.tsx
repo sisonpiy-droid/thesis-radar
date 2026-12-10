@@ -17,6 +17,7 @@ import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { ThesisSummaryCard } from '../HomeWorkspaceView';
 import { SauceBrandMark } from './SauceBrandMark';
+import { SauceBootSequence, SauceCommandCenter } from './SauceCommandCenter';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
 import * as P from './SauceToysPanels';
 import { Dashboard, SectorDashboard } from './SauceToysCharts';
@@ -29,6 +30,7 @@ const INDUSTRIES = [
 ];
 
 const TOYS_TABS = [
+  { group: 'Workspace', items: [['home', 'Command center']] },
   { group: 'Thesis', items: [['overview', 'Overview'], ['fit', 'Fit with Sauce'], ['hesitations', 'Four hesitations'], ['thesis', 'Thesis and tests']] },
   { group: 'Market', items: [['dash', 'Charts and calculators'], ['market', 'Market headroom'], ['growth', "What's growing"], ['plays', 'Which play wins'], ['gtm', 'Go-to-market']] },
   { group: 'Companies', items: [['pipeline', '21-startup screen'], ['proof', 'Proof and right to win']] },
@@ -132,7 +134,7 @@ export function SauceDeskView({
   const [industry, setIndustryState] = useState<string>(initialIndustry || TOYS);
   const [custom, setCustom] = useState('');
   const [tab, setTabState] = useState<string>(
-    initialTab || ((initialIndustry || TOYS) === TOYS ? 'overview' : 'gen')
+    initialTab || ((initialIndustry || TOYS) === TOYS ? 'home' : 'gen')
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,13 +144,13 @@ export function SauceDeskView({
   useEffect(() => {
     const nextInd = initialIndustry || TOYS;
     setIndustryState(nextInd);
-    const defaultT = nextInd === TOYS ? 'overview' : 'gen';
+    const defaultT = nextInd === TOYS ? 'home' : 'gen';
     setTabState(initialTab || defaultT);
   }, [initialIndustry, initialTab]);
 
   const setIndustry = useCallback(
     (nextInd: string) => {
-      const nextT = nextInd === TOYS ? 'overview' : 'gen';
+      const nextT = nextInd === TOYS ? 'home' : 'gen';
       setIndustryState(nextInd);
       setTabState(nextT);
       setError(null);
@@ -201,6 +203,19 @@ export function SauceDeskView({
 
   const body = (() => {
     switch (tab) {
+      case 'home':
+        return (
+          <SauceCommandCenter
+            workspace={ws}
+            go={setTab}
+            openSector={setIndustry}
+            sectors={INDUSTRIES.map((i) => ({
+              name: i.name,
+              curated: i.curated,
+              status: i.curated ? 'Full thesis ready' : theses.some((t) => t.industry.toLowerCase() === i.name.toLowerCase()) ? 'Thesis generated' : 'Generate thesis',
+            }))}
+          />
+        );
       case 'overview': return <P.Overview go={setTab} />;
       case 'fit': return <P.Fit />;
       case 'hesitations': return <P.Hesitations />;
@@ -283,10 +298,12 @@ export function SauceDeskView({
   })();
 
   return (
+    <>
+    <SauceBootSequence />
     <div ref={gsapRootRef} className="space-y-6">
       {/* Authentic Institutional Sauce.vc Workspace Masthead */}
       <section className="rounded-2xl bg-[#240B26] text-white px-6 py-5 border border-[#3B153E] shadow-[0_14px_38px_-22px_rgba(36,11,38,0.55)]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-3">
               <SauceBrandMark tone="light" height={22} />
@@ -443,6 +460,7 @@ export function SauceDeskView({
         </div>
       </div>
     </div>
+    </>
   );
 }
 
