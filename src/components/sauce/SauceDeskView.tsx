@@ -294,7 +294,7 @@ export function SauceDeskView({
           </section>
         );
       case 'risks': return <P.Risks />;
-      case 'report': return <SauceSectorReport doc={doc} industry={industry} />;
+      case 'report': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceSectorReport doc={doc} industry={industry} />;
       case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
       default: return null;

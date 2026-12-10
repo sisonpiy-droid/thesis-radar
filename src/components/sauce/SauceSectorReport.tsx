@@ -6,7 +6,7 @@
 // nothing behind it says so instead of being filled in.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleDashed, Printer } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, Printer } from 'lucide-react';
 import { animateStaggerEntrance } from '@/lib/gsap';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import { card, h2, muted } from './SauceTools';
@@ -56,6 +56,10 @@ function Table({ head, rows }: { head: string[]; rows: string[][] }) {
   );
 }
 
+function Unknown({ what }: { what: string }) {
+  return <p className="flex items-start gap-2 rounded-lg border border-dashed border-[#D6D3CC] bg-[#FAF9F6] px-3 py-2.5 text-xs text-[#52525B]"><CircleDot className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#B45309]" />{what} not established: the engine found no verified figure and does not guess. Supply market evidence or a scenario assumption to fill this.</p>;
+}
+
 function Empty({ what }: { what: string }) {
   return <p className="flex items-start gap-2 rounded-lg border border-dashed border-[#D6D3CC] bg-[#FAF9F6] px-3 py-2.5 text-xs text-[#52525B]"><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#B45309]" />No source found for {what} in this thesis. Add primary research or re-run with deeper research.</p>;
 }
@@ -86,18 +90,25 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
   const vr = doc.ventureReturns;
   const top = [...doc.companies].sort((a, b) => b.centreScore - a.centreScore).slice(0, 5);
 
-  const coverage: Array<[string, string, boolean]> = [
-    ['I', 'Market size and scenarios', sc.length > 0],
-    ['II', 'Policy, regulation and shifts', doc.centralThesis.whatIsChanging.length > 0 || !!doc.defensibility.regulatoryAnalysis],
-    ['III', 'Cost and margin structure', ue.waterfall.length > 0],
-    ['IV', 'Consumers and channels', doc.distribution.channelWaterfalls.length > 0 || doc.retentionAnalysis.repeatMechanismsTable.length > 0],
-    ['V', 'Buyer and trade evidence', doc.consumerEvidence.evidenceSourcesTable.length > 0],
-    ['VI', 'Peers and benchmarks', doc.exitComparables.length > 0 || doc.defensibility.moatMatrix.length > 0],
-    ['VII', 'Funnel and picks', doc.screeningFunnel.stages.length > 0 && top.length > 0],
-    ['VIII', 'Returns and exit', vr.entryPriceSensitivity.length > 0],
-    ['IX', 'Tests, Q&A and sources', doc.primaryResearchPlan.fourWeekToolkit.length > 0 || doc.redTeamReview.questions.length > 0],
+  type Status = 'filled' | 'partial' | 'empty';
+  const st = (has: boolean, real: boolean): Status => (!has ? 'empty' : real ? 'filled' : 'partial');
+  const marketReal = sc.some((x) => x.tamHorizonRetail > 0);
+  const costReal = ue.contributionMarginPct > 0 || ue.ltvToPaidCac > 0;
+  const chanReal = doc.distribution.channelWaterfalls.some((c) => c.contributionBeforeMarketingPct !== 0);
+  const buyerReal = doc.consumerEvidence.evidenceSourcesTable.some((e) => e.tag !== 'U' && !/Nothing collected/i.test(e.whatItTellsUs));
+  const coverage: Array<[string, string, Status]> = [
+    ['I', 'Market size and scenarios', st(sc.length > 0, marketReal)],
+    ['II', 'Policy, regulation and shifts', st(doc.centralThesis.whatIsChanging.length > 0 || !!doc.defensibility.regulatoryAnalysis, !!doc.defensibility.regulatoryAnalysis)],
+    ['III', 'Cost and margin structure', st(ue.waterfall.length > 0, costReal)],
+    ['IV', 'Consumers and channels', st(doc.distribution.channelWaterfalls.length > 0 || doc.retentionAnalysis.repeatMechanismsTable.length > 0, chanReal)],
+    ['V', 'Buyer and trade evidence', st(doc.consumerEvidence.evidenceSourcesTable.length > 0, buyerReal)],
+    ['VI', 'Peers and benchmarks', st(doc.exitComparables.length > 0 || doc.defensibility.moatMatrix.length > 0, doc.exitComparables.length > 0)],
+    ['VII', 'Funnel and picks', st(doc.screeningFunnel.stages.length > 0 && top.length > 0, top.some((c) => c.centreScore > 0))],
+    ['VIII', 'Returns and exit', st(vr.entryPriceSensitivity.length > 0, vr.expectedMoic > 0)],
+    ['IX', 'Tests, Q&A and sources', st(doc.primaryResearchPlan.fourWeekToolkit.length > 0 || doc.redTeamReview.questions.length > 0, doc.redTeamReview.questions.length > 0)],
   ];
-  const filled = coverage.filter((c) => c[2]).length;
+  const filled = coverage.filter((c) => c[2] === 'filled').length;
+  const partial = coverage.filter((c) => c[2] === 'partial').length;
 
   return (
     <div ref={root} className="space-y-6">
@@ -123,21 +134,21 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
       {/* Coverage */}
       <section className={card}>
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <div><h2 className={h2}>Report coverage</h2><p className={`${muted} mt-1`}>Which of the nine benchmark sections this thesis can fill from its own evidence.</p></div>
-          <span className="font-mono text-sm font-semibold" style={{ color: PLUM }}>{filled} / {coverage.length} sections</span>
+          <div><h2 className={h2}>Report coverage</h2><p className={`${muted} mt-1`}>Which of the nine benchmark sections this thesis can fill from verified evidence. Partial means the structure exists but the figures are not established yet.</p></div>
+          <span className="font-mono text-sm font-semibold" style={{ color: PLUM }}>{filled} filled · {partial} partial · {coverage.length - filled - partial} empty</span>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {coverage.map(([no, label, ok]) => (
             <div key={no} className="flex items-center gap-2.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F6] px-3 py-2 text-xs">
-              {ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-[#157363]" /> : <CircleDashed className="h-4 w-4 shrink-0 text-[#B4AEA3]" />}
+              {ok === 'filled' ? <CheckCircle2 className="h-4 w-4 shrink-0 text-[#157363]" /> : ok === 'partial' ? <CircleDot className="h-4 w-4 shrink-0 text-[#B45309]" /> : <CircleDashed className="h-4 w-4 shrink-0 text-[#B4AEA3]" />}
               <span className="font-mono text-[#71717A]">{no}</span><span className="font-medium text-[#111318]">{label}</span>
             </div>
           ))}
         </div>
       </section>
 
-      <Section no="I" title="Market size and scenarios" lede={doc.marketSizing.denominatorAuditWarning}>
-        {sc.length ? (
+      <Section no="I" title="Market size and scenarios" lede={marketReal ? doc.marketSizing.denominatorAuditWarning : undefined}>
+        {!marketReal ? <Unknown what="Market size" /> : sc.length ? (
           <div className="grid gap-4 2xl:grid-cols-3">
             {sc.map((s) => (
               <div key={s.label} className="rounded-xl border border-[#E6E4DE] p-4">
@@ -147,7 +158,7 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
             ))}
           </div>
         ) : <Empty what="market scenarios" />}
-        {doc.marketSizing.demographicTiers.length > 0 && <Table head={['Tier', 'Share', 'Population (M)', 'Spend / unit', 'Total']} rows={doc.marketSizing.demographicTiers.map((t) => [t.tier, `${t.sharePct}%`, String(t.populationM), n0(t.spendPerUnit), n0(t.totalSpend)])} />}
+        {marketReal && doc.marketSizing.demographicTiers.length > 0 && <Table head={['Tier', 'Share', 'Population (M)', 'Spend / unit', 'Total']} rows={doc.marketSizing.demographicTiers.map((t) => [t.tier, `${t.sharePct}%`, String(t.populationM), n0(t.spendPerUnit), n0(t.totalSpend)])} />}
       </Section>
 
       <Section no="II" title="Policy, regulation and what is changing">
@@ -155,12 +166,12 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
         {doc.defensibility.regulatoryAnalysis && <div><div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717A]">{doc.defensibility.regulatoryTitle}</div><p className="mt-1 text-sm text-[#111318] max-w-4xl">{doc.defensibility.regulatoryAnalysis}</p></div>}
       </Section>
 
-      <Section no="III" title="Cost and margin structure" lede={`Per ${ue.input.unitName}: contribution ${ue.contributionMarginPct.toFixed(1)}% before marketing, LTV to paid CAC ${ue.ltvToPaidCac.toFixed(2)}x.`}>
-        {ue.waterfall.length ? <Bars rows={ue.waterfall.map((w) => ({ label: w.line, value: w.amount, note: w.note }))} unit="" /> : <Empty what="a unit-cost waterfall" />}
+      <Section no="III" title="Cost and margin structure" lede={costReal ? `Per ${ue.input.unitName}: contribution ${ue.contributionMarginPct.toFixed(1)}% before marketing, LTV to paid CAC ${ue.ltvToPaidCac.toFixed(2)}x.` : undefined}>
+        {!costReal ? <Unknown what="Unit economics" /> : ue.waterfall.length ? <Bars rows={ue.waterfall.map((w) => ({ label: w.line, value: w.amount, note: w.note }))} unit="" /> : <Empty what="a unit-cost waterfall" />}
       </Section>
 
       <Section no="IV" title="Consumers and channels">
-        {doc.distribution.channelWaterfalls.length ? <Bars rows={doc.distribution.channelWaterfalls.map((c) => ({ label: c.channel, value: c.contributionBeforeMarketingPct, note: c.costDetail }))} unit="%" /> : <Empty what="channel economics" />}
+        {!chanReal ? <Unknown what="Channel economics" /> : doc.distribution.channelWaterfalls.length ? <Bars rows={doc.distribution.channelWaterfalls.map((c) => ({ label: c.channel, value: c.contributionBeforeMarketingPct, note: c.costDetail }))} unit="%" /> : <Empty what="channel economics" />}
         {doc.retentionAnalysis.repeatMechanismsTable.length > 0 && <Table head={['Repeat mechanism', 'Findings', 'Verdict']} rows={doc.retentionAnalysis.repeatMechanismsTable.map((r) => [r.mechanism, r.findings, r.verdict])} />}
       </Section>
 
