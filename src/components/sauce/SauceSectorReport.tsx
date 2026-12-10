@@ -90,6 +90,7 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
   const vr = doc.ventureReturns;
   const top = [...doc.companies].sort((a, b) => b.centreScore - a.centreScore).slice(0, 5);
 
+  const researched = (doc.v4CompiledModel?.inputs ?? []).filter((x) => x.assumptionStatus === 'researched' && x.numericValue !== null);
   type Status = 'filled' | 'partial' | 'empty';
   const st = (has: boolean, real: boolean): Status => (!has ? 'empty' : real ? 'filled' : 'partial');
   const marketReal = sc.some((x) => x.tamHorizonRetail > 0);
@@ -148,7 +149,13 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
       </section>
 
       <Section no="I" title="Market size and scenarios" lede={marketReal ? doc.marketSizing.denominatorAuditWarning : undefined}>
-        {!marketReal ? <Unknown what="Market size" /> : sc.length ? (
+        {researched.length > 0 && (
+          <div className="mb-4">
+            <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A] mb-2">Figures found in sources</p>
+            <Table head={['Figure', 'Value', 'Source', 'Tag']} rows={researched.map((r) => [r.label, `${r.numericValue?.toLocaleString('en-IN')} ${r.unit}`, r.source, r.epistemicClass === 'unknown_information' ? 'U' : 'S'])} />
+          </div>
+        )}
+        {!marketReal ? (researched.length ? <p className="text-xs text-[#52525B]">Not enough verified inputs to compute scenarios; the sourced figures above are the evidence found so far.</p> : <Unknown what="Market size" />) : sc.length ? (
           <div className="grid gap-4 2xl:grid-cols-3">
             {sc.map((s) => (
               <div key={s.label} className="rounded-xl border border-[#E6E4DE] p-4">

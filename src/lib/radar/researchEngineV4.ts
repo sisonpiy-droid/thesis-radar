@@ -10,6 +10,8 @@
 //  3. Bounded multi-iteration execution via runBoundedLoop (agentContracts.ts) with
 //     press-release syndication deduplication and honest reporting of unconnected providers.
 
+import { extractObservationsWithLlm } from './llmNumberExtractor';
+import { getModelVariableSchemaForArchetype } from './evidenceModelCompiler';
 import crypto from 'node:crypto';
 import { runBoundedLoop } from '../platform/agentContracts';
 import { getRelationalDb } from '../platform/db';
@@ -1907,7 +1909,15 @@ export async function executeResearchLoopV4(params: {
     canonicalItems: scoredSources.rankedItems,
     independentSourceCount: scoredSources.rankedItems.length,
   };
-  const observations = extractObservationsFromSources(deduplication.canonicalItems, currency, plan.geography);
+  const regexObservations = extractObservationsFromSources(deduplication.canonicalItems, currency, plan.geography);
+  const llmObservations = await extractObservationsWithLlm({
+    sources: deduplication.canonicalItems,
+    schema: getModelVariableSchemaForArchetype(plan.archetype, currency === 'INR' ? 'INR_CR' : 'USD_M'),
+    geography: plan.geography,
+    industry: plan.industry,
+  }).catch(() => []);
+  // Regex hits win ties (listed first); LLM figures fill the variables regex could not read.
+  const observations = [...regexObservations, ...llmObservations];
   const observedVars = new Set(observations.map((o) => o.variableName));
 
   const unansweredQuestions = plan.researchQuestions.filter(
