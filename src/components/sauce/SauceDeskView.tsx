@@ -17,6 +17,7 @@ import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { ThesisSummaryCard } from '../HomeWorkspaceView';
 import { SauceBrandMark } from './SauceBrandMark';
+import { SauceSectorReport } from './SauceSectorReport';
 import { SauceBootSequence, SauceCommandCenter, type GenericSector } from './SauceCommandCenter';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
 import * as P from './SauceToysPanels';
@@ -40,7 +41,7 @@ const TOYS_TABS = [
 
 const GEN_TABS = [
   { group: 'Workspace', items: [['home', 'Command center']] },
-  { group: 'Thesis', items: [['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
+  { group: 'Thesis', items: [['report', 'Sauce report'], ['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
   { group: 'Decide', items: [['thesis', 'Tests and kill criteria'], ['market', 'Headroom'], ['decide', 'PLAY scorecard'], ['returns', 'Returns']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
 ] as const;
@@ -293,6 +294,7 @@ export function SauceDeskView({
           </section>
         );
       case 'risks': return <P.Risks />;
+      case 'report': return <SauceSectorReport doc={doc} industry={industry} />;
       case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
       default: return null;
