@@ -192,7 +192,7 @@ function KpiSegmentBar({ segments }: { segments: NonNullable<DashboardKpiMetric[
   if (total <= 0) return null;
   return (
     <div
-      className="h-1.5 w-full rounded-full bg-[#EFECE4] overflow-hidden flex"
+      className="h-1.5 w-full shrink-0 rounded-full bg-[#EFECE4] overflow-hidden flex"
       role="img"
       aria-label={segments.map((x) => `${x.label}: ${x.value}`).join(', ')}
     >
@@ -210,6 +210,26 @@ function KpiSegmentBar({ segments }: { segments: NonNullable<DashboardKpiMetric[
             }}
           />
         ))}
+    </div>
+  );
+}
+
+/** Grows its children in from the left once on mount (transform only; instant under reduced motion). */
+function GrowX({ children, delayMs = 0 }: { children: React.ReactNode; delayMs?: number }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setOn(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <div
+      className="flex h-full w-full origin-left motion-reduce:!transition-none"
+      style={{
+        transform: on ? 'scaleX(1)' : 'scaleX(0)',
+        transition: `transform 800ms cubic-bezier(0.22,1,0.36,1) ${delayMs}ms`,
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -1701,6 +1721,23 @@ export function InvestmentIntelligenceDashboard({
                 </div>
               </div>
 
+              {data.trends.startupDiscoveryMomentum.discoveredTotal > 0 && (
+                <div
+                  className="h-2 w-full shrink-0 rounded-full bg-[#E4DFD3] overflow-hidden"
+                  role="img"
+                  aria-label={`${data.trends.startupDiscoveryMomentum.qualifiedTotal} of ${data.trends.startupDiscoveryMomentum.discoveredTotal} discovered companies qualified`}
+                >
+                  <GrowX delayMs={120}>
+                    <div
+                      className="h-full rounded-full bg-[#157363]"
+                      style={{
+                        width: `${Math.min(100, (data.trends.startupDiscoveryMomentum.qualifiedTotal / data.trends.startupDiscoveryMomentum.discoveredTotal) * 100)}%`,
+                      }}
+                    />
+                  </GrowX>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 w-full">
                 <p className="text-[11.5px] text-[#4F4C45] leading-relaxed line-clamp-2">
                   +{data.trends.startupDiscoveryMomentum.newlyQualifiedInRange} qualified in window ·{' '}
@@ -1741,7 +1778,7 @@ export function InvestmentIntelligenceDashboard({
                   aria-label={`Supporting: ${valSummary.supportingCount}, Challenging: ${valSummary.challengingCount}, Inconclusive: ${valSummary.inconclusiveCount}`}
                 >
                   {valTotal > 0 && (
-                    <>
+                    <GrowX>
                       {valSummary.supportingCount > 0 && (
                         <div
                           style={{ width: `${valSupPct}%` }}
@@ -1760,7 +1797,7 @@ export function InvestmentIntelligenceDashboard({
                           className="h-full bg-[#B4AEA3]"
                         />
                       )}
-                    </>
+                    </GrowX>
                   )}
                 </div>
 
