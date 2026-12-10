@@ -126,11 +126,11 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
           <div><h2 className={h2}>Report coverage</h2><p className={`${muted} mt-1`}>Which of the nine benchmark sections this thesis can fill from its own evidence.</p></div>
           <span className="font-mono text-sm font-semibold" style={{ color: PLUM }}>{filled} / {coverage.length} sections</span>
         </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {coverage.map(([no, label, ok]) => (
             <div key={no} className="flex items-center gap-2.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F6] px-3 py-2 text-xs">
               {ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-[#157363]" /> : <CircleDashed className="h-4 w-4 shrink-0 text-[#B4AEA3]" />}
-              <span className="font-mono text-[#71717A]">{no}</span><span className="font-medium text-[#111318] truncate">{label}</span>
+              <span className="font-mono text-[#71717A]">{no}</span><span className="font-medium text-[#111318]">{label}</span>
             </div>
           ))}
         </div>
@@ -138,7 +138,7 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
 
       <Section no="I" title="Market size and scenarios" lede={doc.marketSizing.denominatorAuditWarning}>
         {sc.length ? (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-4 2xl:grid-cols-3">
             {sc.map((s) => (
               <div key={s.label} className="rounded-xl border border-[#E6E4DE] p-4">
                 <div className="flex items-baseline justify-between"><span className="font-display font-semibold" style={{ color: PLUM }}>{s.label}</span><span className="font-mono text-[11px] text-[#71717A]">{s.cagrPct}% CAGR</span></div>
