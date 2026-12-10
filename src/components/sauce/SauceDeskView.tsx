@@ -17,7 +17,7 @@ import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { ThesisSummaryCard } from '../HomeWorkspaceView';
 import { SauceBrandMark } from './SauceBrandMark';
-import { SauceBootSequence, SauceCommandCenter } from './SauceCommandCenter';
+import { SauceBootSequence, SauceCommandCenter, type GenericSector } from './SauceCommandCenter';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
 import * as P from './SauceToysPanels';
 import { Dashboard, SectorDashboard } from './SauceToysCharts';
@@ -39,6 +39,7 @@ const TOYS_TABS = [
 ] as const;
 
 const GEN_TABS = [
+  { group: 'Workspace', items: [['home', 'Command center']] },
   { group: 'Thesis', items: [['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
   { group: 'Decide', items: [['thesis', 'Tests and kill criteria'], ['market', 'Headroom'], ['decide', 'PLAY scorecard'], ['returns', 'Returns']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
@@ -134,7 +135,7 @@ export function SauceDeskView({
   const [industry, setIndustryState] = useState<string>(initialIndustry || TOYS);
   const [custom, setCustom] = useState('');
   const [tab, setTabState] = useState<string>(
-    initialTab || ((initialIndustry || TOYS) === TOYS ? 'home' : 'gen')
+    initialTab || 'home'
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,13 +145,13 @@ export function SauceDeskView({
   useEffect(() => {
     const nextInd = initialIndustry || TOYS;
     setIndustryState(nextInd);
-    const defaultT = nextInd === TOYS ? 'home' : 'gen';
+    const defaultT = 'home';
     setTabState(initialTab || defaultT);
   }, [initialIndustry, initialTab]);
 
   const setIndustry = useCallback(
     (nextInd: string) => {
-      const nextT = nextInd === TOYS ? 'home' : 'gen';
+      const nextT = 'home';
       setIndustryState(nextInd);
       setTabState(nextT);
       setError(null);
@@ -208,6 +209,7 @@ export function SauceDeskView({
           <SauceCommandCenter
             workspace={ws}
             go={setTab}
+            generic={isToys ? undefined : genericSector(industry, doc)}
             openSector={setIndustry}
             sectors={INDUSTRIES.map((i) => ({
               name: i.name,
@@ -427,7 +429,7 @@ export function SauceDeskView({
         <p className="text-xs font-mono text-[#52525B]">Custom sector active: {industry}</p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
+      <div className="sauce-desk-grid grid gap-6 lg:grid-cols-[14rem_1fr]">
         <nav aria-label="Thesis sections" className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-4 lg:sticky lg:top-20 self-start">
           {tabs.map((g) => (
             <div key={g.group}>
@@ -534,6 +536,24 @@ function Generated({ doc, existing, industry, busy, error, generate, open }: {
       <p className={muted}>{doc.provenanceDisclaimer}</p>
     </div>
   );
+}
+
+function genericSector(industry: string, doc: ThesisDocument | null): GenericSector {
+  const v4 = new Map((doc?.v4Scoring?.rankedCompanies ?? []).map((x) => [x.companyId, x]));
+  const fit = doc?.v5MandateAlignment;
+  return {
+    industry,
+    companies: (doc?.companies ?? []).map((c) => ({
+      id: c.id,
+      name: c.companyName,
+      score: Math.round(c.centreScore),
+      confidence: Math.round(v4.get(c.id)?.dimensions.evidenceConfidence ?? c.knownWeightPct ?? 0),
+      status: c.funnelStatus,
+      stage: c.stage,
+    })),
+    fit: fit ? { score: fit.overallFitScore, verdict: fit.alignmentVerdict, dims: fit.dimensionChecks.map((d) => ({ label: d.label, score: d.score })) } : undefined,
+    quality: doc?.v5QualityAudit?.overallQualityScore,
+  };
 }
 
 function GeneratedCompanies({ doc }: { doc: ThesisDocument | null }) {

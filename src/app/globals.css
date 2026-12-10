@@ -520,3 +520,13 @@ input[type='range'].cobalt-slider::-moz-range-thumb {
     transform: none !important;
   }
 }
+
+/* Partner brief: print only the Sauce dashboard content */
+@media print {
+  aside, header, nav, .no-print, [role='tablist'][aria-label='Industry'], [role='status'] { display: none !important; }
+  .sauce-desk-grid { display: block !important; }
+  main { padding: 0 !important; margin: 0 !important; }
+  body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; animation: none !important; }
+  section { break-inside: avoid; box-shadow: none !important; }
+}
