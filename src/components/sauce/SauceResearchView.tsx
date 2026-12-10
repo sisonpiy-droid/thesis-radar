@@ -119,6 +119,7 @@ export function SauceResearchView({ doc, industry, onChanged }: { doc: ThesisDoc
         <div className={card}><p className={muted}>No deep research yet for {industry}. Run it to get the segment map, ranked tailwinds, product flow, company scouting and a consumer research kit.</p></div>
       ) : (
         <>
+          {b.mandateNote && <div role="alert" className="rounded-xl border border-[#E7C27A] bg-[#FBF0DC] p-4 text-xs font-medium text-[#8A5A00]">{b.mandateNote}</div>}
           <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[['Searches run', b.stats.queries], ['Sources read', b.stats.sources], ['Facts verified', b.stats.verifiedFacts], ['Claims rejected', b.stats.rejectedFacts]].map(([k, v]) => (
               <div key={k as string} className={`${card} !p-4`}><div className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717A]">{k}</div><div className="mt-1 font-display text-2xl font-semibold text-[#111318] tabular-nums">{n0(v as number)}</div></div>

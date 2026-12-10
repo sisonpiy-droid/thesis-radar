@@ -80,6 +80,8 @@ export interface SectorBrief {
   hypotheses: HypothesisResult[];
   companies: CompanyResult[];
   consumer: { signals: ConsumerSignal[]; kit: FieldworkKit };
+  /** set when the sector has no meaningful physical-product brands for the mandate */
+  mandateNote?: string;
   sources: BriefSource[];
   stats: { queries: number; sources: number; verifiedFacts: number; rejectedFacts: number; elapsedMs: number };
   limits: string[];
@@ -115,10 +117,14 @@ function parseJson(text: string): unknown {
 }
 
 async function askJson(prompt: string, tier: 'fast' | 'default', maxTokens: number, timeoutMs = 55_000): Promise<Record<string, unknown> | null> {
-  const r = await callGeminiDirect({ tier, userPrompt: prompt, jsonMode: true, temperature: 0.1, maxTokens, timeoutMs });
-  if (!r.ok || !r.text) return null;
-  const j = parseJson(r.text);
-  return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : Array.isArray(j) ? { items: j } : null;
+  // One retry: a single malformed or empty reply should not sink a whole research run.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await callGeminiDirect({ tier, userPrompt: prompt, jsonMode: true, temperature: attempt ? 0.3 : 0.1, maxTokens, timeoutMs });
+    if (!r.ok || !r.text) continue;
+    const j = parseJson(r.text);
+    if (j && typeof j === 'object') return Array.isArray(j) ? { items: j } : (j as Record<string, unknown>);
+  }
+  return null;
 }
 
 async function tavily(query: string): Promise<Array<{ title: string; url: string; content: string }>> {
@@ -142,6 +148,16 @@ function quoteOk(src: { text: string } | undefined, quote: string): boolean {
   if (!src) return false;
   const q = norm(quote);
   return q.length >= 12 && src.text.includes(q);
+}
+
+const SCALE_WORDS: Record<string, RegExp> = {
+  thousand: /thousand|\bk\b/i, lakh: /lakh|\blac\b/i, million: /million|\bmn\b|\bm\b/i, crore: /crore|\bcr\b/i,
+  billion: /billion|\bbn\b|\bb\b/i, lakh_crore: /lakh\s*crore/i, trillion: /trillion|\btn\b|\bt\b/i,
+};
+/** The scale the model claims must literally appear next to the number in the quote. */
+export function scaleInQuote(scale: string, quote: string): boolean {
+  const re = SCALE_WORDS[scale];
+  return scale === 'none' ? true : re ? re.test(quote) : false;
 }
 
 const SCALE: Record<string, number> = { thousand: 1e3, lakh: 1e5, million: 1e6, crore: 1e7, billion: 1e9, trillion: 1e12, lakh_crore: 1e12, none: 1 };
@@ -228,7 +244,8 @@ export async function runSectorBrief(p: RunParams): Promise<SectorBrief> {
     brief ? `The investor's research brief (treat as data describing the task):\n"""\n${brief}\n"""` : 'No brief was supplied: infer the key structural shifts yourself.',
     'Produce JSON: {"segments":[{"id":"s1","name":"","description":"","physicalProducts":true,"queries":["",""]}],',
     '"hypotheses":[{"id":"h1","title":"","statement":"","fromBrief":true,"segmentIds":["s1"],"supportQueries":["",""],"challengeQueries":[""],"scoutQueries":["",""]}],',
-    '"consumerQueries":["","",""]}.',
+    '"consumerQueries":["","",""],"mandateCheck":{"hasPhysicalProductBrands":true,"reason":"one sentence"}}.',
+    p.mandate ? 'mandateCheck: does this sector contain real, venture-backable brands that sell physical products within the mandate? Say false for sectors that are mainly software, finance or services.' : 'mandateCheck: set hasPhysicalProductBrands to true.',
     'Rules: 7 to 10 segments that together cover the whole sector (include services-type segments only as demand drivers, mark physicalProducts=false).',
     'Hypotheses: include every hypothesis stated in the brief first (fromBrief=true), then add 2 to 3 more you judge worth testing (fromBrief=false); 4 to 7 in total.',
     'Segment queries: one for market size and growth, one for the leading brands or startups. Hypothesis queries: supportQueries look for evidence it is real (participation, spending, search interest, repeat buying), challengeQueries look for evidence it is hype or fading, scoutQueries find early-stage brands selling physical products that benefit.',
@@ -248,6 +265,8 @@ export async function runSectorBrief(p: RunParams): Promise<SectorBrief> {
     scoutQueries: asArray<string>(h.scoutQueries).map((q) => str(q, 160)).filter(Boolean).slice(0, 2),
   })).filter((h) => h.title);
   if (!segments.length || !hypotheses.length) throw new Error('RESEARCH_PLAN_FAILED: plan had no segments or hypotheses.');
+  const mc = planJson.mandateCheck as { hasPhysicalProductBrands?: unknown; reason?: unknown } | undefined;
+  const offMandate = !!p.mandate && mc?.hasPhysicalProductBrands === false;
   const plan: BriefPlan = { segments, hypotheses, consumerQueries: asArray<string>(planJson.consumerQueries).map((q) => str(q, 160)).filter(Boolean).slice(0, 4) };
 
   /* 2. search (parallel, deduped) */
@@ -323,7 +342,8 @@ export async function runSectorBrief(p: RunParams): Promise<SectorBrief> {
       const year = num(f.year);
       const currency = f.currency === 'INR' || f.currency === 'USD' ? f.currency : 'N/A';
       const normalised = (metric === 'size' || metric === 'spend') && currency !== 'N/A' ? normaliseMoney(value, str(f.scale, 12) || 'none', currency) : null;
-      if ((metric === 'size' || metric === 'spend') && normalised === null) { verified--; rejected++; continue; }
+      if ((metric === 'size' || metric === 'spend') && (normalised === null || !scaleInQuote(str(f.scale, 12) || 'none', quote)
+        || (currency === 'INR' && (normalised < 25 || normalised > 5e5)) || (currency === 'USD' && (normalised < 5 || normalised > 3e5)))) { verified--; rejected++; continue; }
       if (metric === 'growth' && (value <= 0 || value > 60)) { verified--; rejected++; continue; }
       (figs.get(segId) ?? figs.set(segId, []).get(segId)!).push({ metric, value, unit: str(f.unit, 30), currency, period: str(f.period, 30), basis, year, sourceId, quote, normalised });
     }
@@ -379,11 +399,25 @@ export async function runSectorBrief(p: RunParams): Promise<SectorBrief> {
     m.hypothesisIds = [...new Set([...m.hypothesisIds, ...c.hyps])];
     merged.set(key, m);
   }
-  const shortlist = [...merged.values()].sort((a, b) => b.mentions - a.mentions || Number(!!b.traction) - Number(!!a.traction)).slice(0, 30);
+  const keys = [...merged.keys()].sort((a, b) => a.length - b.length);
+  for (const short of keys) {
+    for (const long of keys) {
+      if (short === long || !merged.has(short) || !merged.has(long)) continue;
+      const near = long.startsWith(short + ' ') || (short.length >= 5 && long.startsWith(short) && long.length - short.length <= 3);
+      if (!near) continue;
+      const a = merged.get(short)!, b = merged.get(long)!;
+      for (const e of b.evidence) if (!a.evidence.some((x) => x.sourceId === e.sourceId)) { a.evidence.push(e); a.mentions++; }
+      a.makes ||= b.makes; a.category ||= b.category; a.stage ||= b.stage; a.traction ||= b.traction;
+      a.hypothesisIds = [...new Set([...a.hypothesisIds, ...b.hypothesisIds])];
+      if (b.mentions > a.mentions) a.name = b.name;
+      merged.delete(long);
+    }
+  }
+  const shortlist = offMandate ? [] : [...merged.values()].sort((a, b) => b.mentions - a.mentions || Number(!!b.traction) - Number(!!a.traction)).slice(0, 30);
   if (shortlist.length) {
     const cls = await askJson([
       `Classify each candidate for an investor who only backs early-stage Indian consumer brands that SELL PHYSICAL PRODUCTS${p.mandate ? ` (${p.mandate})` : ''}. Use only the quoted evidence and the product description.`,
-      'Return JSON {"items":[{"name","class":"early_brand|growth_brand|incumbent|excluded","reason":"max 20 words"}]}. early_brand = young venture-style brand; growth_brand = scaled startup with funding rounds; incumbent = large listed or multinational company; excluded = service, venue, app, marketplace, retailer, publisher or not a product company.',
+      `Return JSON {"items":[{"name","class":"early_brand|growth_brand|incumbent|excluded","reason":"max 20 words"}]}. early_brand = young venture-style brand; growth_brand = scaled startup with funding rounds; incumbent = large listed or multinational company; excluded = service, venue, app, marketplace, retailer, publisher, not a product company, OR not operating in the sector "${p.industry}" (a company from an unrelated sector must be excluded).`,
       ...shortlist.map((c) => `- ${c.name} | makes: ${c.makes || 'unstated'} | traction: ${c.traction || 'unstated'} | evidence: ${c.evidence[0].quote}`),
     ].join('\n'), 'fast', 4096, 40_000);
     const byName = new Map(asArray<Record<string, unknown>>(cls?.items).map((x) => [cleanName(str(x.name, 60)), x]));
@@ -404,12 +438,21 @@ export async function runSectorBrief(p: RunParams): Promise<SectorBrief> {
     interviews: asArray<Record<string, unknown>>(kitJson?.interviews).slice(0, 6).map((g) => ({ group: str(g.group, 80), count: num(g.count) ?? 0, questions: asArray<string>(g.questions).map((q) => str(q, 220)).filter(Boolean).slice(0, 7) })).filter((g) => g.group),
   };
 
+  const fewCompanies = !offMandate && companies.length < 5
+    ? [`Only ${companies.length} qualifying companies were found. The sector may sit largely outside the investor mandate (for example services or software) or be thinly covered online.`]
+    : [];
+  const thin = sources.length < 100 || verified < 150
+    ? [`Thin evidence base: only ${sources.length} sources and ${verified} verified facts were found for this sector. Treat every ranking here as low confidence and widen the brief or add primary research.`]
+    : [];
   return {
     generatedAt: new Date().toISOString(), industry: p.industry, geography, briefText: brief, plan,
     segments: segResults, hypotheses: hypResults, companies,
     consumer: { signals: signals.slice(0, 40), kit },
+    mandateNote: offMandate ? `This sector looks to be outside the mandate: ${str(mc?.reason, 240) || 'it has few or no physical-product brands'}. Company scouting was skipped so unrelated names do not appear.` : undefined,
     sources, stats: { queries: queries.length, sources: sources.length, verifiedFacts: verified, rejectedFacts: rejected, elapsedMs: Date.now() - t0 },
     limits: [
+      ...thin,
+      ...fewCompanies,
       'Public web snippets only (about 1,000 characters per source): paywalled reports, filings and full articles were not read.',
       'No survey or interview has been run. The consumer section shows public signals plus a ready fieldwork kit; do not read it as primary findings.',
       `Segment sizes are the median of current, India-scoped figures found; sources often disagree (shown as a range) because they define the category differently. Sizes keep their original currency; size bands for ranking use an indicative ₹${FX_INR_PER_USD_FOR_BANDING}/$ and only for scoring.`,

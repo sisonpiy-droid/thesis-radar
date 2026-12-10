@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseMoney, scoreHypotheses } from '../src/lib/radar/sectorBrief.ts';
+import { normaliseMoney, scaleInQuote, scoreHypotheses } from '../src/lib/radar/sectorBrief.ts';
 
 test('money is normalised in code and refuses nonsense', () => {
   assert.equal(normaliseMoney(83.68, 'billion', 'INR'), 8368); // crore
@@ -28,4 +28,10 @@ test('scores come from verified evidence; thin evidence stays unscored; ranking 
   assert.equal(h2.composite, null); // one item is not enough
   assert.equal(h2.verdict, 'insufficient');
   assert.equal(h2.rank, null);
+});
+
+test('claimed scale must be written in the quote', () => {
+  assert.equal(scaleInQuote('billion', 'market valued at INR 83.68 Bn in FY 2024'), true);
+  assert.equal(scaleInQuote('crore', 'market valued at INR 83.68 Bn in FY 2024'), false);
+  assert.equal(scaleInQuote('none', 'any'), true);
 });
