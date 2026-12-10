@@ -214,6 +214,7 @@ export const READER_TAB_LABELS: Record<string, string> = {
 export const SAUCE_TAB_LABELS: Record<string, string> = {
   home: 'Command Center',
   report: 'Sauce Report',
+  research: 'Deep Research',
   overview: 'Overview',
   fit: 'Fit with Sauce',
   hesitations: 'Four Hesitations',

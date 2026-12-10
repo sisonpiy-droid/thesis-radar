@@ -824,6 +824,9 @@ export interface ThesisDocument {
   v5Telemetry?: PipelineTelemetryV5;
   /** Chief Investment Research Reviewer Quality Gate Audit */
   v5QualityAudit?: ResearchQualityAuditV5;
+
+  /** Deep sector research: segments, tested hypotheses, ranked tailwinds, verified companies, fieldwork kit */
+  sectorBrief?: import('./sectorBrief').SectorBrief;
 }
 
 /* -------------------------------------------------------------------------- */

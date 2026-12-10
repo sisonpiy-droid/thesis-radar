@@ -17,6 +17,7 @@ import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import type { ThesisSummaryCard } from '../HomeWorkspaceView';
 import { SauceBrandMark } from './SauceBrandMark';
+import { SauceResearchView } from './SauceResearchView';
 import { SauceSectorReport } from './SauceSectorReport';
 import { SauceBootSequence, SauceCommandCenter, type GenericSector } from './SauceCommandCenter';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
@@ -41,7 +42,7 @@ const TOYS_TABS = [
 
 const GEN_TABS = [
   { group: 'Workspace', items: [['home', 'Command center']] },
-  { group: 'Thesis', items: [['report', 'Sauce report'], ['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
+  { group: 'Thesis', items: [['report', 'Sauce report'], ['research', 'Deep research'], ['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
   { group: 'Decide', items: [['thesis', 'Tests and kill criteria'], ['market', 'Headroom'], ['decide', 'PLAY scorecard'], ['returns', 'Returns']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
 ] as const;
@@ -294,6 +295,7 @@ export function SauceDeskView({
           </section>
         );
       case 'risks': return <P.Risks />;
+      case 'research': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceResearchView doc={doc} industry={industry} onChanged={onThesesChanged} />;
       case 'report': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceSectorReport doc={doc} industry={industry} />;
       case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
