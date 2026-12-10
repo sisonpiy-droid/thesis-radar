@@ -86,6 +86,8 @@ export interface DashboardKpiMetric {
   deltaLabel?: string | null;
   status: 'healthy' | 'attention' | 'risk' | 'neutral' | 'insufficient_data';
   formulaTooltip: string;
+  /** Optional real-count breakdown rendered as a segmented bar (never synthetic). */
+  segments?: Array<{ key: 'fresh' | 'aging' | 'stale'; label: string; value: number }>;
   drilldown: DashboardDrilldownTarget;
 }
 
@@ -1611,6 +1613,14 @@ export async function getDashboardIntelligence(
             : 'risk',
     formulaTooltip:
       'Share of dated thesis evidenceRegister entries (classified via classifySourceFreshness) and authoritative observed commercial checks (classified via computeObservationFreshness) rated fresh. Returns N/A when 0 dated items exist.',
+    segments:
+      globalDatedTotal > 0
+        ? [
+            { key: 'fresh', label: 'Fresh', value: globalFreshCount },
+            { key: 'aging', label: 'Aging', value: globalAgingCount },
+            { key: 'stale', label: 'Stale', value: globalStaleCount },
+          ]
+        : undefined,
     drilldown: {
       view: 'reader',
       thesisId: selectedThesisId ?? scopedTheses[0]?.id,

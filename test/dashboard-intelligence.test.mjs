@@ -360,6 +360,7 @@ test('D1. Empty Workspace Benchmark Transparency, Zero Fabricated Trends & Hones
   assert.equal(freshnessKpi.value, null, 'Undated evidenceRegister MUST return null freshness, never 0');
   assert.equal(freshnessKpi.displayValue, 'N/A', 'Undated evidenceRegister MUST display "N/A", never "0%"');
   assert.equal(freshnessKpi.status, 'insufficient_data');
+  assert.equal(freshnessKpi.segments, undefined, 'No dated evidence: no segment bar');
   assert.match(freshnessKpi.sublabel, /3 undated source\(s\)/i);
 
   assert.equal(undatedData.portfolio.length, 1);
@@ -703,6 +704,8 @@ test('D2. Strict 3-Gate High-Conviction KPI, All 5 KPI Calculations, Freshness &
   assert.equal(kpiFreshness.displayValue, '67%');
   assert.match(kpiFreshness.sublabel, /4\/6 fresh/);
   assert.match(kpiFreshness.sublabel, /2 stale/);
+  // Segment bar uses the same real counts (never synthetic): 4 fresh, 0 aging, 2 stale
+  assert.deepEqual(kpiFreshness.segments.map((x) => [x.key, x.value]), [['fresh', 4], ['aging', 0], ['stale', 2]]);
 
   // Portfolio per-thesis freshness & staleEvidenceCount
   const row1 = data.portfolio.find((r) => r.id === th1.id);

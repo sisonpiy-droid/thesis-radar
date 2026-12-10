@@ -1,5 +1,6 @@
 'use client';
 
+import { animateNumberCounter } from '@/lib/gsap';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -159,6 +160,58 @@ function kpiStatusDotColor(status: DashboardKpiMetric['status']): string {
     default:
       return '#A6A096';
   }
+}
+
+/** Counts a KPI up to its value once (respects reduced motion via the shared helper). */
+function KpiCountUp({ display }: { display: string }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const m = display.match(/^(\D*)(\d+(?:\.\d+)?)(.*)$/);
+    if (!m || !ref.current) return;
+    const decimals = (m[2].split('.')[1] ?? '').length;
+    return animateNumberCounter(
+      ref.current,
+      Number(m[2]),
+      (v) => `${m[1]}${decimals ? v.toFixed(decimals) : Math.round(v)}${m[3]}`,
+      0.8
+    );
+  }, [display]);
+  return <span ref={ref}>{display}</span>;
+}
+
+const SEGMENT_COLORS: Record<string, string> = { fresh: '#157363', aging: '#B7791F', stale: '#BE123C' };
+
+/** Real-count segmented bar that grows in from the left on mount. */
+function KpiSegmentBar({ segments }: { segments: NonNullable<DashboardKpiMetric['segments']> }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setOn(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const total = segments.reduce((a, x) => a + x.value, 0);
+  if (total <= 0) return null;
+  return (
+    <div
+      className="h-1.5 w-full rounded-full bg-[#EFECE4] overflow-hidden flex"
+      role="img"
+      aria-label={segments.map((x) => `${x.label}: ${x.value}`).join(', ')}
+    >
+      {segments
+        .filter((x) => x.value > 0)
+        .map((x, i) => (
+          <div
+            key={x.key}
+            className="h-full origin-left motion-reduce:transition-none"
+            style={{
+              width: `${(x.value / total) * 100}%`,
+              backgroundColor: SEGMENT_COLORS[x.key],
+              transform: on ? 'scaleX(1)' : 'scaleX(0)',
+              transition: `transform 700ms cubic-bezier(0.22,1,0.36,1) ${i * 90}ms`,
+            }}
+          />
+        ))}
+    </div>
+  );
 }
 
 function kpiDeltaTone(kpi: DashboardKpiMetric): string {
@@ -581,7 +634,7 @@ function DashboardLoadingSkeleton() {
       </div>
 
       {/* 5-Card KPI Strip Skeleton (Reserved min-h-[124px] for zero CLS) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5">
         {Array.from({ length: 5 }).map((_, i) => (
           <div
             key={i}
@@ -1249,7 +1302,7 @@ export function InvestmentIntelligenceDashboard({
       <section aria-label="Investment intelligence key metrics">
         <div
           ref={kpiGridRef}
-          className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5"
+          className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5"
         >
           {data.kpis.map((kpi) => {
             const dotColor = kpiStatusDotColor(kpi.status);
@@ -1291,7 +1344,7 @@ export function InvestmentIntelligenceDashboard({
                       hasNumericValue ? 'text-[#1C1B18]' : 'text-[#7D786F]'
                     }`}
                   >
-                    {hasNumericValue ? kpi.displayValue : 'N/A'}
+                    {hasNumericValue ? <KpiCountUp display={kpi.displayValue} /> : 'N/A'}
                   </span>
                   <ArrowRight
                     className="h-3.5 w-3.5 text-[#8A847A] opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-focus-visible:opacity-100 transition shrink-0"
@@ -1300,6 +1353,7 @@ export function InvestmentIntelligenceDashboard({
                 </div>
 
                 <div className="space-y-1.5 w-full">
+                  {kpi.segments && <KpiSegmentBar segments={kpi.segments} />}
                   <div className="text-[11px] text-[#7D786F] leading-relaxed line-clamp-2">
                     {kpi.sublabel}
                   </div>

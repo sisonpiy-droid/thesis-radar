@@ -44,7 +44,7 @@ export function isReducedMotionPreferred(): boolean {
 
 /** Reactive prefers-reduced-motion hook that responds live to OS/browser media toggles. */
 export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(() => isReducedMotionPreferred());
+  const [reduced, setReduced] = useState<boolean>(true); // server + first client render agree; real value is read in the effect below
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
