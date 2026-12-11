@@ -415,7 +415,7 @@ export const DEALS = [
 
 export const PROOF_PACK = {
   ranOn: '9–10 Dec 2026',
-  method: 'Direct live audits across Meta Ad Library (India), Shopify D2C catalogs, Amazon India BSR & copycat search, Zepto (n=268 SKUs), FirstCry /m/mfg-details/ (n=41), and 74,009 live consumer ratings across 27 SKUs.',
+  method: 'Direct live audits across Meta Ad Library (India), Shopify D2C catalogs, Amazon India BSR & copycat search, Zepto (n=268 SKUs), FirstCry /m/mfg-details/ (n=41), 74,009 live consumer ratings across 27 SKUs, and our primary urban parent survey (n=38, Nov–Dec 2026: 61% cite fast boredom, 50% unsafe/poor quality, 26% same-brand repeat, 47% prefer Made in India).',
   rows: [
     { brand: '#1 Kalakaram (Lead)', ads: '0 active Meta ads (zero paid burn); 105 D2C SKUs (23.4% OOS = working-capital constrained demand).', trends: '100% Amazon <Rs 1,000 (med Rs 649, -12.8% disc); 80% offline (45% Hamleys + 35% GT).', blinkit: '0/3 Quick Commerce — clean immediate onboarding alpha.' },
     { brand: '#2 FundooLabs (Lead)', ads: '0 active Meta ads across FundooLabs & DIYScience; 78% of D2C SKUs sold at full MRP.', trends: '#29 Amazon 1L PVA glue refill (4.3★); BIS 7300113797 & TM #4971908 verified; fix 23% 1–2★ slime cap leaks.', blinkit: 'Live on Blinkit & Zepto; Swiggy Instamart open.' },
@@ -461,7 +461,7 @@ export const RIGHT_TO_WIN = [
 ];
 
 export const TOYS_SOURCES =
-  '220+ Primary Sources Verified Dec 2026: Toys QCO (2021), Gazette S.O. 3417(E) (Jun 2026), BIS Circulars (Dec 2025–Sep 2026), PIB 56th GST Council, DGCI&S HS 9503 00 91, MCA/RoC filings across 8 Indian peers & 12 startups, Brainbees Q2 FY27 NSE Deck, Pidilite SEBI Reg 30, LeapFrog SEC 10-K/14D-9, Spin Master 2025 AR, Live Zepto (n=268), FirstCry OEM trace (n=41), 74,009 live Amazon/FirstCry ratings & live Meta Ad Library audits. Unified FX: US$1 = Rs 92.55.';
+  '220+ Primary Sources Verified Dec 2026: Toys QCO (2021), Gazette S.O. 3417(E) (Jun 2026), BIS Circulars (Dec 2025–Sep 2026), PIB 56th GST Council, DGCI&S HS 9503 00 91, MCA/RoC filings across 8 Indian peers & 12 startups, Brainbees Q2 FY27 NSE Deck, Pidilite SEBI Reg 30, LeapFrog SEC 10-K/14D-9, Spin Master 2025 AR, Live Zepto (n=268), FirstCry OEM trace (n=41), 74,009 live Amazon/FirstCry ratings, primary urban parent survey (n=38, Nov–Dec 2026), and live Meta Ad Library audits. Unified FX: US$1 = Rs 92.55.';
 
 export const TOYS_LIMITS = [
   'Private FY25–26 rupee P&Ls & raw customer repeat cohorts for Kalakaram, FundooLabs, STEMPlay and CocoMoco require Week-1 founder data-room verification.',
