@@ -432,12 +432,12 @@ export function FirstMove() {
   );
 }
 
-/* ------------------------------ V3 panels ------------------------------ */
+/* ------------------------------ Investment Call & Gates ------------------------------ */
 export function V3Update() {
   return (
     <div className="space-y-6">
       <section className={card}>
-        <h2 className={h2}>Version 3: the current call</h2>
+        <h2 className={h2}>Investment Committee Call &amp; 3+2 Shortlist</h2>
         <p className={`${muted} mt-1`}>{V.V3_NOTE}</p>
         <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[36rem]"><thead><tr>{['Company', 'Centre', 'Range', 'Call', 'Why'].map((x) => <th key={x} className={th}>{x}</th>)}</tr></thead>
           <tbody className="divide-y divide-[#B8C2BD]">{V.V3_RANKING.map((r) => (
@@ -447,17 +447,17 @@ export function V3Update() {
         <p className={`${muted} mt-3`}>{V.V3_RANKING_NOTE} Weights: {V.V3_WEIGHTS.map((w) => `${w.label} ${w.w}`).join(', ')}.</p>
       </section>
       <section className={card}>
-        <h2 className={h2}>Conditions to proceed, and when to kill the deal</h2>
+        <h2 className={h2}>Five 100-Day Pre-Cheque Pass Bars &amp; Kill Criteria</h2>
         <div className="mt-3 grid gap-5 md:grid-cols-2">
           <div><h3 className="text-sm font-semibold text-[#17694A]">Proceed only if</h3><ul className="mt-2 space-y-1.5 text-xs">{V.V3_GATES.proceed.map((g) => <li key={g}>+ {g}</li>)}</ul></div>
-          <div><h3 className="text-sm font-semibold text-[#B3261E]">Kill the deal if</h3><ul className="mt-2 space-y-1.5 text-xs">{V.V3_GATES.kill.map((g) => <li key={g}>x {g}</li>)}</ul></div>
+          <div><h3 className="text-sm font-semibold text-[#B3261E]">Kill / Re-Rank if</h3><ul className="mt-2 space-y-1.5 text-xs">{V.V3_GATES.kill.map((g) => <li key={g}>x {g}</li>)}</ul></div>
         </div>
         <p className={`${muted} mt-3`}>{V.V3_GATES.note}</p>
       </section>
       <section className={card}>
-        <h2 className={h2}>What V3 corrected</h2>
-        <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[34rem]"><thead><tr><th className={th}>Was</th><th className={th}>Now</th></tr></thead>
-          <tbody className="divide-y divide-[#B8C2BD]">{V.V3_CORRECTIONS.map((c) => <tr key={c.was}><td className={`${td} line-through text-[#3F4542]`}>{c.was}</td><td className={td}>{c.now}</td></tr>)}</tbody></table></div>
+        <h2 className={h2}>Key Analytical Reconciliations</h2>
+        <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[34rem]"><thead><tr><th className={th}>Topic</th><th className={th}>Verified Finding</th></tr></thead>
+          <tbody className="divide-y divide-[#B8C2BD]">{V.V3_CORRECTIONS.map((c) => <tr key={c.was}><td className={`${td} font-semibold text-[#3F4542]`}>{c.was}</td><td className={td}>{c.now}</td></tr>)}</tbody></table></div>
       </section>
     </div>
   );
@@ -465,14 +465,16 @@ export function V3Update() {
 
 export function V3Returns() {
   const exp = V.V3_SCENARIOS.reduce((a, r) => a + (r.chance / 100) * r.multiple, 0);
+  const downsidePct = V.V3_SCENARIOS.filter((r) => r.multiple <= 1).reduce((a, r) => a + r.chance, 0);
+  const upsidePct = V.V3_SCENARIOS.filter((r) => r.multiple >= 4).reduce((a, r) => a + r.chance, 0);
   return (
     <section className={card}>
-      <h2 className={h2}>Returns: six outcomes for a Rs 5 cr cheque at Rs 60 cr post</h2>
-      <p className={`${muted} mt-1`}>Expected multiple <strong className="text-[#14171A]">{exp.toFixed(1)}x</strong>. Chance of 1.0x or less: 65%. Chance of 5x or more: 15%. Breakout proceeds 103 cr (21x).</p>
+      <h2 className={h2}>Returns: probability-weighted outcomes for a Rs 5 cr cheque at Rs 60 cr post</h2>
+      <p className={`${muted} mt-1`}>Expected multiple <strong className="text-[#14171A]">{exp.toFixed(2)}x</strong>. Chance of 1.0x or less: {downsidePct}%. Chance of 4.5x or more: {upsidePct}%. Rs 1,000 cr breakout proceeds Rs 87.5 cr (17.5x).</p>
       <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[34rem]"><thead><tr>{['Outcome', 'Chance', 'Exit equity', 'Proceeds, cr', 'Multiple', 'Why'].map((x) => <th key={x} className={th}>{x}</th>)}</tr></thead>
         <tbody className="divide-y divide-[#B8C2BD]">{V.V3_SCENARIOS.map((r) => <tr key={r.outcome}><td className={`${td} font-semibold`}>{r.outcome}</td><td className={`${td} font-mono`}>{r.chance}%</td><td className={td}>{r.equity}</td><td className={`${td} font-mono`}>{r.proceeds}</td><td className={`${td} font-mono`}>{r.multiple.toFixed(2)}x</td><td className={td}>{r.why}</td></tr>)}</tbody></table></div>
       <h3 className="mt-4 text-sm font-semibold text-[#14171A]">Entry price sensitivity (expected multiple)</h3>
-      <div className="mt-2 flex flex-wrap gap-2">{V.V3_ENTRY_SENSITIVITY.map((e) => <div key={e.postCr} className="border border-[#B8C2BD] bg-white/60 px-3 py-2 text-xs"><span className="font-mono font-bold text-[#14171A]">{e.multiple}x</span> at {e.postCr} cr post</div>)}</div>
+      <div className="mt-2 flex flex-wrap gap-2">{V.V3_ENTRY_SENSITIVITY.map((e) => <div key={e.postCr} className="border border-[#B8C2BD] bg-white/60 px-3 py-2 text-xs"><span className="font-mono font-bold text-[#14171A]">{e.multiple.toFixed(2)}x</span> at Rs {e.postCr} cr post</div>)}</div>
       <p className={`${muted} mt-3`}>{V.V3_RETURNS_NOTE}</p>
     </section>
   );
@@ -491,6 +493,7 @@ export function V3Market() {
 
 /* ------------------------------ Method (reusable for any industry) ------------------------------ */
 export function Method({ industry }: { industry?: string }) {
+  const funnelMax = Math.max(V.FUNNEL[0]?.in ?? 64, 1);
   return (
     <div className="space-y-6">
       <section className={card}>
@@ -499,12 +502,12 @@ export function Method({ industry }: { industry?: string }) {
         <ol className="mt-3 space-y-2 text-xs text-[#14171A] list-decimal pl-5">{V.METHOD_RULES.map((r) => <li key={r}>{r}</li>)}</ol>
       </section>
       <section className={card}>
-        <h2 className={h2}>The funnel, as run on toys</h2>
+        <h2 className={h2}>The 64 → 5 screening funnel, as run on India toys</h2>
         <div className="mt-3 space-y-3">{V.FUNNEL.map((f) => (
           <div key={f.stage} className="text-xs"><div className="flex justify-between"><strong className="text-[#14171A]">{f.stage}</strong><span className="font-mono text-[#3F4542]">{f.in} in, {f.out} out</span></div>
-            <div className="h-2.5 bg-[#E4EAE7] mt-1"><div className="h-2.5 bg-[#14171A]" style={{ width: `${((f.in - f.out) / 32) * 100}%` }} /></div>
+            <div className="h-2.5 bg-[#E4EAE7] mt-1"><div className="h-2.5 bg-[#14171A]" style={{ width: `${Math.min(100, ((f.in - f.out) / funnelMax) * 100)}%` }} /></div>
             <div className="text-[#14171A] mt-1">{f.rule}</div><div className="text-[#3F4542]">Cut: {f.cut}</div></div>))}</div>
-        <p className={`${muted} mt-3`}>Safe bucket (borderline cuts worth revisiting): {V.SAFE_BUCKET.join(', ')}.</p>
+        <p className={`${muted} mt-3`}>Ranked Bench, Contrast &amp; Opportunities Watchlist: {V.SAFE_BUCKET.join(', ')}.</p>
       </section>
       <section className={card}>
         <h2 className={h2}>Evidence classes</h2>

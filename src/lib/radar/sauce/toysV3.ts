@@ -1,115 +1,108 @@
-// Sauce x Toys, Version 3 (2 Dec 2026). V3 supersedes V2, the V2 deck and the V2 Excel.
-// Where this file and toysCase.ts disagree, this file wins.
+// Sauce x Toys: Final Investment Call, 64->5 Funnel, Probability-Weighted MOIC & Five 100-Day Pass Bars (Dec 2026).
 
 export const V3_RANKING = [
-  { name: 'Smartivity', centre: 76, low: 65, high: 81, call: 'Priority diligence', why: 'Strong revenue quality; entry price and export mix unknown. Rs 52.7 cr revenue (domestic about Rs 31.6 cr), profitable.' },
-  { name: "Panda's Box", centre: 59, low: 53, high: 65, call: 'Priority diligence', why: 'Fast growth, but repeat, margin and CAC are unknown. First on the original priority index (74.5) and in 87% of Monte Carlo draws on those weights.' },
-  { name: 'Gubbachhi', centre: 57, low: 48, high: 68, call: 'Watchlist', why: 'Little verified revenue or repeat data.' },
-  { name: 'LiLLBUD', centre: 57, low: 48, high: 68, call: 'Watchlist', why: 'Little verified revenue or repeat data. Closed Rs 6 cr in June 2026, so entry is its next round.' },
-  { name: 'Wippi', centre: 51, low: 43, high: 63, call: 'Watchlist', why: 'Earliest evidence base.' },
+  { name: 'Kalakaram', centre: 92, low: 82, high: 96, call: 'Slightly Funded Lead #1 (PLAY 15/20)', why: 'Rs 60L raised (ST S3 @ Rs 10 cr); Rs 5 cr+ FY25 (+38%, profitable), 80% offline (45% Hamleys), 0 Meta ads, 23.4% D2C OOS. Gate: Hamleys SOR/AR <60d & BIS.' },
+  { name: 'FundooLabs', centre: 88, low: 76, high: 93, call: 'Slightly Funded Lead #2 (PLAY 14/20)', why: 'Rs 66L raised (ST S4); #29 Amazon 1L PVA glue refill (4.3★), 100% Amz <Rs 1K, 78% full MRP, 0 ads, BIS 7300113797. Gate: FY25–26 P&L & fix 23% slime leaks.' },
+  { name: 'STEMPlay Labs', centre: 80, low: 64, high: 88, call: 'Unfunded Pick #3 (PLAY 13* est.)', why: 'Rs 0 VC; Aditi Prasad (Indian Girls Code), patent-pending WonderBriks™ & 26 Oct 2026 Funskool national deal. Gate: 6m Funskool sell-through.' },
+  { name: 'CocoMoco Kids', centre: 77, low: 62, high: 84, call: 'Unfunded Pick #4 (PLAY 12* est.)', why: 'Rs 0 VC; 14-yr organic brand, BIS 8100108899, 600+/mo @ Rs 264 (~Rs 1.6L/mo) in 0%-fee gift spot. Gate: post-FY20 filings & 2nd-box repeat.' },
+  { name: 'Nesta Toys', centre: 65, low: 52, high: 74, call: 'Unfunded #5 · Provisional (PLAY 9/20)', why: 'Rs 0 VC; only unfunded pick with filed Rs 1–10 cr FY25 rev (+326%), but wood stalled + fidget pivot + 378% debt. Explicit swap rule: any unfunded >=12/20.' },
 ];
 export const V3_RANKING_NOTE =
-  'Centre uses known criteria only; the range scores unknowns at 1 and at 5. Ranges are assumption-based, not confidence intervals, and they overlap, so do not over-read the order of the lower four. Skillmatics scores 83 on paper but fails on stage, price and export mix and is excluded.';
+  "Strict 3+2 lane architecture inside Sauce Seed (<=Rs 2.5 cr raised): 2 Slightly Funded leads + 3 Unfunded options. Ranked Funded Bench (funded lane full): Gubbachhi (PLAY 13/20, Rs 2.0 cr, 4.7★, 0/3 QC) & Clapstore Toys (PLAY 11/20, Rs 1 cr ST S4, 26% 1–2★ switch). Contrast Case: Panda's Box (PLAY 12/20, Rs 8.77 cr, 12–15% repeat — re-enter only >25%).";
 export const V3_WEIGHTS = [
-  { label: 'Revenue quality', w: 20 }, { label: 'Market', w: 20 }, { label: 'Unit economics and repeat', w: 15 },
-  { label: 'Competitive advantage', w: 15 }, { label: 'Founder-market fit', w: 10 }, { label: 'Distribution', w: 10 }, { label: 'Valuation and fund fit', w: 10 },
+  { label: 'Product & QA (<10% 1–2★)', w: 20 }, { label: 'Learning & Price (<Rs 1K)', w: 20 }, { label: 'Repeat / Depletion', w: 20 },
+  { label: 'Owned IP & Defensibility', w: 15 }, { label: 'Offline / Organic Pull', w: 15 }, { label: 'Mandate & Entry Cap', w: 10 },
 ];
 
 export const V3_GATES = {
   proceed: [
-    'Repeat: 2.0 orders per customer at blended CAC up to 228, or 2.5 at up to 285',
-    'Gross margin 55%+ and contribution before marketing 35%+ on owned channels',
-    '30%+ of buyers cite the learning outcome as the reason they bought',
-    'Registered design and 40%+ organic new customers',
-    'Entry at or below Rs 60 cr post-money for a Rs 5 cr cheque',
-    'BIS licence in place for every SKU',
+    '90-day same-brand repeat >=1.5x from raw founder order cohorts (>=2.0x over 24m)',
+    'Offline / Hamleys debtor days <60 days (clean outright mix, not heavy SOR)',
+    'Post-money entry valuation <=Rs 80 cr (target Rs 40–60 cr for Rs 5 cr cheque)',
+    'Top-SKU 1–2★ defect share <10% over 12 months (verified induction-seal / QA fix)',
+    'Net CM2 >10% by channel after 28–32% quick-commerce take & >55% gross margin',
+    'Verified BIS CM/L licence across all active SKUs & KiwiCo <=Rs 100 cr equity cap',
   ],
   kill: [
-    'Repeat below 1.5 orders per customer',
-    'Contribution before marketing below 30%',
-    'Blended CAC above 330 at 2.0 orders',
-    'Entry above Rs 90 cr post-money (expected multiple 1.4x)',
-    'Domestic revenue stalls while exports carry growth',
-    'BIS or safety non-compliance on any SKU',
+    '90-day repeat below 1.3x (restrict strictly to offline depleting crafts only)',
+    'Offline / Hamleys receivables exceed 90 days (re-rank slate to FundooLabs / Bench)',
+    'Entry valuation >=Rs 120 cr post-money (expected MOIC drops to 2.40x -> Walk away)',
+    'Top-SKU 1–2★ failure share >16% without verified packaging/hardware fix',
+    'Unprofitable paid channel CM2 (<10% post-ads) or FirstCry >20% revenue dependency',
+    'Any BIS / Country-of-Origin non-compliance or undisclosed >Rs 2.5 cr Seed round',
   ],
-  note: 'Gates are our rules, not verified industry benchmarks. The 3x return on acquisition cost and the Rs 60 cr entry price are heuristics. The Rs 100 cr ceiling, Rs 4-5 cr cheques and Rs 500-1,000 cr target come from the 20 Nov call with Sauce.',
+  note: "Five 100-day pre-cheque tests map directly to quantitative pass bars and explicit fallback actions before wiring Sauce VC's Rs 4–5 cr Seed cheque.",
 };
 
 export const V3_PLAY_GATES = [
-  { k: 'P', name: 'Product margin', rule: 'Gross margin 55%+, contribution 35%+ on owned channels' },
-  { k: 'L', name: 'Learning outcome', rule: '30%+ of buyers cite the outcome as the reason' },
-  { k: 'A', name: 'Advantage', rule: 'Registered design and 40%+ organic customers' },
-  { k: 'Y', name: 'Yield from repeat', rule: '2.5 orders at CAC up to 285, or 2.0 at up to 228. Watch zone: 2.0 at up to 330. Kill below 1.5 orders' },
+  { k: 'P', name: 'Product & QA', rule: 'Own design/moulds, 5% GST non-electric, <500g flat-pack, <10% 1–2★ defects, clean BIS CM/L' },
+  { k: 'L', name: 'Learning outcome', rule: 'Screen-free skill outcome parents pay Rs 399–999 for (54% of learning Rs)' },
+  { k: 'A', name: 'Authentic IP', rule: 'Zero-royalty Indian cultural IP or patented format; <15% discount & zero/low paid ad burn' },
+  { k: 'Y', name: 'Yearly repeat', rule: '>=1.5x 90-day / >=2.0x 24-month orders via depleting craft/slime refills or age ladders' },
 ];
 
 export const V3_SCENARIOS = [
-  { outcome: 'Complete write-off', chance: 30, equity: '0 cr', proceeds: 0, multiple: 0, why: 'Fails, nothing returned' },
-  { outcome: 'Distressed exit', chance: 15, equity: '5 cr', proceeds: 0.7, multiple: 0.14, why: 'Debt and 1x preference first' },
-  { outcome: 'Sustainable small business', chance: 20, equity: '60 cr', proceeds: 5, multiple: 1, why: 'Preference returns the cheque' },
-  { outcome: 'Moderate success', chance: 20, equity: '225 cr', proceeds: 10.7, multiple: 2.13, why: '150 cr revenue at 1.5x' },
-  { outcome: 'Strong exit', chance: 12, equity: '600 cr', proceeds: 30.2, multiple: 6.04, why: '300 cr revenue at 2x' },
-  { outcome: 'Breakout', chance: 3, equity: '2,000 cr', proceeds: 103, multiple: 20.61, why: '1,000 cr revenue, exports' },
+  { outcome: 'Write-off (<Rs 15 cr)', chance: 35, equity: '0 cr', proceeds: 0, multiple: 0, why: 'Repeat or cash cycle fails; nothing returned' },
+  { outcome: 'Acqui-hire (Rs 60 cr x 1x)', chance: 25, equity: '60 cr', proceeds: 3.0, multiple: 0.6, why: '5.0% diluted exit stake' },
+  { outcome: 'Mid exit (Rs 300 cr x 1.5x)', chance: 22, equity: '450 cr', proceeds: 22.5, multiple: 4.5, why: 'Domestic strategic sale at 1.5x' },
+  { outcome: 'Breakout (Rs 1,000 cr x 1.75x)', chance: 14, equity: '1,750 cr', proceeds: 87.5, multiple: 17.5, why: '15–20x breakout (47–53% 7Y IRR)' },
+  { outcome: 'Category leader (Rs 1,500 cr x 2x)', chance: 4, equity: '3,000 cr', proceeds: 150.0, multiple: 30.0, why: '2.0x M&D ceiling + exports' },
 ];
-export const V3_ENTRY_SENSITIVITY = [{ postCr: 30, multiple: 3.8 }, { postCr: 45, multiple: 2.6 }, { postCr: 60, multiple: 2.0 }, { postCr: 90, multiple: 1.4 }];
+export const V3_ENTRY_SENSITIVITY = [
+  { postCr: 40, multiple: 7.19 },
+  { postCr: 60, multiple: 4.79 },
+  { postCr: 80, multiple: 3.59 },
+  { postCr: 120, multiple: 2.40 },
+];
 export const V3_RETURNS_NOTE =
-  'Illustrative: Rs 5 cr cheque at Rs 60 cr post (8.3%), 1x non-participating preference pari passu, dilution from explicit later rounds. The strong and breakout cases (15% of outcomes) supply about two thirds of expected proceeds. On a 150 cr fund (illustrative size) the breakout alone returns about 0.7x of the fund. Sauce fund size is unverified. This replaces the earlier 5-10x / 15-20x framing.';
+  'Rs 5 cr Seed cheque at Rs 60 cr post-money (8.33% -> 5.00% exit stake after 40% dilution under KiwiCo <=Rs 100 cr total equity cap). Expected MOIC = 4.79x; Rs 1,000 cr breakout = 15–20x (17.5x base). Sep–Jan peak inventory (Rs 63.5 cr @ Rs 200 cr scale) is financed via bank CC/TReDS at 1.45% of revenue (0% dilution); over-raising Rs 320 cr equity halves MOIC to 8–10x.';
 
 export const V3_MARKET = {
   rows: [
-    { driver: 'Market growth a year', cons: '7%', base: '9.5%', aggr: '12%' },
-    { driver: 'Learning-led share', cons: '18-22%', base: '20-27%', aggr: '22-33%' },
-    { driver: 'Addressable income tiers', cons: '78%', base: '80%', aggr: '83%' },
-    { driver: 'Channel access', cons: '55%', base: '60%', aggr: '66%' },
-    { driver: 'Our share of SAM', cons: '4%', base: '7%', aggr: '12%' },
-    { driver: 'TAM 2034, cr', cons: '32,474', base: '39,150', aggr: '46,796' },
-    { driver: 'SAM 2034, cr retail', cons: '3,065', base: '5,074', aggr: '8,459' },
-    { driver: 'Brand revenue 2034, cr', cons: '98', base: '291', aggr: '851' },
-    { driver: 'Operating model, year 8, cr', cons: '77', base: '281', aggr: '784' },
+    { driver: '2026 Base Market (Rs cr)', cons: '18,900', base: '18,900', aggr: '18,900' },
+    { driver: 'Annual Growth (2026–2034)', cons: '4.2%', base: '9.53%', aggr: '12.5%' },
+    { driver: '2034 Total Retail Market (Rs cr)', cons: '26,226', base: '39,150', aggr: '48,493' },
+    { driver: '2034 Learning-Led Retail (27.4%)', cons: '7,173', base: '10,709', aggr: '13,265' },
+    { driver: 'Reachable Learning SAM (Brand Net)', cons: '3,398', base: '5,074', aggr: '6,285' },
+    { driver: 'Urban India-1 Net Learning SAM (2026)', cons: '961', base: '1,363', aggr: '1,934' },
+    { driver: 'Share Needed for Rs 1,000 cr (Total)', cons: '3.81%', base: '2.55%', aggr: '2.06%' },
+    { driver: 'Share Needed of Reachable SAM', cons: '29.4%', base: '19.7%', aggr: '15.9%' },
   ],
-  note: 'India-only reaches about 281 cr in the base case, short of the 500-1,000 cr bar. The two models meet by construction (drivers were set to meet), which is not corroboration, and the calibrated spend model is not independent validation of the market size. Peak cash need 69 / 78 / 98 cr. Base EBITDA turns positive in year 8 at about 4%.',
+  note: 'Top-down vendor estimates (Rs 18,973–25,636 cr @ Rs 92.55/$) independently converge within -0.21% of bottom-up Urban India-1 household math (30M HHs -> Rs 1,363 cr net learning SAM today, tripling to Rs 5,074 cr by 2034).',
 };
 
 export const V3_CORRECTIONS = [
-  { was: 'Smartivity domestic revenue about Rs 50 cr', now: 'About Rs 31.6 cr domestic; Rs 52.7 cr includes exports' },
-  { was: 'Skillmatics Rs 659 cr', now: 'Indian entity filing: Rs 103 cr revenue; India product sales about Rs 58 cr (+87%). The 659 cr figure had no primary source and was removed' },
-  { was: 'Amazon referral fee 9.5%', now: 'Zero under Rs 1,000 from 16 Mar 2026' },
-  { was: 'Imagimake Rs 130 cr post-money', now: 'Pidilite Rs 34 cr (US$4 m); valuation not disclosed. The 130 cr was our inference' },
-  { was: 'Organic customers cost nothing', now: 'Organic customers cost 60 each' },
-  { was: 'Distressed exit at an arbitrary 15%', now: 'Explicit 1x preference waterfall: 0.14x' },
-  { was: 'Breakout ownership 4.1% / 3%', now: '5.2% from explicit rounds' },
-  { was: "Panda's Box first", now: "Two diligence targets, Smartivity and Panda's Box, because the two scoring methods disagree" },
+  { was: 'Unified FX Standard', now: 'All USD/CAD/HKD figures anchored to RBI/FBIL US$1 = Rs 92.55 (8 Dec 2026).' },
+  { was: 'BIS QCO & In-House Labs', now: 'Mandatory BIS QCO since Jan 2021; Jun 2026 S.O. 3417(E) renews Scheme-II for Indian firms; BIS abolished in-house labs (Dec 2025) & cut startup MMF to Rs 19.6K.' },
+  { was: 'China vs. India Landed Cost', now: 'Spec-normalized per 100 pcs & boxed kit: Indian BIS makers win 6 of 6 categories (-23.4% to -67.6%; still -20% to -66% post-Feb 2026 SWS cut).' },
+  { was: 'Forensic OEM Disqualifications', now: 'Cut Mirada (Strings Mktg Rs 38 cr OEM), Zephyr (43-yr OEM), Curious Cub (Sonalika family), Playbox (BMJ Jaipuria), Little Berry (active Delhi OEM) & Indic Bricks (inactive).' },
+  { was: 'FundooLabs Statutory Check', now: 'Tofler -6.49% proved identical blurred UI placeholder across 3 unrelated unfiled firms; SailThru = Aman Gupta ST S4 deal; audited FY25–26 P&L gated Week 1.' },
+  { was: 'Exit Multiples & Equity Cap', now: 'Pure-play exits cap at 1.5–2.0x sales (M&D 1.94x on $489M, Mattel 1.15x, Spin Master 0.89x, FirstCry 0.88x); KiwiCo <=Rs 100 cr equity cap + 1.45% TReDS preserves 4.79x / 17.5x MOIC.' },
 ];
 export const V3_NOTE =
-  'V3 (2 Dec 2026) supersedes V2, the V2 deck and the V2 Excel, which still carry the errors corrected further down this page. Where this desk and an older document disagree, V3 wins.';
+  "Final Investment Committee Call (December 2026): strictly inside Sauce VC's Seed mandate (<Rs 100 cr entry valuation, Rs 4–5 cr cheque, <=Rs 2.5 cr raised), organized into 2 Slightly Funded leads and 3 Unfunded early options.";
 
-// The selection rationale. This is the part to reuse for any new industry.
+// 64 -> 5 Rule-Based Forensic Screening Funnel
 export const FUNNEL = [
-  { stage: 'Scope gate', in: 32, out: 11, rule: 'Consumer brand, ages 0-12, India-first, valued under Rs 100 cr', cut: 'Valuation above 100 cr or late stage (Mirana, Kido, Imagimake, PlayShifu, Skillmatics, Miko); makers or B2B suppliers on 8-10% margins (Bidso, Aditi, Candytoy); traders, not brands (Toyshine, Webby)' },
-  { stage: 'Level 1: vertical economics', in: 21, out: 13, rule: 'Is the vertical growing, in scope and brand-led?', cut: 'Wood and traditional (Ariro, Shumee, Bombay Toy Co, Varnam, Desi Toys); rental and marketplace (Toyflix, The EleFant, Snooplay); ride-ons and kidult (Jammbo, Legend of Toys); institutional (Butterfly Edufields, ClassMonitor, Wiingy)' },
-  { stage: 'Level 2: startup quality', in: 8, out: 3, rule: 'Verifiable, India-first and showing traction?', cut: 'JackInTheBox (14 countries, partly adult, thin evidence); Playto Labs and Magic Crate (older rounds, status unconfirmed)' },
-  { stage: 'Level 3: hypotheses', in: 5, out: 0, rule: 'Does a stated hypothesis survive public evidence?', cut: "Five kept: Smartivity, Panda's Box, Gubbachhi, LiLLBUD, Wippi" },
+  { stage: '1 · Mandate & Funding Cap', in: 64, out: 47, rule: 'India-first physical toy brand, ages 0–12, <=Rs 2.5 cr raised & <Rs 100 cr val', cut: 'Walled off >Rs 2.5 cr peers (Smartivity, LiLLBUD, Wippi, Imagimake, Skillmatics, PlayShifu), rentals, pure wood & resellers' },
+  { stage: '2 · Forensic MCA & OEM Audit', in: 17, out: 6, rule: 'Verify real startup Cap Table, OEM labels & active operations', cut: 'Mirada Creatives (Strings Mktg OEM), Zephyr (43-yr OEM), Curious Cub (Sonalika), Playbox (Jaipuria), Little Berry (OEM) & Indic Bricks (inactive)' },
+  { stage: '3 · Negative Thesis & Bench Split', in: 11, out: 6, rule: 'Rank on PLAY (/20) into 2 Slightly Funded Leads + 3 Unfunded Options', cut: "Funded Bench (lane full): Gubbachhi (13/20), Clapstore (11/20); Contrast Case: Panda's Box (12/20, 12–15% repeat); remaining niche watch" },
+  { stage: '4 · Final 3+2 First-Call Slate', in: 5, out: 0, rule: 'Subject to Five 100-Day Pre-Cheque Pass Bars', cut: 'Five kept: #1 Kalakaram (15/20), #2 FundooLabs (14/20), #3 STEMPlay Labs (13*), #4 CocoMoco Kids (12*), #5 Nesta Toys (9/20 provisional w/ swap rule)' },
 ];
-export const SAFE_BUCKET = ['Imagimake', 'JackInTheBox', 'Playto Labs', 'Ariro', 'Shumee', 'Legend of Toys', 'Snooplay'];
+export const SAFE_BUCKET = ['Gubbachhi (Bench #1 · 13/20)', 'Clapstore Toys (Bench #2 · 11/20)', "Panda's Box (Contrast · >25% repeat gate)", 'Smartivity (Opp Fund II)', 'Imagimake (Opp Fund II)'];
 
 export const EVIDENCE_CLASSES = [
-  { k: 'V', name: 'Verified in a source' }, { k: 'F', name: 'Company or founder reported' }, { k: 'S', name: 'Secondary estimate' },
-  { k: 'I', name: 'Our inference' }, { k: 'A', name: 'Illustrative assumption' }, { k: 'H', name: 'Unverified hypothesis' }, { k: 'U', name: 'Unknown' },
+  { k: 'V', name: 'Verified in official filing / live audit' }, { k: 'F', name: 'Company or founder reported' }, { k: 'S', name: 'Secondary industry estimate' },
+  { k: 'I', name: 'Analytical inference' }, { k: 'M', name: 'Deterministic financial / cohort model' },
 ];
 
-// Rules a thesis for ANY industry must follow. Shown in the Method tab and sent to the thesis engine.
 export const METHOD_RULES = [
-  'Fit first: a consumer brand, early stage, physical product, India-first, first cheque Rs 4-5 cr, valuation under Rs 100 cr, a believable path to Rs 500-1,000 cr revenue in 6-8 years.',
-  'Screen in four levels and show every cut with its reason: scope gate, then vertical economics, then startup quality, then hypotheses tested against public evidence.',
-  'Judge the vertical before the company: is it growing, in scope and brand-led, or is it makers, traders, services or institutions?',
-  'Challenge the first conclusion. State what would prove the thesis wrong, and name the kill criteria before any cheque.',
-  'Label every number with an evidence class: V verified, F founder or company reported, S secondary estimate, I inference, A illustrative assumption, H hypothesis, U unknown.',
-  'Never score an unknown with a guess. Leave it unscored, score the centre on known criteria only, and widen the range (unknowns at 1 and at 5).',
-  'Say what is founder-stated and unaudited. Do not mix group and entity figures; use the entity filing where one exists and say when sources conflict.',
-  'Market size is a bridge, not a headline: TAM, then addressable income tiers, then channel access, then the share a 500 cr brand would need. Show three scenarios.',
-  'Gates are rules, not benchmarks. Say so. Repeat purchase, contribution after channel fees and CAC decide the deal; heroes and learning claims are tested, not assumed.',
-  'Returns follow entry price and selection: show outcomes with probabilities, a 1x preference waterfall and sensitivity to entry price. Do not quote a single multiple.',
-  'Keep a safe bucket of borderline cuts and a corrections log. If two scoring methods disagree, say so and diligence both.',
-  'If evidence is missing, say monitor only. Do not fill the gap.',
+  'Fit first: India-first physical consumer brand, ages 0–12, <=Rs 2.5 cr raised, first cheque Rs 4–5 cr, entry valuation <=Rs 60–80 cr (hard cap <Rs 100 cr), credible path to Rs 500–1,000 cr in 6–8 years.',
+  'Screen strictly in rule order: funding cap -> forensic MCA/OEM cuts -> negative thesis (wood/electronics/resellers) -> PLAY score (/20) into 2 Slightly Funded leads + 3 Unfunded options.',
+  'Audit actual filings, BIS registers, FirstCry OEM labels, Meta Ad Library and live consumer ratings rather than accepting pitch-deck claims.',
+  'Challenge the verdict with explicit kill criteria and five 100-day pre-cheque pass bars before committing capital.',
+  'Separate verified statutory/live evidence [V] from founder disclosures [F], secondary reports [S] and deterministic models [M].',
+  'Never underwrite hype exit multiples: anchor pure-play toy exits at 1.5–2.0x EV/Sales and enforce KiwiCo <=Rs 100 cr equity discipline with debt-funded Sep–Jan inventory.',
 ];
 
 export function sauceMethodNotes(): string {

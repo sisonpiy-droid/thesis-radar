@@ -16,12 +16,12 @@ export function animateStaggerEntrance(
     if (!targets.length) return;
     gsap.fromTo(
       targets,
-      { opacity: 0, y: opts?.y ?? 14 },
+      { opacity: 0.94, y: opts?.y ?? 6 },
       {
         opacity: 1,
         y: 0,
-        duration: opts?.duration ?? 0.45,
-        stagger: opts?.stagger ?? 0.055,
+        duration: opts?.duration ?? 0.22,
+        stagger: opts?.stagger ?? 0.02,
         ease: 'power2.out',
         clearProps: 'transform,opacity',
       }

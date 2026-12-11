@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
@@ -163,6 +163,15 @@ const DEFAULT_CHECKLIST: LaunchChecklistProgress = {
   movedDeal: false,
 };
 
+function SearchParamsObserver({ onChange }: { onChange: (qs: string) => void }) {
+  const sp = useSearchParams();
+  const str = sp ? sp.toString() : '';
+  useEffect(() => {
+    onChange(str);
+  }, [str, onChange]);
+  return null;
+}
+
 export function ThesisRadarApp({
   evalReport,
   initialDiscovery = null,
@@ -170,12 +179,18 @@ export function ThesisRadarApp({
 }: ThesisRadarAppProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const [searchStr, setSearchStr] = useState<string>('');
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const qs = window.location.search.replace(/^\?/, '');
+      if (qs) setSearchStr(qs);
+    }
+  }, [pathname]);
 
   // Canonical URL-driven navigation state (survives refresh, direct links & browser Back/Forward)
   const parsedRoute = useMemo(
-    () => parseAppRoute(pathname || '/', searchParams),
-    [pathname, searchParams]
+    () => parseAppRoute(pathname || '/', searchStr ? new URLSearchParams(searchStr) : null),
+    [pathname, searchStr]
   );
   const activeView: ActiveView = parsedRoute.view;
   const libraryMode: LibraryMode = parsedRoute.libraryMode;
@@ -354,13 +369,17 @@ export function ThesisRadarApp({
 
   const syncRuntimeHealthAndOrg = useCallback(async () => {
     try {
-      const [meRes, healthRes, runsRes] = await Promise.all([
+      const [meRes, healthRes] = await Promise.all([
         fetch('/api/auth/me', { cache: 'no-store' }).catch(() => null),
         fetch('/api/health', { cache: 'no-store' }).catch(() => null),
-        fetch('/api/control-plane/runs', { cache: 'no-store' }).catch(() => null),
       ]);
       const me = meRes?.ok ? await meRes.json().catch(() => null) : null;
       const health = healthRes?.ok ? await healthRes.json().catch(() => null) : null;
+      const canReadRuns =
+        Boolean(me?.principal?.authenticated) && me?.principal?.authMethod !== 'anonymous';
+      const runsRes = canReadRuns
+        ? await fetch('/api/control-plane/runs', { cache: 'no-store' }).catch(() => null)
+        : null;
       const runs = runsRes?.ok ? await runsRes.json().catch(() => null) : null;
 
       if (me?.principal) {
@@ -840,9 +859,8 @@ export function ThesisRadarApp({
     const currentWs =
       savedWorkspaces.find((w) => w.id === savedActiveId) ?? savedWorkspaces[0];
 
-    // Only run silent mount scan if user customized workspaces away from SSR default
+    // Only run silent mount scan if user customized workspaces away from default starter state
     const isDefaultInitial =
-      Boolean(initialDiscovery) &&
       currentWs.id === 'ws-primary-workspace' &&
       currentWs.candidates.length === STARTER_CANDIDATES.length &&
       currentWs.mandate.mandateTitle === DEFAULT_MANDATE.mandateTitle;
@@ -1816,6 +1834,9 @@ export function ThesisRadarApp({
 
   return (
     <div className="min-h-screen flex bg-[#F5F2EB] text-[#1C1B18] overflow-x-clip">
+      <Suspense fallback={null}>
+        <SearchParamsObserver onChange={setSearchStr} />
+      </Suspense>
       {/* Collapsible Institutional Left Navigation Shell + Mobile Drawer */}
       <AppSidebar
         collapsed={sidebarCollapsed}

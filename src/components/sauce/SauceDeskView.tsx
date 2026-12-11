@@ -418,7 +418,7 @@ export function SauceDeskView({
               className="min-w-0 flex-1 rounded-lg border border-[#E2DFD7] bg-white px-2 py-1 text-xs text-[#111318] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#2B0D2C]"
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
-              placeholder="e.g. Kids' apparel"
+              placeholder="e.g. Kids wear"
             />
             <button
               className="rounded-lg bg-[#2B0D2C] hover:bg-[#3F1441] text-white px-2.5 py-1 text-xs font-medium transition"
@@ -433,7 +433,7 @@ export function SauceDeskView({
         <p className="text-xs font-mono text-[#52525B]">Custom sector active: {industry}</p>
       )}
 
-      <div className="sauce-desk-grid grid gap-6 lg:grid-cols-[14rem_1fr]">
+      <div className="sauce-desk-grid grid gap-6 lg:grid-cols-[14rem_1fr] pb-24">
         <nav aria-label="Thesis sections" className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-4 lg:sticky lg:top-20 self-start">
           {tabs.map((g) => (
             <div key={g.group}>

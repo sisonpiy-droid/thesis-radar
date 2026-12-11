@@ -227,7 +227,7 @@ export const SAUCE_TAB_LABELS: Record<string, string> = {
   gtm: 'Go-to-Market',
   pipeline: '21-Startup Screen',
   proof: 'Proof & Right to Win',
-  v3: 'V3 Call & Gates',
+  v3: 'Investment Call & Gates',
   decide: 'PLAY Scorecard',
   returns: 'Returns & Exit',
   risks: 'Risks & Limits',

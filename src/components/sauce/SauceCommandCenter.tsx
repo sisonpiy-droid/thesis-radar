@@ -5,8 +5,8 @@
 // No invented figures: thresholds shown in the funnel are labelled as view filters.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Circle, Pencil, Printer, SlidersHorizontal, Star, X } from 'lucide-react';
-import { animateNumberCounter, animateStaggerEntrance, prefersReducedMotion } from '@/lib/gsap';
+import { ArrowUpRight, Pencil, Printer, SlidersHorizontal, Star, X } from 'lucide-react';
+import { animateNumberCounter, animateStaggerEntrance } from '@/lib/gsap';
 import { SAUCE_MANDATE, SCREEN_CRITERIA, defaultWeights, weightedScore, type CriterionKey } from '@/lib/radar/sauce/lens';
 import { TOY_STARTUPS, type Segment } from '@/lib/radar/sauce/toysCase';
 import type { SauceWorkspace } from '@/lib/radar/sauce/workspace';
@@ -65,80 +65,15 @@ function Grow({ children, delay = 0, className = '' }: { children: React.ReactNo
 
 function CountUp({ value, suffix = '', decimals = 0 }: { value: number; suffix?: string; decimals?: number }) {
   const ref = useRef<HTMLSpanElement | null>(null);
-  useEffect(() => animateNumberCounter(ref.current, value, (v) => `${v.toFixed(decimals)}${suffix}`, 0.9), [value, suffix, decimals]);
+  useEffect(() => animateNumberCounter(ref.current, value, (v) => `${v.toFixed(decimals)}${suffix}`, 0.32), [value, suffix, decimals]);
   return <span ref={ref}>{value.toFixed(decimals)}{suffix}</span>;
 }
 
 /* ------------------------------ Boot sequence ------------------------------ */
 
-const BOOT_KEY = 'sauce-vc-boot-v1';
-
-/** Full-screen branded load shown once per browser session when the Sauce workspace opens. */
+/** Instant desk readiness — removes multi-second blocking splash overlay. */
 export function SauceBootSequence() {
-  const [show, setShow] = useState(false);
-  const [step, setStep] = useState(0);
-  const [leaving, setLeaving] = useState(false);
-
-  const steps = useMemo(
-    () => [
-      `Mandate loaded: ₹${SAUCE_MANDATE.firstChequeCr[0]}–${SAUCE_MANDATE.firstChequeCr[1]} cr cheques, under ₹${SAUCE_MANDATE.valuationCapCr} cr`,
-      `PLAY rubric synced: 6 tests, hard gates armed`,
-      `Screen indexed: ${TOY_STARTUPS.length} startups, ${SCREEN_CRITERIA.length} weighted criteria`,
-      'Workspace ready',
-    ],
-    []
-  );
-
-  useEffect(() => {
-    if (prefersReducedMotion() || window.sessionStorage.getItem(BOOT_KEY)) return;
-    window.sessionStorage.setItem(BOOT_KEY, '1');
-    setShow(true);
-    const timers = [
-      ...steps.map((_, i) => window.setTimeout(() => setStep(i + 1), 450 + i * 520)),
-      window.setTimeout(() => setLeaving(true), 450 + steps.length * 520 + 350),
-      window.setTimeout(() => setShow(false), 450 + steps.length * 520 + 350 + 520),
-    ];
-    return () => timers.forEach(window.clearTimeout);
-  }, [steps]);
-
-  if (!show) return null;
-  const pct = Math.round((step / steps.length) * 100);
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label="Loading Sauce VC workspace"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#140715] text-white"
-      style={{ opacity: leaving ? 0 : 1, transform: leaving ? 'scale(1.015)' : 'none', transition: 'opacity 520ms ease, transform 520ms ease', pointerEvents: leaving ? 'none' : 'auto' }}
-    >
-      <div aria-hidden="true" className="absolute inset-0 opacity-[0.16]" style={{ backgroundImage: 'radial-gradient(circle at 50% 38%, #D93A0F 0, transparent 46%)' }} />
-      <div className="relative w-full max-w-md px-8">
-        <div className="sauce-card-enter"><SauceBrandMark tone="light" height={30} /></div>
-        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-white/50">Investment Desk · Fund Workspace</div>
-
-        <ul className="mt-9 space-y-3.5">
-          {steps.map((s, i) => {
-            const done = step > i;
-            const active = step === i;
-            return (
-              <li key={s} className="flex items-start gap-3 text-[13px]" style={{ opacity: done || active ? 1 : 0.28, transition: 'opacity 300ms' }}>
-                {done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" /> : <Circle className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-[#F97316] animate-pulse' : 'text-white/40'}`} />}
-                <span className={done ? 'text-white' : 'text-white/70'}>{s}</span>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="mt-9 h-[3px] w-full overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-[#F97316]" style={{ width: `${pct}%`, transition: 'width 520ms cubic-bezier(0.22,1,0.36,1)' }} />
-        </div>
-        <div className="mt-2 flex justify-between font-mono text-[10px] text-white/45 tabular-nums">
-          <span>Sauce.vc</span>
-          <span>{pct}%</span>
-        </div>
-      </div>
-    </div>
-  );
+  return null;
 }
 
 /** Animated 0-100 gauge; the arc draws in once on mount. */

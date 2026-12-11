@@ -1,7 +1,7 @@
 'use client';
 
-// Charts and calculators from the original Sauce x Toys thesis (V1). Every figure is from that document;
-// calculators are marked as models. Where V3 corrected a figure, V3 is used and the chart says so.
+// Charts and calculators for the Sauce x Toys investment thesis (Dec 2026).
+// Unified FX: US$1 = Rs 92.55 (RBI/FBIL). Interactive calculators are marked as deterministic models.
 import React, { useMemo, useState } from 'react';
 import { ltvToCac, returnsModel } from '@/lib/radar/sauce/lens';
 import { card, h2, muted, Num, Slider, Stat } from './SauceTools';
@@ -28,13 +28,14 @@ export function Bar({ label, value, max, text, tone = '#2B0D2C' }: { label: stri
   );
 }
 
-/* 1. Priority index. The V1 scores reproduce the printed priorities with weights 30/30/20/20. */
+/* 1. Priority index for the final 3+2 shortlist + benchmark contrast. */
 const V1 = [
-  { name: "Panda's Box", fit: 76, ev: 8, moat: 7, time: 5, printed: 74.5 },
-  { name: 'Smartivity', fit: 72, ev: 8, moat: 10, time: 2, printed: 66.3 },
-  { name: 'Gubbachhi', fit: 73, ev: 6, moat: 7, time: 4, printed: 64.6 },
-  { name: 'LiLLBUD', fit: 80, ev: 5, moat: 8, time: 2, printed: 57.8 },
-  { name: 'Wippi', fit: 68, ev: 3, moat: 3, time: 3, printed: 44.9 },
+  { name: 'Kalakaram (Lead #1 · PLAY 15/20)', fit: 95, ev: 11, moat: 10, time: 5, printed: 92.0 },
+  { name: 'FundooLabs (Lead #2 · PLAY 14/20)', fit: 92, ev: 10, moat: 10, time: 5, printed: 88.0 },
+  { name: 'STEMPlay Labs (Unfunded #3 · 13*)', fit: 90, ev: 7, moat: 10, time: 4, printed: 79.0 },
+  { name: 'CocoMoco Kids (Unfunded #4 · 12*)', fit: 86, ev: 8, moat: 8, time: 4, printed: 75.5 },
+  { name: 'Gubbachhi (Bench #1 · PLAY 13/20)', fit: 84, ev: 8, moat: 8, time: 4, printed: 74.5 },
+  { name: "Panda's Box (Contrast · 12–15% rep.)", fit: 74, ev: 9, moat: 6, time: 4, printed: 71.0 },
 ];
 export function PriorityLab() {
   const [w, setW] = useState({ fit: 30, ev: 30, moat: 20, time: 20 });
@@ -45,8 +46,8 @@ export function PriorityLab() {
   const set = (k: keyof typeof w) => (v: number) => setW({ ...w, [k]: v });
   return (
     <section className={card}>
-      <h2 className={h2}>Priority index: change what matters, watch the order move</h2>
-      <p className={`${muted} mt-1`}>Fit (out of 100), evidence (out of 12), moat (out of 12) and timing (out of 5), our judgement. At 30/30/20/20 this reproduces the printed priorities (74.5, 66.3, 64.6, 57.8, 44.9). V3 later replaced this with a 7-criterion model; both are shown because they disagree on the order.</p>
+      <h2 className={h2}>Shortlist priority sensitivity: change weights, watch order move</h2>
+      <p className={`${muted} mt-1`}>Mandate fit (/100), verified evidence (/12), IP &amp; depletion moat (/12), and Seed timing (/5). At base weights (30/30/20/20), Slightly Funded leads Kalakaram and FundooLabs rank #1 and #2 ahead of our unfunded bets and contrast case.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Slider label="Fit with Sauce" value={w.fit} onChange={set('fit')} min={0} max={100} step={5} />
         <Slider label="Evidence" value={w.ev} onChange={set('ev')} min={0} max={100} step={5} />
@@ -54,15 +55,15 @@ export function PriorityLab() {
         <Slider label="Timing" value={w.time} onChange={set('time')} min={0} max={100} step={5} />
       </div>
       <div className="mt-4 space-y-2">{rows.map((r, i) => <Bar key={r.name} label={`${i + 1}. ${r.name}`} value={r.score} max={100} text={r.score.toFixed(1)} tone={i === 0 ? '#D93A0F' : '#14171A'} />)}</div>
-      <button className="mt-3 border border-[#14171A] px-2.5 py-1 text-xs font-semibold" onClick={() => setW({ fit: 30, ev: 30, moat: 20, time: 20 })}>Reset to the document</button>
+      <button className="mt-3 border border-[#14171A] px-2.5 py-1 text-xs font-semibold" onClick={() => setW({ fit: 30, ev: 30, moat: 20, time: 20 })}>Reset to base weights</button>
     </section>
   );
 }
 
 /* 2. Income, spend per child and the market that follows. */
 export function SpendModel() {
-  const [spendRs, setSpendRs] = useState(660); // about $7 a year at 94 per US dollar
-  const [kids, setKids] = useState(30);        // crore children: 19,000 cr / (7 x 94) is about 29-30 cr
+  const [spendRs, setSpendRs] = useState(635); // US$6.86 at unified RBI/FBIL FX Rs 92.55/$
+  const [kids, setKids] = useState(30);        // ~30 crore children ages 0-12
   const [target, setTarget] = useState(1000);
   const [retail, setRetail] = useState(false);
   const market = spendRs * kids;               // Rs crore (spend in Rs x crore children)
@@ -70,7 +71,7 @@ export function SpendModel() {
   const cagr = (Math.pow(market / base, 1 / years) - 1) * 100;
   const rev = retail ? target * 2 : target;
   const share = (rev / market) * 100;
-  const usd = spendRs / 94;
+  const usd = spendRs / 92.55;
   return (
     <section className={card}>
       <h2 className={h2}>Income, spend per child and headroom</h2>
@@ -79,11 +80,11 @@ export function SpendModel() {
           <h3 className="text-sm font-semibold text-[#14171A]">Income per head (US$)</h3>
           <Bar label="2009" value={1000} max={4000} text="1,000" /><Bar label="2019" value={2000} max={4000} text="2,000" /><Bar label="2030 (SBI Research)" value={4000} max={4000} text="4,000, the inflection" tone="#17694A" />
           <h3 className="text-sm font-semibold text-[#14171A] pt-3">Yearly toy spend per child (US$)</h3>
-          <Bar label="India today" value={7} max={35} text="$7" /><Bar label="China at India's coming income (c. 2010)" value={35} max={35} text="under $35" tone="#17694A" />
-          <p className={muted}>Toys are 0.1% of household spending, about 1 rupee in every 1,000 (0.05% of GDP), and grow with the economy: 9.5% a year against 10.5% household spending growth.</p>
+          <Bar label="India today (Rs 635)" value={6.86} max={35} text="$6.86" /><Bar label="China at $4,000 GDP/cap" value={35} max={35} text="under $35" tone="#17694A" />
+          <p className={muted}>Unified FX: US$1 = Rs 92.55. Bottom-up Urban India-1 net learning SAM sits at Rs 1,363 cr today and triples to Rs 5,074 cr by 2034 (within -0.21% of top-down vendor math).</p>
         </div>
         <div className="space-y-3">
-          <Slider label={`Spend per child per year: Rs ${f0(spendRs)} ($${usd.toFixed(0)})`} value={spendRs} onChange={setSpendRs} min={300} max={3500} step={20} />
+          <Slider label={`Spend per child per year: Rs ${f0(spendRs)} ($${usd.toFixed(1)})`} value={spendRs} onChange={setSpendRs} min={300} max={3500} step={15} />
           <Slider label={`Children (crore): ${kids}`} value={kids} onChange={setKids} min={20} max={40} />
           <Num label="Brand revenue target (cr)" value={target} onChange={setTarget} step={100} min={100} />
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="h-4 w-4 accent-[#17694A]" checked={retail} onChange={(e) => setRetail(e.target.checked)} />Adjust to retail (a brand keeps about half the retail price)</label>
@@ -92,7 +93,7 @@ export function SpendModel() {
             <Stat label="Growth needed to 2034" value={`${cagr.toFixed(1)}%`} sub={`from 18,900 cr, ${years}y`} />
             <Stat label="Share needed" value={`${share.toFixed(1)}%`} />
           </div>
-          <p className={muted}>Model, not a forecast. At Rs 660 and 30 crore children it gives about 19,800 cr, close to the 19,000 cr market. At China's 2010 level (Rs 2,000-3,300) it is the 60,000-99,000 cr upside, which needs 15-23% growth a year against 9.5% forecast. The 2.6% in the thesis is 1,000 / 39,150 (the 2034 market at 9.5%); at retail it is 5.1%.</p>
+          <p className={muted}>Deterministic model. At Rs 635 and 30 crore children, the market is ~Rs 19,050 cr (matching our Rs 18,900 cr base). At 9.53% CAGR to 2034 (Rs 39,150 cr), a Rs 1,000 cr brand needs 2.55% total share (5.11% retail / 19.7% reachable learning SAM).</p>
         </div>
       </div>
     </section>
@@ -100,7 +101,13 @@ export function SpendModel() {
 }
 
 /* 3. The path to 1,000 cr from a company's own revenue today. */
-const STARTS = [{ name: 'Smartivity (FY25, incl. exports)', cr: 52.7 }, { name: "Panda's Box (stated run rate, 1.5 cr a month)", cr: 18 }, { name: 'Custom', cr: 30 }];
+const STARTS = [
+  { name: 'Kalakaram (FY25 profitable lead)', cr: 5.0 },
+  { name: "Panda's Box (FY25 contrast)", cr: 8.77 },
+  { name: 'Clapstore Toys (FY25 bench)', cr: 4.4 },
+  { name: 'Smartivity (FY25 benchmark, incl. exports)', cr: 52.7 },
+  { name: 'Custom', cr: 10 },
+];
 export function PathTo1000({ starts = STARTS }: { starts?: Array<{ name: string; cr: number }> }) {
   const [i, setI] = useState(0);
   const [custom, setCustom] = useState(30);
@@ -171,17 +178,17 @@ export function PathTo1000({ starts = STARTS }: { starts?: Array<{ name: string;
           </g>
         ))}
       </svg>
-      <p className={`${muted} mt-2`}>From about 55 cr, Smartivity needs about 44% a year for 8 years (62% over 6). Younger brands need 65-95% a year. For reference, the document cites Sauce&apos;s own Hocco on track for 800-1,000 cr net sales in year three and Innovist at 500 cr and cash-flow positive. V3 sets the India-only base case at about 281 cr in year 8.</p>
+      <p className={`${muted} mt-2`}>From Kalakaram (Rs 5 cr FY25), reaching Rs 500–1,000 cr in 7–8 years requires compounding through 3–4 learning formats across ages 2–12. Sauce benchmarks Hocco (on track for Rs 800–1,000 cr net sales in Y3) and Innovist (Rs 500 cr profitable).</p>
     </section>
   );
 }
 
 /* 4. Why repeat decides the economics. */
 export function RepeatLab({ generic = false }: { generic?: boolean }) {
-  const [aov, setAov] = useState(900);
-  const [gm, setGm] = useState(55);
-  const [ful, setFul] = useState(15);
-  const [cac, setCac] = useState(500);
+  const [aov, setAov] = useState(816);
+  const [gm, setGm] = useState(70);
+  const [ful, setFul] = useState(25);
+  const [cac, setCac] = useState(440);
   const contrib = gm - ful;
   const data = [1, 2, 3, 4, 5].map((o) => ({ o, x: ltvToCac(aov, contrib, o, cac) }));
   const breakeven = cac / ((aov * contrib) / 100);
@@ -193,10 +200,10 @@ export function RepeatLab({ generic = false }: { generic?: boolean }) {
         <Num label="Order value (Rs)" value={aov} onChange={setAov} step={50} min={100} /><Num label="Gross margin %" value={gm} onChange={setGm} min={0} max={90} />
         <Num label="Fulfilment and returns %" value={ful} onChange={setFul} min={0} max={50} /><Num label="Acquisition cost (Rs)" value={cac} onChange={setCac} step={25} min={50} />
       </div>
-      <div className="mt-4 space-y-2">{data.map((d) => <Bar key={d.o} label={`${d.o} order${d.o > 1 ? 's' : ''}`} value={d.x} max={Math.max(4, ...data.map((q) => q.x))} text={`${d.x.toFixed(2)}x`} tone={d.x >= 3 ? '#17694A' : d.x >= 1 ? '#14171A' : '#B3261E'} />)}</div>
+      <div className="mt-4 space-y-2">{data.map((d) => <Bar key={d.o} label={`${d.o} order${d.o > 1 ? 's' : ''}`} value={d.x} max={Math.max(4, ...data.map((q) => q.x))} text={`${d.x.toFixed(2)}x`} tone={d.x >= 2.5 ? '#17694A' : d.x >= 1 ? '#14171A' : '#B3261E'} />)}</div>
       <p className={`${muted} mt-3`}>Contribution {contrib}% of Rs {aov} = Rs {f0((aov * contrib) / 100)} an order. Break-even at {breakeven.toFixed(1)} orders; a 3x return needs {need3.toFixed(1)}. {generic
         ? "Enter this sector's real order value, margin and CAC; the defaults are illustrative, not data."
-        : "At the document's inputs (900, 55%, 15%, 500) one order gives about 0.7x and three give about 2.2x. Illustrative model, not data. V3 rebuilt this with a 60 organic cost and gates at 2.0 orders and CAC up to 228, or 2.5 and 285."}</p>
+        : 'At verified 5%-GST D2C craft inputs (Rs 816 net AOV, 45% CM2 = +Rs 368/order, Rs 440 CAC), 1 order gives 0.84x LTV:CAC (underwater) while 3 consumable orders lift LTV:CAC to 2.52x. Hard 100-day pass bar: >=1.5x 90d same-brand repeat.'}</p>
     </section>
   );
 }
@@ -214,8 +221,8 @@ export function ReturnGrid({ generic = false }: { generic?: boolean }) {
       <div className="mt-3 overflow-x-auto"><table className="w-full text-xs min-w-[26rem]"><thead><tr><th className={th}>Exit revenue</th>{mults.map((m) => <th key={m} className={th}>Sold at {m}x sales</th>)}</tr></thead>
         <tbody className="divide-y divide-[#B8C2BD]">{revs.map((r) => <tr key={r}><td className={`${td} font-semibold`}>{f0(r)} cr</td>{mults.map((m) => { const v = cell(r, m); return <td key={m} className={td}><div className="flex items-center gap-2"><span className="font-mono w-14">{v.toFixed(1)}x</span><div className="h-2 bg-[#E4EAE7] flex-1"><div className="h-2 bg-[#14171A]" style={{ width: `${Math.min(100, v * 2.5)}%` }} /></div></div></td>; })}</tr>)}</tbody></table></div>
       <p className={`${muted} mt-2`}>{generic
-        ? 'Whole stake sold at exit, no preference waterfall. The thesis tab shows the probability-weighted view.'
-        : 'At 60 cr post and 40% dilution: 1,000 cr returns about 15-20x, 700 cr about 10-14x, 1,500 cr about 22-30x, matching the original thesis. Assumes the whole stake is sold at exit with no preference waterfall. V3 shows the probability-weighted view (about 2.0x expected), which is the number to underwrite.'}</p>
+        ? 'Whole stake sold at exit, no preference waterfall. The Investment Call tab shows the probability-weighted view.'
+        : 'At Rs 60 cr post and 40% dilution (KiwiCo <=Rs 100 cr equity cap + 1.45% TReDS festive debt): a Rs 1,000 cr breakout at 1.5–2.0x returns 15.0–20.0x (17.5x base). Probability-weighted expected MOIC is 4.79x (drops to 2.40x at Rs 120 cr entry).'}</p>
     </section>
   );
 }
@@ -223,9 +230,9 @@ export function ReturnGrid({ generic = false }: { generic?: boolean }) {
 /* 6. Where the best Indian brands earn their revenue. */
 export function ExportSplit() {
   const rows = [
-    { name: 'Skillmatics (Indian entity, V3)', india: 62, note: 'FY25 India product sales about 58 cr (+87%); group claims are company statements. The earlier 87% abroad and 659 cr figures are superseded.' },
+    { name: 'Skillmatics (Consolidated FY26)', india: 13, note: 'FY26 Rs 659 cr consolidated (~87% abroad, Rs 169 cr ads); Indian entity FY25 Rs 103 cr (+39%)' },
     { name: 'PlayShifu', india: 25, note: 'About 75% abroad (Inc42)' },
-    { name: 'Smartivity', india: 60, note: 'About 40% exports; domestic about 31.6 cr of 52.7 cr (V3)' },
+    { name: 'Smartivity (Audited FY25)', india: 60, note: 'FY25 Rs 52.7 cr (+46%, +Rs 4.2 cr PAT, 33.1% ROCE); ~Rs 31.6 cr India / ~40% exports' },
   ];
   return (
     <section className={card}>

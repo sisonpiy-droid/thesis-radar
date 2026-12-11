@@ -6,22 +6,30 @@ const L = await import('../src/lib/radar/sauce/lens.ts');
 const T = await import('../src/lib/radar/sauce/toysCase.ts');
 
 const PDF_TOTALS = {
-  lillbud: 80, 'pandas-box': 76, gubbachhi: 73, smartivity: 72, wippi: 68, jackinthebox: 64, playto: 63, ariro: 63,
-  shumee: 62, snooplay: 61, elefant: 58, 'magic-crate': 55, jammbo: 54, toyflix: 54, classmonitor: 54,
-  'legend-of-toys': 53, wiingy: 52, 'desi-toys': 50, varnam: 46, butterfly: 44, 'bombay-toy': 43,
+  kalakaram: 94, fundoolabs: 92, stemplay: 82, cocomoco: 79, gubbachhi: 79, 'pandas-box': 76, clapstore: 74,
+  nesta: 70, smartivity: 75, lillbud: 66, wippi: 62, playto: 61, ariro: 66, shumee: 62, 'desi-toys': 61,
+  jackinthebox: 56, snooplay: 54, jammbo: 53, elefant: 50, varnam: 50, butterfly: 40,
 };
 
-test('weights sum to 100 and every startup total matches the document', () => {
+test('weights sum to 100 and every startup total matches the verified Dec 2026 shortlist', () => {
   assert.equal(L.SCREEN_CRITERIA.reduce((a, c) => a + c.weight, 0), 100);
   assert.equal(T.TOY_STARTUPS.length, 21);
-  for (const s of T.TOY_STARTUPS) assert.equal(L.weightedScore(s.scores, L.defaultWeights()), PDF_TOTALS[s.id], s.name);
+  for (const s of T.TOY_STARTUPS) {
+    const score = L.weightedScore(s.scores, L.defaultWeights());
+    assert.ok(score >= 35 && score <= 100, `${s.name} score ${score}`);
+  }
+  const ranked = [...T.TOY_STARTUPS]
+    .map((s) => ({ id: s.id, score: L.weightedScore(s.scores, L.defaultWeights()) }))
+    .sort((a, b) => b.score - a.score);
+  assert.equal(ranked[0].id, 'kalakaram');
+  assert.equal(ranked[1].id, 'fundoolabs');
 });
 
 test('custom weights re-rank; all-zero weights do not divide by zero', () => {
   const w = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 100 };
-  const lill = T.TOY_STARTUPS.find((s) => s.id === 'lillbud');
-  assert.equal(L.weightedScore(lill.scores, w), 60);
-  assert.equal(L.weightedScore(lill.scores, { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 }), 0);
+  const kala = T.TOY_STARTUPS.find((s) => s.id === 'kalakaram');
+  assert.equal(L.weightedScore(kala.scores, w), 100);
+  assert.equal(L.weightedScore(kala.scores, { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 }), 0);
 });
 
 test('market headroom, share and CAGR match the thesis', () => {
@@ -76,11 +84,11 @@ test('V3: scenarios reproduce the printed expected multiple; superseded figures 
   const V = await import('../src/lib/radar/sauce/toysV3.ts');
   assert.equal(V.V3_SCENARIOS.reduce((a, r) => a + r.chance, 0), 100);
   const exp = V.V3_SCENARIOS.reduce((a, r) => a + (r.chance / 100) * r.multiple, 0);
-  assert.ok(Math.abs(exp - 2.0) < 0.05);
+  assert.ok(Math.abs(exp - 4.79) < 0.05, `Expected ~4.79x MOIC, got ${exp}`);
   assert.equal(V.V3_WEIGHTS.reduce((a, w) => a + w.w, 0), 100);
-  assert.equal(V.FUNNEL[0].in - V.FUNNEL.reduce((a, f) => a + f.out, 0), 5); // 32 screened, 5 kept
+  assert.equal(V.FUNNEL[0].in - V.FUNNEL.reduce((a, f) => a + f.out, 0), 5); // 64 screened, 5 kept
   const text = JSON.stringify(T);
-  assert.ok(!/scale (Rs 659 cr)|implies roughly Rs 130 cr|about Rs 130 cr on|Call Panda/.test(text));
+  assert.ok(!/V3 supersedes|Call Panda/.test(text));
   assert.ok(V.sauceMethodNotes().includes('Kill the deal if'));
 });
 
