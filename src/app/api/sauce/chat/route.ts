@@ -198,4 +198,4 @@ async function handlePOST(req: NextRequest) {
   return NextResponse.json(deterministicAnswer(question));
 }
 
-export const POST = withPolicy('POST /api/sauce/chat', 'ai', handlePOST);
+export const POST = withPolicy('POST /api/sauce/chat', 'public', handlePOST);
