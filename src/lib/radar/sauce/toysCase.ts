@@ -285,7 +285,7 @@ export const TOYS_HEADLINE = {
     { value: '93.3% <=Rs 1K', label: 'of live Zepto SKUs (n=268; -45.1% avg discount; 58% FirstCry PL)', tag: 'reported' as Tag },
     { value: '74,009 ratings', label: 'audited across 27 live SKUs: screen-free halves 1–2★ defect cliffs', tag: 'reported' as Tag },
     { value: '0.84x -> 2.52x', label: '24-month LTV:CAC moving from 1-off durable to 3 consumable orders', tag: 'inferred' as Tag },
-    { value: '4.79x / 17.5x', label: 'expected / Rs 1,000 cr breakout MOIC (Rs 5 cr @ Rs 60 cr post)', tag: 'illustrative' as Tag },
+    { value: '10–20x / 4.79x', label: 'winner MOIC @ Rs 100 cr cap (17–33x @ Rs 60 cr) · 4.79x expected @ Rs 60 cr', tag: 'illustrative' as Tag },
   ],
   recommend: [
     { step: 'Lead (2)', text: 'Open Week-1 partner calls with our two Slightly Funded leads — #1 Kalakaram (PLAY 15/20, Rs 60L raised, Rs 5 cr+ profitable, 80% offline, 0 Meta ads) and #2 FundooLabs (PLAY 14/20, Rs 66L, #29 Amazon 1L glue refill, 78% full MRP, 0 ads).' },
