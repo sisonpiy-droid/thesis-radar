@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Bot, Loader2, Send, Sparkles, User } from 'lucide-react';
+import type { ThesisDocument } from '@/lib/radar/v3Types';
 import { card, h2, muted } from './SauceTools';
 
 interface ChatMsg {
@@ -11,7 +12,7 @@ interface ChatMsg {
   sourceMode?: string;
 }
 
-const STARTER_PROMPTS = [
+const TOYS_STARTER_PROMPTS = [
   "Why didn't we select Smartivity?",
   "Why is Panda's Box a contrast case instead of a lead?",
   'Why did wooden toy brands like Shumee fail to scale?',
@@ -20,13 +21,56 @@ const STARTER_PROMPTS = [
   'Should Sauce invest in an AI talking plush brand? (Outside thesis)',
 ];
 
-export function SauceToysCopilot() {
+function summarizeDocForCopilot(doc: ThesisDocument | null | undefined): string {
+  if (!doc) return '';
+  const topCompanies = [...(doc.companies ?? [])]
+    .sort((a, b) => b.centreScore - a.centreScore)
+    .slice(0, 8)
+    .map((c) => `${c.companyName} (score ${Math.round(c.centreScore)}, ${c.stage}, ${c.funnelStatus})`)
+    .join('; ');
+  const metrics = (doc.executiveSummary?.headlineMetricSummary ?? [])
+    .slice(0, 6)
+    .map((m) => `${m.label}: ${m.value}`)
+    .join(' | ');
+  const recs = (doc.executiveSummary?.recommendations ?? []).slice(0, 4).join(' ; ');
+  const falsify = (doc.centralThesis?.falsificationConditions ?? []).slice(0, 4).join(' ; ');
+  return [
+    `Title: ${doc.title}`,
+    `Verdict: ${doc.executiveSummary?.revisedAnswer || ''}`,
+    `Conviction: ${doc.executiveSummary?.convictionLevel || ''}`,
+    metrics ? `Key Metrics: ${metrics}` : '',
+    topCompanies ? `Top Screened Companies: ${topCompanies}` : '',
+    recs ? `Recommendations: ${recs}` : '',
+    falsify ? `Falsification / Risks: ${falsify}` : '',
+    doc.ventureReturns ? `Returns: Expected MOIC ${doc.ventureReturns.expectedMoic.toFixed(2)}x at Rs ${doc.ventureReturns.input.entryPostMoney} cr entry` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null }: { industry?: string; doc?: ThesisDocument | null }) {
+  const isToys = /toy/i.test(industry);
+  const sectorContext = useMemo(() => (isToys ? '' : summarizeDocForCopilot(doc)), [isToys, doc]);
+  const starters = useMemo(
+    () =>
+      isToys
+        ? TOYS_STARTER_PROMPTS
+        : [
+            `What is the winning Sauce.vc play in ${industry}?`,
+            `Why would an incumbent or reseller fail Sauce's filter in ${industry}?`,
+            `What are the top 3 pre-cheque diligence risks in ${industry}?`,
+            `How does a ₹1,000 Cr brand return 10–20× in ${industry}?`,
+          ],
+    [isToys, industry]
+  );
+
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       role: 'assistant',
-      content:
-        "Ask me anything about our **22-page India Physical Toys thesis** — or test **any brand or question outside the thesis** (e.g., why we didn't select a specific brand, how a new startup scores against Sauce's Seed mandate, or exact page-cited numbers).",
-      citations: ['22p Thesis p.01–22', 'Live Mandate Reasoning'],
+      content: isToys
+        ? "Ask me anything about our **22-page India Physical Toys thesis** — or test **any brand or question outside the thesis** (e.g., why we didn't select a specific brand, how a new startup scores against Sauce's Seed mandate, or exact page-cited numbers)."
+        : `Ask me anything about **${industry}** through Sauce VC's Seed mandate — grounded in the generated sector report${doc ? ` (${doc.companies.length} companies screened)` : ''}, plus live reasoning for brands outside the report.`,
+      citations: isToys ? ['22p Thesis p.01–22', 'Live Mandate Reasoning'] : [`${industry} Report`, 'Sauce Seed Mandate'],
       sourceMode: 'ready',
     },
   ]);
@@ -47,6 +91,8 @@ export function SauceToysCopilot() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: clean,
+          industry,
+          sectorContext,
           history: nextHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         }),
       });
@@ -92,7 +138,7 @@ export function SauceToysCopilot() {
 
         {/* 1-Click Starter Chips */}
         <div className="mt-4 flex flex-wrap gap-2">
-          {STARTER_PROMPTS.map((p) => (
+          {starters.map((p) => (
             <button
               key={p}
               type="button"

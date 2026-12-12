@@ -11,8 +11,9 @@ import { animateStaggerEntrance } from '@/lib/gsap';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import { card, h2, muted } from './SauceTools';
 
-const PLUM = '#2B0D2C';
-const ORANGE = '#D93A0F';
+const PLUM = '#5F1138';
+const PINE = '#233E39';
+const ORANGE = '#5F1138';
 const n0 = (v: number) => (Number.isFinite(v) ? Math.round(v).toLocaleString('en-IN') : 'n/a');
 
 function Grow({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
@@ -66,7 +67,7 @@ function Empty({ what }: { what: string }) {
 
 function Section({ no, title, lede, children }: { no: string; title: string; lede?: string; children: React.ReactNode }) {
   return (
-    <section className={`${card} space-y-4`}>
+    <section id={`sauce-sec-${no}`} className={`${card} space-y-4 scroll-mt-6`}>
       <div>
         <div className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: ORANGE }}>Section {no}</div>
         <h2 className={`${h2} !text-lg mt-0.5`}>{title}</h2>
@@ -77,7 +78,7 @@ function Section({ no, title, lede, children }: { no: string; title: string; led
   );
 }
 
-export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | null; industry: string }) {
+export function SauceSectorReport({ doc, industry, onAskCopilot }: { doc: ThesisDocument | null; industry: string; onAskCopilot?: () => void }) {
   const root = useRef<HTMLDivElement | null>(null);
   useEffect(() => animateStaggerEntrance(root.current, ':scope > *', { y: 14, stagger: 0.06 }), [doc?.id]);
 
@@ -113,11 +114,22 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
 
   return (
     <div ref={root} className="space-y-6">
-      {/* Verdict */}
-      <section className="rounded-2xl text-white p-6 sm:p-8" style={{ background: `linear-gradient(135deg, ${PLUM}, #4A1650)` }}>
+      {/* Verdict — Matches the 22-Page Sauce VC Investment Thesis Cover Aesthetic */}
+      <section className="rounded-2xl text-white p-6 sm:p-8 border border-[#32544D]" style={{ background: `linear-gradient(135deg, ${PINE}, #162925)` }}>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/60">Sauce.vc · Sector investment thesis · {doc.preparedDate}</div>
-          <button type="button" onClick={() => window.print()} className="no-print inline-flex items-center gap-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-1.5 text-xs font-semibold transition"><Printer className="h-3.5 w-3.5" /> Export report</button>
+          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E0A526] font-semibold">Sauce.vc · 9-Section Sector Investment Thesis · {doc.preparedDate}</div>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            {onAskCopilot && (
+              <button
+                type="button"
+                onClick={onAskCopilot}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E0A526] hover:bg-[#cf9620] text-[#14171A] px-3 py-1.5 text-xs font-semibold transition"
+              >
+                Ask Research Copilot
+              </button>
+            )}
+            <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg bg-[#5F1138] hover:bg-[#4A0D2C] border border-white/15 px-3.5 py-1.5 text-xs font-semibold transition"><Printer className="h-3.5 w-3.5" /> Export / Print PDF Report</button>
+          </div>
         </div>
         <h2 className="mt-3 font-display text-2xl sm:text-3xl font-semibold leading-tight max-w-4xl">{doc.title}</h2>
         <p className="mt-2 text-sm text-white/80 max-w-3xl">{doc.executiveSummary.revisedAnswer}</p>
@@ -140,10 +152,14 @@ export function SauceSectorReport({ doc, industry }: { doc: ThesisDocument | nul
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {coverage.map(([no, label, ok]) => (
-            <div key={no} className="flex items-center gap-2.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F6] px-3 py-2 text-xs">
+            <a
+              key={no}
+              href={`#sauce-sec-${no}`}
+              className="flex items-center gap-2.5 rounded-lg border border-[#E6E4DE] bg-[#FAF9F6] hover:border-[#233E39] hover:bg-[#F2EFE8] px-3 py-2 text-xs transition"
+            >
               {ok === 'filled' ? <CheckCircle2 className="h-4 w-4 shrink-0 text-[#157363]" /> : ok === 'partial' ? <CircleDot className="h-4 w-4 shrink-0 text-[#B45309]" /> : <CircleDashed className="h-4 w-4 shrink-0 text-[#B4AEA3]" />}
-              <span className="font-mono text-[#71717A]">{no}</span><span className="font-medium text-[#111318]">{label}</span>
-            </div>
+              <span className="font-mono font-semibold text-[#5F1138]">{no}</span><span className="font-medium text-[#111318]">{label}</span>
+            </a>
           ))}
         </div>
       </section>

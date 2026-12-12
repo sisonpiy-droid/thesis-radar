@@ -43,8 +43,8 @@ const TOYS_TABS = [
 ] as const;
 
 const GEN_TABS = [
-  { group: 'Workspace', items: [['home', 'Command center']] },
-  { group: 'Thesis', items: [['report', 'Sauce report'], ['research', 'Deep research'], ['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
+  { group: 'Workspace', items: [['home', 'Command center'], ['report', 'Sauce 9-Section Report'], ['copilot', 'Ask Research Copilot']] },
+  { group: 'Thesis', items: [['research', 'Deep research'], ['gen', 'Thesis'], ['gdash', 'Charts and calculators'], ['gen-companies', 'Companies']] },
   { group: 'Decide', items: [['thesis', 'Tests and kill criteria'], ['market', 'Headroom'], ['decide', 'PLAY scorecard'], ['returns', 'Returns']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
 ] as const;
@@ -197,7 +197,9 @@ export function SauceDeskView({
       const r = await fetch('/api/theses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sauceGenerateBody(industry)) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Thesis generation failed.');
+      if (j.thesis?.executiveSummary) setDoc(j.thesis);
       onThesesChanged();
+      setTab('report');
     } catch (e) { setError(e instanceof Error ? e.message : 'Thesis generation failed.'); }
     finally { setBusy(false); }
   }
@@ -261,7 +263,7 @@ export function SauceDeskView({
           </section>
         );
       case 'thesis22': return <SauceThesisReader onAskCopilot={() => setTab('copilot')} />;
-      case 'copilot': return <SauceToysCopilot />;
+      case 'copilot': return <SauceToysCopilot industry={industry} doc={isToys ? null : doc} />;
       case 'dash': return <Dashboard />;
       case 'gdash': return <SectorDashboard doc={doc} industry={industry} />;
       case 'v3': return <P.V3Update />;
@@ -300,7 +302,7 @@ export function SauceDeskView({
         );
       case 'risks': return <P.Risks />;
       case 'research': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceResearchView doc={doc} industry={industry} onChanged={onThesesChanged} />;
-      case 'report': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceSectorReport doc={doc} industry={industry} />;
+      case 'report': return existing && !doc ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading thesis...</div> : <SauceSectorReport doc={doc} industry={industry} onAskCopilot={() => setTab('copilot')} />;
       case 'gen': return <Generated doc={doc} existing={!!existing} industry={industry} busy={busy} error={error} generate={generate} open={() => existing && onOpenThesis(existing.id)} />;
       case 'gen-companies': return <GeneratedCompanies doc={doc} />;
       default: return null;
@@ -368,8 +370,8 @@ export function SauceDeskView({
             <span className="font-mono uppercase text-[10px] text-[#F97316]">Active Hard Gates:</span>
             <span>India-first consumer brand · Owned IP over factory/trading · Excludes B2B SaaS, heavy CapEx &amp; pure retail</span>
           </div>
-          {isToys && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isToys ? (
               <button
                 type="button"
                 onClick={() => setTab('thesis22')}
@@ -378,16 +380,25 @@ export function SauceDeskView({
                 <FileText className="h-3.5 w-3.5 text-[#E0A526]" />
                 22-Page Thesis PDF
               </button>
+            ) : (
               <button
                 type="button"
-                onClick={() => setTab('copilot')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E0A526] hover:bg-[#cf9620] text-[#14171A] px-3 py-1.5 text-[11px] font-semibold transition"
+                onClick={() => setTab('report')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 text-[11px] font-semibold transition"
               >
-                <MessageSquareText className="h-3.5 w-3.5" />
-                Ask Research Copilot
+                <FileText className="h-3.5 w-3.5 text-[#E0A526]" />
+                9-Section Report
               </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={() => setTab('copilot')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#E0A526] hover:bg-[#cf9620] text-[#14171A] px-3 py-1.5 text-[11px] font-semibold transition"
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              Ask Research Copilot
+            </button>
+          </div>
         </div>
       </section>
 

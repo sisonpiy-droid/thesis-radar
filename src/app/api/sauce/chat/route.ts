@@ -148,7 +148,12 @@ function deterministicAnswer(question: string): { answer: string; citations: str
 }
 
 async function handlePOST(req: NextRequest) {
-  let body: { question?: string; history?: Array<{ role: string; content: string }> };
+  let body: {
+    question?: string;
+    industry?: string;
+    sectorContext?: string;
+    history?: Array<{ role: string; content: string }>;
+  };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -160,39 +165,70 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({ error: 'Please enter a question.' }, { status: 400 });
   }
 
+  const industry = String(body.industry ?? "Kids' play and toys").trim();
+  const isToys = /toy/i.test(industry);
+  const sectorContext = String(body.sectorContext ?? '').trim();
+
   const recentHistory = (body.history ?? [])
     .slice(-4)
     .map((m) => `${m.role === 'user' ? 'Partner' : 'Analyst'}: ${m.content}`)
     .join('\n');
 
-  const prompt = [
-    'You are the Sauce VC India Physical Toys Investment Research Copilot.',
-    'Answer the partner/investor question crisply, directly, and analytically in 3–6 short bullets or 1–2 concise paragraphs.',
-    'RULES:',
-    '1. If the answer is in the 22-page Thesis Knowledge Base below, use exact verified numbers and cite the page (e.g. [22p p.11]). Never invent or alter thesis numbers.',
-    '2. If the question asks about a brand, scenario, or topic NOT explicitly in the 22-page thesis (e.g., why another brand was not picked, or evaluating a brand outside the 64-brand screen), explicitly label that part [Mandate Reasoning — Beyond Thesis] and reason rigorously using Sauce VC Seed mandate (<₹100 Cr val, ₹4–5 Cr cheque, ≤₹2.5 Cr raised, >55% GM, India-first owned IP, sub-₹1K repeat, 5% non-electric GST) and the PLAY framework.',
-    '3. Never use AI filler ("Great question", "delve", "tapestry"). Write like a sharp VC partner.',
-    '',
-    '--- 22-PAGE THESIS KNOWLEDGE BASE ---',
-    SAUCE_TOYS_KNOWLEDGE_BASE,
-    recentHistory ? `\n--- RECENT CONVERSATION ---\n${recentHistory}` : '',
-    `\nPartner Question: ${question}`,
-    'Analyst Answer:',
-  ].join('\n');
+  const prompt = isToys
+    ? [
+        'You are the Sauce VC India Physical Toys Investment Research Copilot.',
+        'Answer the partner/investor question crisply, directly, and analytically in 3–6 short bullets or 1–2 concise paragraphs.',
+        'RULES:',
+        '1. If the answer is in the 22-page Thesis Knowledge Base below, use exact verified numbers and cite the page (e.g. [22p p.11]). Never invent or alter thesis numbers.',
+        '2. If the question asks about a brand, scenario, or topic NOT explicitly in the 22-page thesis (e.g., why another brand was not picked, or evaluating a brand outside the 64-brand screen), explicitly label that part [Mandate Reasoning — Beyond Thesis] and reason rigorously using Sauce VC Seed mandate (<₹100 Cr val, ₹4–5 Cr cheque, ≤₹2.5 Cr raised, >55% GM, India-first owned IP, sub-₹1K repeat, 5% non-electric GST) and the PLAY framework.',
+        '3. Never use AI filler ("Great question", "delve", "tapestry"). Write like a sharp VC partner.',
+        '',
+        '--- 22-PAGE THESIS KNOWLEDGE BASE ---',
+        SAUCE_TOYS_KNOWLEDGE_BASE,
+        recentHistory ? `\n--- RECENT CONVERSATION ---\n${recentHistory}` : '',
+        `\nPartner Question: ${question}`,
+        'Analyst Answer:',
+      ].join('\n')
+    : [
+        `You are the Sauce VC Investment Research Copilot evaluating the "${industry}" sector in India.`,
+        'Answer crisply and analytically in 3–6 bullets or 1–2 short paragraphs.',
+        'RULES:',
+        '1. Ground your answer in the Generated Sector Thesis Context below whenever available; cite exact numbers and company names from it.',
+        '2. For brands, risks, or strategic questions NOT in the generated thesis, explicitly label [Mandate Reasoning — Beyond Thesis] and evaluate through Sauce VC Seed mandate: India-first consumer brand, entry <₹100 Cr post-money, cheque ₹4–5 Cr, prior funding ≤₹2.5 Cr, gross margin >55%, payback ≤12 months, owned IP/brand over factory OEM or generic trading, path to ₹1,000 Cr in 6–8 years.',
+        '3. Never invent financials; be direct and honest about diligence gates.',
+        '',
+        sectorContext ? `--- GENERATED ${industry.toUpperCase()} THESIS CONTEXT ---\n${sectorContext}` : `No generated thesis yet for ${industry}; reason from Sauce VC Seed mandate first principles.`,
+        recentHistory ? `\n--- RECENT CONVERSATION ---\n${recentHistory}` : '',
+        `\nPartner Question: ${question}`,
+        'Analyst Answer:',
+      ].join('\n');
 
   try {
     const llm = await generateLlmSynthesis(undefined, prompt, 12000);
     if (llm.ok && llm.text && llm.text.trim().length > 20) {
-      const pageMatches = Array.from(new Set(llm.text.match(/p\.\d+(?:–\d+)?/g) ?? [])).slice(0, 4);
+      const pageMatches = isToys ? Array.from(new Set(llm.text.match(/p\.\d+(?:–\d+)?/g) ?? [])).slice(0, 4) : [];
       return NextResponse.json({
         answer: llm.text.trim(),
-        citations: pageMatches.length > 0 ? pageMatches.map((p) => `22p Thesis ${p}`) : ['22p Thesis + Mandate Reasoning'],
+        citations:
+          pageMatches.length > 0
+            ? pageMatches.map((p) => `22p Thesis ${p}`)
+            : isToys
+              ? ['22p Thesis + Mandate Reasoning']
+              : [`${industry} Sector Thesis`, 'Sauce Seed Mandate'],
         sourceMode: 'live-llm',
         model: llm.providerUsed,
       });
     }
   } catch {
     // Fall through cleanly to deterministic reasoning engine
+  }
+
+  if (!isToys) {
+    return NextResponse.json({
+      answer: `**[${industry} · Sauce Mandate Reasoning]** Every brand in ${industry} is filtered through Sauce VC's five hard Seed gates:\n1. **Entry & Funding Cap:** Must fit <₹100 Cr post-money entry (₹4–5 Cr cheque; ≤₹2.5 Cr prior raised for Seed first-call).\n2. **Margin & Payback:** >55% brand gross margin and ≤12-month contribution payback — rejecting generic resellers & heavy discounting.\n3. **Owned IP over Factories:** Back consumer brand & repeat mechanics, never heavy-CapEx B2B OEMs.\n4. **India-First Scale:** Clear path to ₹1,000 Cr in 6–8 years via high-frequency repeat or format expansion.\n\n${sectorContext ? 'Ask about any specific company, risk, or return scenario from the generated report above — or name an outside brand to test against these gates.' : `Generate the ${industry} thesis first to populate company-level filings, then ask me to compare or stress-test any brand.`}`,
+      citations: [`${industry} Report`, 'Sauce Seed Mandate'],
+      sourceMode: 'mandate-reasoning-engine',
+    });
   }
 
   return NextResponse.json(deterministicAnswer(question));
