@@ -93,7 +93,7 @@ interface HomeWorkspaceViewProps {
   ) => void;
   onThesisCreatedFromStream?: (thesis: ThesisDocument) => void;
   onOpenCompare?: () => void;
-  onOpenSauceDesk?: () => void;
+  onOpenSauceDesk?: (industry?: string, tab?: string) => void;
 }
 
 interface FundDnaApiResponse {
@@ -1113,7 +1113,7 @@ export function HomeWorkspaceView({
                     {onOpenSauceDesk && (
                       <button
                         type="button"
-                        onClick={onOpenSauceDesk}
+                        onClick={() => onOpenSauceDesk()}
                         className="inline-flex items-center gap-0.5 font-medium text-[#2B0D2C] hover:underline ml-0.5"
                       >
                         <span>Desk</span>
@@ -1237,6 +1237,27 @@ export function HomeWorkspaceView({
           )}
         </section>
       </div>
+
+      {onOpenSauceDesk && (
+        <section data-motion-home aria-label="Sauce reference theses" className="grid gap-3 sm:grid-cols-2">
+          {[
+            { industry: "Kids' play and toys", tab: 'overview', name: "Kids' play and toys", line: 'Conditional yes. 64 brands screened to 3+2 picks, 10–20× returns.', meta: '22-page thesis · 13-slide deck · 45 searchable answers' },
+            { industry: 'Sports and fitness', tab: 'sp-overview', name: 'Sports and fitness', line: 'Back recovery and sleep first, then participation-economy gear, then racket-sport brands.', meta: '6 hypotheses · 362 verified facts · Mesa case' },
+          ].map((t) => (
+            <button
+              key={t.industry}
+              type="button"
+              onClick={() => onOpenSauceDesk(t.industry, t.tab)}
+              className="espresso-card rounded-2xl border border-[#E6E1D6]/90 p-4 text-left hover:border-[#157363] transition interactive-press"
+            >
+              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#157363]">Sauce reference thesis</div>
+              <div className="mt-1 text-base font-semibold text-[#1C1B18]">{t.name}</div>
+              <p className="mt-1 text-xs text-[#4F4C45] leading-snug">{t.line}</p>
+              <div className="mt-2 font-mono text-[10.5px] text-[#7D786F]">{t.meta} · Open →</div>
+            </button>
+          ))}
+        </section>
+      )}
 
       {/* 2. INVESTMENT INTELLIGENCE DASHBOARD (5 KPIs + Thesis Trends + Attention + Signals + Portfolio) */}
       <div data-motion-home>

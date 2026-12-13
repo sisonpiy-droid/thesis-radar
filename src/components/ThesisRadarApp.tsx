@@ -2186,7 +2186,7 @@ export function ThesisRadarApp({
                 onNavigateModule={handleCrossModuleNavigate}
                 onThesisCreatedFromStream={handleThesisCreatedFromStream}
                 onOpenCompare={handleOpenCompare}
-                onOpenSauceDesk={() => navigateTo('sauce')}
+                onOpenSauceDesk={(industry, tab) => navigateTo('sauce', { industry, tab })}
               />
             )}
 
