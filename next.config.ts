@@ -11,7 +11,11 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   serverExternalPackages: ['pg', 'exceljs', 'jszip', 'docx', 'pptxgenjs', 'pdf-lib', 'unpdf'],
   async headers() {
-    return [{ source: '/(.*)', headers: securityHeaders }];
+    // The thesis PDFs are shown inside the desk, so only they may be framed, and only by this same site.
+    return [
+      { source: '/(.*)', headers: securityHeaders },
+      { source: '/docs/:path*', headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }] },
+    ];
   },
 };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BookOpen, Download, ExternalLink, FileText, Presentation } from 'lucide-react';
 import { card, h2, muted } from './SauceTools';
 
@@ -32,11 +32,18 @@ const SECTIONS = [
   { page: 22, tag: 'Sec IX',  title: 'Five 100-Day Gates & 220+ Source Index',    note: 'Pass bars, fallbacks & data-room protocol' },
 ];
 
-export function SauceThesisReader({ onAskCopilot }: { onAskCopilot?: () => void }) {
-  const [activePage, setActivePage] = useState(1);
-  const [docMode, setDocMode] = useState<'22p' | '13s'>('22p');
+const SLIDES = [
+  'Cover: is there room for a scaled toy brand?', 'Market opportunity: ₹18,900 → ₹39,150 Cr', 'Market transformation: trade flip, BIS, landed cost', 'Consumer research: age bands and who buys',
+  'Research deep dive: 10 streams, 74,009 ratings', 'Quick commerce and unit economics', 'Business model defensibility', 'Brand screening: 64 firms, 5 out',
+  'The slightly funded leads', 'Unfunded options #3–#5', 'Bench, contrast case and risks', 'Decision, returns and 100-day gates', 'Thank you',
+];
 
-  const activeUrl = docMode === '22p' ? `${PDF_22P_URL}#page=${activePage}&view=FitH` : `${DECK_13S_URL}#view=FitH`;
+export function SauceThesisReader({ onAskCopilot, page, mode }: { onAskCopilot?: () => void; page?: number; mode?: '22p' | '13s' }) {
+  const [activePage, setActivePage] = useState(page ?? 1);
+  const [docMode, setDocMode] = useState<'22p' | '13s'>(mode ?? '22p');
+  useEffect(() => { if (page) setActivePage(page); if (mode) setDocMode(mode); }, [page, mode]);
+
+  const activeUrl = docMode === '22p' ? `${PDF_22P_URL}#page=${activePage}&view=FitH` : `${DECK_13S_URL}#page=${activePage}&view=FitH`;
 
   return (
     <div className="space-y-5">
@@ -66,7 +73,7 @@ export function SauceThesisReader({ onAskCopilot }: { onAskCopilot?: () => void 
               </button>
               <button
                 type="button"
-                onClick={() => setDocMode('13s')}
+                onClick={() => { setDocMode('13s'); setActivePage((p) => Math.min(p, 13)); }}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
                   docMode === '13s' ? 'bg-[#233E39] text-white' : 'text-[#3F4542] hover:text-[#111318]'
                 }`}
@@ -107,12 +114,17 @@ export function SauceThesisReader({ onAskCopilot }: { onAskCopilot?: () => void 
         <aside className="rounded-2xl border border-[#E5E2DC] bg-white p-3.5 max-h-[780px] overflow-y-auto">
           <div className="px-2 pb-2 mb-2 border-b border-[#ECE9E2] flex items-center justify-between">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] font-semibold text-[#71717A]">
-              Jump to Page (22p)
+              {docMode === '22p' ? 'Jump to Page (22p)' : 'Jump to Slide (13)'}
             </span>
             <span className="font-mono text-[10px] text-[#5F1138] font-semibold">p.{String(activePage).padStart(2, '0')}</span>
           </div>
           <div className="space-y-1">
-            {SECTIONS.map((s) => {
+            {docMode === '13s' && SLIDES.map((t, i) => (
+              <button key={t} type="button" onClick={() => setActivePage(i + 1)} className={`w-full text-left rounded-lg px-2.5 py-2 text-xs transition border ${activePage === i + 1 ? 'bg-[#5F1138] text-white border-[#5F1138]' : 'bg-transparent border-transparent hover:bg-[#F5F2EB] text-[#14171A]'}`}>
+                <span className="font-mono text-[10px] font-semibold mr-1.5 opacity-80">{String(i + 1).padStart(2, '0')}</span><span className="font-semibold">{t}</span>
+              </button>
+            ))}
+            {docMode === '22p' && SECTIONS.map((s) => {
               const active = docMode === '22p' && activePage === s.page;
               return (
                 <button
@@ -151,7 +163,7 @@ export function SauceThesisReader({ onAskCopilot }: { onAskCopilot?: () => void 
             <span>
               {docMode === '22p'
                 ? `Sauce_VC_India_Toys_Investment_Thesis_22p.pdf — Page ${activePage} of 22`
-                : 'Sauce_VC_Toy_Brief_Final_13Slide.pdf — 13-Slide IC Deck'}
+                : `Sauce_VC_Toy_Brief_Final_13Slide.pdf — Slide ${activePage} of 13`}
             </span>
             <a
               href={docMode === '22p' ? PDF_22P_URL : DECK_13S_URL}

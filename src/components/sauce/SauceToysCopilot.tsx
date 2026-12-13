@@ -4,6 +4,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Bot, Loader2, Send, Sparkles, User } from 'lucide-react';
 import type { ThesisDocument } from '@/lib/radar/v3Types';
 import { card, h2, muted } from './SauceTools';
+import { SauceAnswerSearch, type AnswerCard } from './SauceAnswerSearch';
+import { TOYS_ANSWERS, TOPICS } from '@/lib/radar/sauce/toysAnswers';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -48,12 +50,27 @@ function summarizeDocForCopilot(doc: ThesisDocument | null | undefined): string 
     .join('\n');
 }
 
-export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null }: { industry?: string; doc?: ThesisDocument | null }) {
+interface CopilotProps {
+  industry?: string;
+  doc?: ThesisDocument | null;
+  /** Indexed answers; defaults to the toys thesis index for toys. */
+  entries?: AnswerCard[];
+  topics?: string[];
+  starters?: string[];
+  blurb?: string;
+  openId?: string | null;
+  onOpenPage?: (page: number, mode: '22p' | '13s') => void;
+  onJump?: (tab: string) => void;
+}
+
+export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null, entries, topics, starters: startersProp, blurb, openId, onOpenPage, onJump }: CopilotProps) {
   const isToys = /toy/i.test(industry);
+  const indexed = entries ?? (isToys ? TOYS_ANSWERS : []);
+  const indexTopics = topics ?? (isToys ? TOPICS : []);
   const sectorContext = useMemo(() => (isToys ? '' : summarizeDocForCopilot(doc)), [isToys, doc]);
   const starters = useMemo(
     () =>
-      isToys
+      startersProp ? startersProp : isToys
         ? TOYS_STARTER_PROMPTS
         : [
             `What is the winning Sauce.vc play in ${industry}?`,
@@ -61,7 +78,7 @@ export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null 
             `What are the top 3 pre-cheque diligence risks in ${industry}?`,
             `How does a ₹1,000 Cr brand return 10–20× in ${industry}?`,
           ],
-    [isToys, industry]
+    [isToys, industry, startersProp]
   );
 
   const [messages, setMessages] = useState<ChatMsg[]>([
@@ -122,6 +139,19 @@ export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null 
 
   return (
     <div className="space-y-4">
+      {indexed.length > 0 && (
+        <SauceAnswerSearch
+          entries={indexed}
+          topics={indexTopics}
+          title="Search the thesis: answer, math, research and where to find it"
+          blurb={blurb ?? 'Type the question you were just asked. You get the answer, the calculation behind it, the research it rests on, why we took that view, and the exact page or slide to open.'}
+          starters={isToys ? ['Why didn’t we pick Smartivity?', 'How do you get 10–20× returns?', 'Why is Kalakaram #1?', 'How big is the market?'] : (startersProp ?? []).slice(0, 4)}
+          openId={openId}
+          onOpenPage={onOpenPage}
+          onJump={onJump}
+          onAskLive={(q) => void ask(q)}
+        />
+      )}
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -129,7 +159,7 @@ export function SauceToysCopilot({ industry = "Kids' play and toys", doc = null 
               <Sparkles className="h-3.5 w-3.5" />
               IC Q&amp;A Copilot · 22-Page Thesis + Live Mandate Reasoning
             </div>
-            <h2 className={`${h2} mt-1`}>Search Thesis &amp; Ask Why Any Brand Passed or Failed</h2>
+            <h2 className={`${h2} mt-1`}>Not in the index? Ask the live assistant</h2>
             <p className={`${muted} mt-1`}>
               Grounded in all 22 pages, 64 screened brands, 74,009 ratings, and n=38 parent survey — plus live reasoning for brands outside the thesis.
             </p>
