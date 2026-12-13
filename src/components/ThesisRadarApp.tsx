@@ -93,6 +93,7 @@ import { FundDnaStudioView } from './FundDnaStudioView';
 import { LiveResearchWorkspaceView } from './LiveResearchWorkspaceView';
 import { ThesisTrackerView } from './ThesisTrackerView';
 import { SauceDeskView } from './sauce/SauceDeskView';
+import { GlobalThesisSearch } from './sauce/GlobalThesisSearch';
 import { SauceBrandMark, SauceWorkspaceTransitionOverlay } from './sauce/SauceBrandMark';
 import { IndustriesHubView } from './IndustriesHubView';
 import { AppSidebar } from './shell/AppSidebar';
@@ -2736,6 +2737,8 @@ export function ThesisRadarApp({
       />
 
       {/* Zero-CLS Floating Toast */}
+      <GlobalThesisSearch onOpenDesk={(industry, tab) => navigateTo('sauce', { industry, tab })} />
+
       {toast && (
         <div
           key={toast.id}

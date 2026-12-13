@@ -1244,17 +1244,25 @@ export function HomeWorkspaceView({
             { industry: "Kids' play and toys", tab: 'overview', name: "Kids' play and toys", line: 'Conditional yes. 64 brands screened to 3+2 picks, 10–20× returns.', meta: '22-page thesis · 13-slide deck · 45 searchable answers' },
             { industry: 'Sports and fitness', tab: 'sp-overview', name: 'Sports and fitness', line: 'Back recovery and sleep first, then participation-economy gear, then racket-sport brands.', meta: '6 hypotheses · 362 verified facts · Mesa case' },
           ].map((t) => (
+            <div key={t.industry} className="relative">
             <button
-              key={t.industry}
               type="button"
               onClick={() => onOpenSauceDesk(t.industry, t.tab)}
-              className="espresso-card rounded-2xl border border-[#E6E1D6]/90 p-4 text-left hover:border-[#157363] transition interactive-press"
+              className="espresso-card w-full rounded-2xl border border-[#E6E1D6]/90 p-4 text-left hover:border-[#157363] transition interactive-press"
             >
               <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#157363]">Sauce reference thesis</div>
               <div className="mt-1 text-base font-semibold text-[#1C1B18]">{t.name}</div>
               <p className="mt-1 text-xs text-[#4F4C45] leading-snug">{t.line}</p>
               <div className="mt-2 font-mono text-[10.5px] text-[#7D786F]">{t.meta} · Open →</div>
             </button>
+            <button
+              type="button"
+              onClick={() => onOpenSauceDesk(t.industry, 'copilot')}
+              className="absolute right-3 top-3 rounded-lg bg-[#2B0D2C] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#3d1a3e] transition"
+            >
+              Ask a question
+            </button>
+            </div>
           ))}
         </section>
       )}
