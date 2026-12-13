@@ -82,6 +82,9 @@ export function sauceGenerateBody(industry: string) {
   };
 }
 
+// Curated theses open on their dashboards; generated industries open on the command center.
+const landingTab = (ind: string) => (ind === TOYS ? 'overview' : ind === SPORTS ? 'sp-overview' : 'home');
+
 function useWorkspace() {
   const [ws, setWs] = useState<SauceWorkspace>({ firm: null, play: {}, kill: {} });
   const [authed, setAuthed] = useState(false);
@@ -139,12 +142,14 @@ export function SauceDeskView({
   onStateChange?: (industry: string, tab: string) => void;
 }) {
   const { ws, authed, status, save } = useWorkspace();
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const seenTab = useRef(false);
   const gsapRootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => animateStaggerEntrance(gsapRootRef.current, ':scope > *', { y: 12, stagger: 0.06 }), []);
   const [industry, setIndustryState] = useState<string>(initialIndustry || TOYS);
   const [custom, setCustom] = useState('');
   const [tab, setTabState] = useState<string>(
-    initialTab || 'home'
+    initialTab || landingTab(initialIndustry || TOYS)
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -154,13 +159,12 @@ export function SauceDeskView({
   useEffect(() => {
     const nextInd = initialIndustry || TOYS;
     setIndustryState(nextInd);
-    const defaultT = 'home';
-    setTabState(initialTab || defaultT);
+    setTabState(initialTab || landingTab(nextInd));
   }, [initialIndustry, initialTab]);
 
   const setIndustry = useCallback(
     (nextInd: string) => {
-      const nextT = 'home';
+      const nextT = landingTab(nextInd);
       setIndustryState(nextInd);
       setTabState(nextT);
       setError(null);
@@ -180,6 +184,12 @@ export function SauceDeskView({
   // The app loads theses once at start; pull them again as soon as we know someone is signed in.
   useEffect(() => { if (authed) onThesesChanged(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authed]);
+
+  // After the first render, moving between tabs brings the new content to the top instead of leaving the reader mid-page.
+  useEffect(() => {
+    if (!seenTab.current) { seenTab.current = true; return; }
+    contentRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [tab, industry]);
 
   const isToys = industry === TOYS;
   const isSports = industry === SPORTS;
@@ -521,7 +531,7 @@ export function SauceDeskView({
             </div>
           ))}
         </nav>
-        <div className="min-w-0 view-enter" key={`${industry}-${tab}`}>
+        <div ref={contentRef} className="min-w-0 view-enter scroll-mt-4" key={`${industry}-${tab}`}>
           {body}
         </div>
       </div>

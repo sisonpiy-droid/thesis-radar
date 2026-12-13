@@ -33,6 +33,7 @@ interface Props {
   onOpenPage?: (page: number, mode: '22p' | '13s') => void;
   onJump?: (tab: string) => void;
   onAskLive?: (q: string) => void;
+  autoFocus?: boolean;
 }
 
 function Block({ icon, title, children, tone }: { icon: React.ReactNode; title: string; children: React.ReactNode; tone: string }) {
@@ -45,9 +46,17 @@ function Block({ icon, title, children, tone }: { icon: React.ReactNode; title: 
 }
 
 function Answer({ e, onOpenPage, onJump }: { e: AnswerCard; onOpenPage?: Props['onOpenPage']; onJump?: Props['onJump'] }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    const text = [e.q, '', e.answer, e.math?.length ? `\nMath:\n${e.math.join('\n')}` : '', `\nResearch: ${e.research}`, `\nWhy: ${e.why}`, e.pages?.length ? `\nThesis p.${e.pages.join(', ')}` : '', e.slides?.length ? `Deck slide ${e.slides.join(', ')}` : ''].filter((x) => x !== '').join('\n');
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  };
   return (
     <article className="rounded-2xl border border-[#D8D3C8] bg-[#FAF8F4] p-4 sm:p-5">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-[#5F1138] font-semibold">{e.topic}</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="font-mono text-[10px] uppercase tracking-wider text-[#5F1138] font-semibold">{e.topic}</div>
+        <button type="button" onClick={copy} className="rounded-md border border-[#D8D3C8] bg-white px-2 py-1 text-[11px] font-medium text-[#233E39] hover:bg-[#F3F1EB] transition">{copied ? 'Copied' : 'Copy answer'}</button>
+      </div>
       <h3 className="mt-1 font-display text-lg leading-snug font-semibold text-[#111318]">{e.q}</h3>
       <p className="mt-2 text-[15px] leading-relaxed text-[#14171A]">{e.answer}</p>
       <div className="mt-4 grid gap-3 lg:grid-cols-3">
@@ -84,12 +93,22 @@ function Answer({ e, onOpenPage, onJump }: { e: AnswerCard; onOpenPage?: Props['
   );
 }
 
-export function SauceAnswerSearch({ entries, topics, title, blurb, starters, openId, onOpenPage, onJump, onAskLive }: Props) {
+export function SauceAnswerSearch({ entries, topics, title, blurb, starters, openId, onOpenPage, onJump, onAskLive, autoFocus }: Props) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string | null>(openId ?? null);
   const [topic, setTopic] = useState<string>('All');
   const inputRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => { try { setRecent(JSON.parse(localStorage.getItem('sauce-recent-q') || '[]')); } catch { /* private mode */ } }, []);
+  useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
+  const remember = (q: string) => {
+    const t = q.trim();
+    if (!t) return;
+    const next = [t, ...recent.filter((r) => r !== t)].slice(0, 5);
+    setRecent(next);
+    try { localStorage.setItem('sauce-recent-q', JSON.stringify(next)); } catch { /* private mode */ }
+  };
 
   useEffect(() => { if (openId) { setPicked(openId); setQuery(''); cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }, [openId]);
   useEffect(() => {
@@ -121,6 +140,7 @@ export function SauceAnswerSearch({ entries, topics, title, blurb, starters, ope
           ref={inputRef}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setPicked(null); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') remember(query); if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }}
           placeholder="Type the question you were just asked…  (press / to focus)"
           className="flex-1 bg-transparent py-3 text-sm text-[#14171A] placeholder:text-[#71717A] focus:outline-none"
           aria-label="Search the thesis"
@@ -130,8 +150,11 @@ export function SauceAnswerSearch({ entries, topics, title, blurb, starters, ope
 
       {!query && !shown && (
         <div className="mt-3 flex flex-wrap gap-2">
+          {recent.slice(0, 3).map((s) => (
+            <button key={`r${s}`} type="button" onClick={() => setQuery(s)} className="rounded-full border border-dashed border-[#B8B2A5] bg-white px-3 py-1.5 text-xs text-[#52525B] hover:bg-[#233E39] hover:text-white transition" title="Asked recently">↺ {s}</button>
+          ))}
           {starters.map((s) => (
-            <button key={s} type="button" onClick={() => setQuery(s)} className="rounded-full border border-[#D8D3C8] bg-[#F8F5EF] px-3 py-1.5 text-xs text-[#233E39] font-medium hover:bg-[#233E39] hover:text-white hover:border-[#233E39] transition">{s}</button>
+            <button key={s} type="button" onClick={() => { setQuery(s); remember(s); }} className="rounded-full border border-[#D8D3C8] bg-[#F8F5EF] px-3 py-1.5 text-xs text-[#233E39] font-medium hover:bg-[#233E39] hover:text-white hover:border-[#233E39] transition">{s}</button>
           ))}
         </div>
       )}

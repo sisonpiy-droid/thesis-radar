@@ -27,7 +27,7 @@ export function Tile({ title, claim, where, onMath, onPage, children, wide }: {
   title: string; claim: string; where?: Where; onMath?: () => void; onPage?: (page: number, mode: '22p' | '13s') => void; children: React.ReactNode; wide?: boolean;
 }) {
   return (
-    <section className={`rounded-2xl border border-[#E5E2DC] bg-white p-4 flex flex-col ${wide ? 'lg:col-span-2' : ''}`}>
+    <section className={`rounded-2xl border border-[#E5E2DC] bg-white p-4 flex flex-col transition duration-200 motion-safe:hover:-translate-y-0.5 hover:border-[#C9C2B3] hover:shadow-[0_10px_24px_-14px_rgba(43,13,44,0.35)] ${wide ? 'lg:col-span-2' : ''}`}>
       <div className="font-mono text-[10px] uppercase tracking-wider text-[#5F1138] font-semibold">{title}</div>
       <h3 className="mt-1 font-display text-[15px] leading-snug font-semibold text-[#111318]">{claim}</h3>
       <div className="mt-3 flex-1">{children}</div>
@@ -188,7 +188,7 @@ export function Funnel({ steps }: { steps: Array<{ label: string; n: number }> }
 
 export function Kpi({ value, label, sub }: { value: string; label: string; sub?: string }) {
   return (
-    <div className="rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-3">
+    <div className="rounded-xl border border-[#E5E2DC] bg-white px-3.5 py-3 transition duration-200 hover:border-[#C9C2B3]">
       <div className="font-mono text-[19px] leading-none font-bold text-[#111318] tabular-nums whitespace-nowrap">{value}</div>
       <div className="mt-1.5 text-[11.5px] font-medium text-[#3F3F46] leading-tight">{label}</div>
       {sub && <div className="text-[10.5px] text-[#71717A] mt-0.5">{sub}</div>}
