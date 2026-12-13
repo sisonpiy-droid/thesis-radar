@@ -1367,10 +1367,11 @@ export async function getDashboardIntelligence(
   const kpiActiveTheses: DashboardKpiMetric = {
     key: 'active_theses',
     label: 'Active Theses',
-    value: activeThesesCount,
-    displayValue: String(activeThesesCount),
+    // Sauce reference theses (Toys 22-page + Sports and fitness) are real, built-in theses: shown, and labelled as reference.
+    value: usingReferenceBenchmarkContext ? 2 : activeThesesCount,
+    displayValue: usingReferenceBenchmarkContext ? '2' : String(activeThesesCount),
     sublabel: usingReferenceBenchmarkContext
-      ? '0 private · 1 benchmark'
+      ? 'Toys + Sports · Sauce reference'
       : `${privateSectors.size} sector${privateSectors.size === 1 ? '' : 's'} covered${selectedThesis ? ' · filtered' : ''}`,
     delta: activeThesesDelta,
     deltaLabel: formatDeltaLabel(activeThesesDelta, range),
@@ -1384,7 +1385,7 @@ export async function getDashboardIntelligence(
             ? 'healthy'
             : 'neutral',
     formulaTooltip:
-      'Count of private organisation investment theses accessible under your restricted-room ACL. The read-only Toys Reference Benchmark is never counted as a private fund thesis.',
+      'Count of private organisation investment theses accessible under your restricted-room ACL. When none exist, the two built-in Sauce reference theses (Toys and Sports and fitness) are shown instead; they are read-only and never counted as private fund theses.',
     drilldown: {
       view: 'tracker',
       thesisId: selectedThesisId ?? scopedPrivateTheses[0]?.id ?? allVisibleTheses[0]?.id,

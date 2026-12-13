@@ -246,9 +246,9 @@ test('D1. Empty Workspace Benchmark Transparency, Zero Fabricated Trends & Hones
   );
 
   const activeKpi = kpiByKey(emptyData, 'active_theses');
-  assert.equal(activeKpi.value, 0);
-  assert.equal(activeKpi.displayValue, '0');
-  assert.equal(activeKpi.sublabel, '0 private · 1 benchmark');
+  assert.equal(activeKpi.value, 2, 'empty workspace shows the two built-in Sauce reference theses');
+  assert.equal(activeKpi.displayValue, '2');
+  assert.equal(activeKpi.sublabel, 'Toys + Sports · Sauce reference');
 
   const qualKpi = kpiByKey(emptyData, 'qualified_companies');
   assert.equal(qualKpi.value, 0, 'Benchmark companies must NEVER inflate private qualified_companies KPI');
@@ -1333,7 +1333,7 @@ test('D4. Cross-Tenant Isolation, restricted_room_id ACL Protection & API Route 
     assert.equal(orgBData.orgId, orgB.principal.orgId);
     assert.equal(orgBData.usingReferenceBenchmarkContext, true);
     assert.equal(orgBData.selectedThesisId, null);
-    assert.equal(kpiByKey(orgBData, 'active_theses').value, 0);
+    assert.equal(kpiByKey(orgBData, 'active_theses').value, 2, 'org with no private theses sees the two Sauce reference theses, not another tenant data');
     assert.equal(kpiByKey(orgBData, 'qualified_companies').value, 0);
     assert.equal(kpiByKey(orgBData, 'high_conviction').value, 0);
     assert.equal(kpiByKey(orgBData, 'thesis_changes').value, 0);
