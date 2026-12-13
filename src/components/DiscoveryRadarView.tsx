@@ -1048,7 +1048,7 @@ export function DiscoveryRadarView({
               onClick={onOpenReferenceBenchmark}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-xs font-medium text-[#111318] transition"
             >
-              Inspect 32-Company Benchmark
+              Inspect Toys Benchmark (32 core of 64 screened)
             </button>
           )}
 

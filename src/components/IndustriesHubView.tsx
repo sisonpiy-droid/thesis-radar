@@ -72,7 +72,7 @@ export function IndustriesHubView({
         name: "Kids' play and toys",
         curated: true,
         summary:
-          'Curated institutional benchmark: 32-company market map, 21-startup Sauce screen, deterministic MOIC & PLAY scorecard.',
+          'Curated institutional benchmark: 64 firms screened (32 core, 25 unfunded sweep, 7 deep-screened) down to 5 picks, deterministic MOIC & PLAY scorecard.',
       },
       ...SAUCE_MANDATE.publicFocus.map((name) => ({
         name,

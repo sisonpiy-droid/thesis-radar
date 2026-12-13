@@ -35,7 +35,7 @@ export function Overview({ go }: { go: (id: string) => void }) {
           ))}
         </ol>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
-          <button className="underline" onClick={() => go('pipeline')}>See the 21 startups</button>
+          <button className="underline" onClick={() => go('pipeline')}>See the 64-firm screen</button>
           <button className="underline" onClick={() => go('decide')}>Go to the first move</button>
           <button className="underline" onClick={() => go('market')}>Test the market headroom</button>
         </div>
@@ -277,8 +277,9 @@ export function Pipeline({ workspace, saveWeights, canSave }: { workspace: Sauce
   return (
     <div className="space-y-6">
       <section className={card}>
-        <h2 className={h2}>The 21-startup screen</h2>
+        <h2 className={h2}>The 64-firm screen: 21 startups scored in detail</h2>
         <p className={`${muted} mt-1`}>Brief: consumer brands for ages 0-12, India-first, pre-seed to seed, below Rs {SAUCE_MANDATE.valuationCapCr} cr, sized for Rs 4-5 cr cheques. Each startup is scored 1-5 on six criteria (judgement). Change the weights to match what Sauce values most; rankings move live.</p>
+        <p className="mt-3 text-xs text-[#14171A]"><strong>All 64 firms:</strong> 32 core brands, 25 unfunded sweep and 7 deep-screened challengers (thesis p.13). {V.FUNNEL.map((f) => `${f.stage.replace(/^\d · /, '')}: ${f.in} in`).join(' → ')}. The 21 below are the ones scored on the six criteria.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {SCREEN_CRITERIA.map((c) => (
             <div key={c.key} title={`A 5 looks like: ${c.five}`}>

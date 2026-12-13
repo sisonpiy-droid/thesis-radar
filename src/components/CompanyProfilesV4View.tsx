@@ -663,7 +663,7 @@ export function CompanyProfilesV4View({
               </div>
               <p className="text-xs text-[#64748B] max-w-lg mx-auto">
                 {profiles.length === 0
-                  ? 'Add target startups or run sector discovery to build private company dossiers — or inspect the 32 companies already mapped in the Indian Kids’ Toys reference benchmark.'
+                  ? 'Add target startups or run sector discovery to build private company dossiers — or inspect the 32 core companies profiled in the Indian Kids’ Toys reference benchmark (part of the 64-firm screen: 32 core + 25 unfunded sweep + 7 deep-screened challengers).'
                   : 'Reset the disposition filter pills or search query to inspect the full screened universe.'}
               </p>
               {profiles.length === 0 ? (
@@ -682,7 +682,7 @@ export function CompanyProfilesV4View({
                       onClick={onOpenReferenceBenchmark}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white hover:bg-[#F4F2EC] border border-[#E2DFD7] text-[#111318] font-medium text-xs transition"
                     >
-                      Inspect 32-Company Toys Benchmark
+                      Inspect Toys Benchmark (32 core of 64 screened)
                     </button>
                   )}
                 </div>
