@@ -3,6 +3,7 @@
 // Active-thesis overview for Sauce x Toys: the 22-page thesis as dashboards. Every number is from the thesis/deck.
 // Each tile links to the page and slide it comes from, and opens the worked math in the Research Copilot.
 import React from 'react';
+import { ToysPicks } from './ToysPicks';
 import { Columns, Funnel, GREEN, GOLD, Heat, HBars, Kpi, ORANGE, PLUM, PairBars, Stacked, Tile } from './SauceDashKit';
 
 interface Props {
@@ -50,6 +51,8 @@ export function SauceToysOverview({ onOpenPage, onExplain, onGo }: Props) {
         <Kpi value="0.84 → 2.52×" label="LTV:CAC, 1 to 3 orders" sub="repeat is the model" />
         <Kpi value="4.79×" label="expected MOIC at ₹60 Cr" sub="10–20× per winner at the cap" />
       </div>
+
+      <ToysPicks onOpenPage={onOpenPage} />
 
       <Group n="01 · MARKET" title="A market that doubles, with a small share needed" note="Conservative base: the floor of four published estimates." />
       <div className="grid gap-4 lg:grid-cols-2">

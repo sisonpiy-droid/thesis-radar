@@ -94,6 +94,7 @@ import { LiveResearchWorkspaceView } from './LiveResearchWorkspaceView';
 import { ThesisTrackerView } from './ThesisTrackerView';
 import { SauceDeskView } from './sauce/SauceDeskView';
 import { GlobalThesisSearch } from './sauce/GlobalThesisSearch';
+import { ToysDecemberReport } from './sauce/ToysDecemberReport';
 import { SauceBrandMark, SauceWorkspaceTransitionOverlay } from './sauce/SauceBrandMark';
 import { IndustriesHubView } from './IndustriesHubView';
 import { AppSidebar } from './shell/AppSidebar';
@@ -199,6 +200,8 @@ export function ThesisRadarApp({
   const urlReaderTab = parsedRoute.readerTab;
   const urlSauceIndustry = parsedRoute.sauceIndustry;
   const urlSauceTab = parsedRoute.sauceTab;
+
+  const [showEarlierReference, setShowEarlierReference] = useState(false);
 
   const navigateTo = useCallback(
     (
@@ -2257,6 +2260,12 @@ export function ThesisRadarApp({
                 />
               ) : loadingThesis || (urlThesisId && settledThesisId !== urlThesisId) ? (
                 <ThesisReaderSkeleton />
+              ) : activeThesis?.isReferenceCase && !showEarlierReference ? (
+                <ToysDecemberReport
+                  onBack={() => navigateTo('library', { libraryMode: 'saved' })}
+                  onShowEarlier={() => setShowEarlierReference(true)}
+                  onOpenDesk={(tab) => navigateTo('sauce', { industry: "Kids' play and toys", tab })}
+                />
               ) : activeThesis ? (
                 <ThesisReaderV3View
                   key={activeThesis.id}
