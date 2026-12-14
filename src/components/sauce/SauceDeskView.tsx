@@ -28,6 +28,7 @@ import { SauceSectorReport } from './SauceSectorReport';
 import { SauceBootSequence, SauceCommandCenter, type GenericSector } from './SauceCommandCenter';
 import { HeadroomPanel, KillPanel, PlayPanel, ReturnsPanel, card, h2, muted } from './SauceTools';
 import * as P from './SauceToysPanels';
+import { ToysDeckExplained, ToysStartups } from './ToysStartups';
 import { Dashboard, SectorDashboard } from './SauceToysCharts';
 import { sauceMethodNotes } from '@/lib/radar/sauce/toysV3';
 
@@ -39,10 +40,10 @@ const INDUSTRIES = [
 ];
 
 const TOYS_TABS = [
-  { group: 'Workspace', items: [['home', 'Command center'], ['thesis22', '22-Page Thesis PDF'], ['copilot', 'Ask Research Copilot']] },
+  { group: 'Workspace', items: [['home', 'Command center'], ['thesis22', '22-Page Thesis PDF'], ['deck', '13-slide deck, explained'], ['copilot', 'Ask Research Copilot']] },
   { group: 'Thesis', items: [['overview', 'Overview'], ['fit', 'Fit with Sauce'], ['hesitations', 'Four hesitations'], ['thesis', 'Thesis and tests']] },
   { group: 'Market', items: [['dash', 'Charts and calculators'], ['market', 'Market headroom'], ['growth', "What's growing"], ['plays', 'Which play wins'], ['gtm', 'Go-to-market']] },
-  { group: 'Companies', items: [['pipeline', '64-brand screen (3+2)'], ['proof', 'Proof and right to win']] },
+  { group: 'Companies', items: [['pipeline', '64-brand screen (3+2)'], ['startups', 'Startup deep-dives (7)'], ['proof', 'Proof and right to win']] },
   { group: 'Decide', items: [['v3', 'Investment call & gates'], ['decide', 'First move and scorecard'], ['returns', 'Returns and exit'], ['risks', 'Risks and limits']] },
   { group: 'Method', items: [['method', 'How we pick a thesis']] },
 ] as const;
@@ -309,6 +310,8 @@ export function SauceDeskView({
       case 'growth': return <P.Growth />;
       case 'plays': return <P.Plays />;
       case 'gtm': return <P.Gtm />;
+      case 'deck': return <ToysDeckExplained onOpenPage={openPage} />;
+      case 'startups': return <ToysStartups onOpenPage={openPage} />;
       case 'pipeline': return <P.Pipeline workspace={ws} canSave={true} saveWeights={(w: Record<CriterionKey, number>) => void save({ action: 'set_weights', weights: w })} />;
       case 'proof': return <P.Proof />;
       case 'decide': return <div className="space-y-6">{isToys && <P.FirstMove />}<PlayPanel {...common} /></div>;

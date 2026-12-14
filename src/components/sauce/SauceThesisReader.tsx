@@ -48,7 +48,7 @@ function loadDoc(url: string) {
   }));
 }
 
-function PdfPage({ url, n, ratio, label }: { url: string; n: number; ratio: string; label: string }) {
+export function PdfPage({ url, n, ratio, label }: { url: string; n: number; ratio: string; label: string }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<'idle' | 'drawing' | 'done' | 'error'>('idle');

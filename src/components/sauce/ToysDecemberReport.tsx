@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, BookOpen, ExternalLink, Presentation } from 'lucide-react';
 import { SauceToysOverview } from './SauceToysOverview';
+import { ToysDeckExplained, ToysStartups } from './ToysStartups';
 import { TOPICS, TOYS_ANSWERS } from '@/lib/radar/sauce/toysAnswers';
 
 const PDF = { '22p': '/docs/Sauce_VC_India_Toys_Investment_Thesis_22p.pdf', '13s': '/docs/Sauce_VC_Toy_Brief_Final_13Slide.pdf' } as const;
@@ -37,6 +38,10 @@ export function ToysDecemberReport({ onBack, onShowEarlier, onOpenDesk }: { onBa
       </header>
 
       <SauceToysOverview onOpenPage={openPage} onExplain={explain} onGo={onOpenDesk} />
+
+      <ToysStartups onOpenPage={openPage} />
+
+      <ToysDeckExplained onOpenPage={openPage} />
 
       <section aria-label="Full report">
         <h2 className="font-display text-xl font-semibold text-[#111318]">The full report, question by question</h2>
