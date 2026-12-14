@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Download, ExternalLink, FileText, Presentation } from 'lucide-react';
 import { card, h2, muted } from './SauceTools';
 
@@ -38,12 +38,105 @@ const SLIDES = [
   'The slightly funded leads', 'Unfunded options #3–#5', 'Bench, contrast case and risks', 'Decision, returns and 100-day gates', 'Thank you',
 ];
 
+// ponytail: renders with pdf.js (via unpdf) on a canvas, so it works even where the browser's PDF plug-in is off or blocked.
+// Pages draw lazily when scrolled near; the document loads once per file.
+const docs: Record<string, Promise<any>> = {};
+function loadDoc(url: string) {
+  return (docs[url] ??= import('unpdf').then(async ({ getDocumentProxy }) => {
+    const buf = await fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); });
+    return getDocumentProxy(new Uint8Array(buf));
+  }));
+}
+
+function PdfPage({ url, n, ratio, label }: { url: string; n: number; ratio: string; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [state, setState] = useState<'idle' | 'drawing' | 'done' | 'error'>('idle');
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let dead = false;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      setState('drawing');
+      loadDoc(url).then(async (doc) => {
+        const page = await doc.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(2.5, Math.max(1, (el.clientWidth * (window.devicePixelRatio || 1)) / base.width));
+        const vp = page.getViewport({ scale });
+        const c = canvas.current;
+        if (!c || dead) return;
+        c.width = vp.width; c.height = vp.height;
+        await page.render({ canvasContext: c.getContext('2d')!, viewport: vp, canvas: c }).promise;
+        if (!dead) setState('done');
+      }).catch(() => { delete docs[url]; if (!dead) setState('error'); });
+    }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => { dead = true; io.disconnect(); };
+  }, [url, n]);
+  return (
+    <div ref={box} style={{ aspectRatio: ratio }} className="relative">
+      <canvas ref={canvas} aria-label={label} className="block w-full h-full" />
+      {state !== 'done' && (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-[#71717A]">
+          {state === 'error' ? <a href={`${url}#page=${n}`} target="_blank" rel="noopener noreferrer" className="underline text-[#5F1138]">Could not draw this page. Open the PDF</a> : 'Loading page…'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PageViewer({ mode, page, total, onPage, pdfUrl }: { mode: '22p' | '13s'; page: number; total: number; onPage: (n: number) => void; pdfUrl: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const jumping = useRef(false);
+  const label = mode === '22p' ? 'Page' : 'Slide';
+
+  // Jump: scroll the chosen page to the top of the viewer. Scroll tracking is paused while the jump animates.
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+    if (!el || !box.current) return;
+    jumping.current = true;
+    box.current.scrollTo({ top: el.offsetTop - 8, behavior: 'smooth' });
+    const t = setTimeout(() => { jumping.current = false; }, 700);
+    return () => clearTimeout(t);
+  }, [page, mode]);
+
+  // Scrolling by hand updates the page counter.
+  const onScroll = () => {
+    if (jumping.current || !box.current) return;
+    const top = box.current.scrollTop + box.current.clientHeight * 0.3;
+    const els = Array.from(box.current.querySelectorAll<HTMLElement>('[data-page]'));
+    let cur = 1;
+    for (const el of els) if (el.offsetTop <= top) cur = Number(el.dataset.page);
+    if (cur !== page) onPage(cur);
+  };
+
+  return (
+    <div className="rounded-2xl border border-[#E5E2DC] bg-[#231B20] overflow-hidden shadow-sm">
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-[#1B1519] text-white/80 text-xs font-mono border-b border-white/10">
+        <span>{label} {page} of {total}</span>
+        <span className="flex items-center gap-2">
+          <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20 disabled:opacity-30">← Prev</button>
+          <button type="button" disabled={page >= total} onClick={() => onPage(page + 1)} className="rounded bg-white/10 px-2 py-1 hover:bg-white/20 disabled:opacity-30">Next →</button>
+          <a href={`${pdfUrl}#page=${page}`} target="_blank" rel="noopener noreferrer" className="text-[#E0A526] hover:underline">Open PDF ↗</a>
+        </span>
+      </div>
+      <div ref={box} onScroll={onScroll} className="h-[740px] overflow-y-auto bg-[#2B2328] p-3 space-y-3">
+        {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
+          <div key={`${mode}${n}`} data-page={n} style={{ aspectRatio: mode === '22p' ? '595 / 842' : '960 / 540' }} className={`mx-auto bg-white shadow-lg ${mode === '22p' ? 'max-w-[760px]' : 'max-w-[1100px]'}`}>
+            <PdfPage url={pdfUrl} n={n} ratio={mode === '22p' ? '595 / 842' : '960 / 540'} label={`${label} ${n} of ${total}`} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SauceThesisReader({ onAskCopilot, page, mode }: { onAskCopilot?: () => void; page?: number; mode?: '22p' | '13s' }) {
   const [activePage, setActivePage] = useState(page ?? 1);
   const [docMode, setDocMode] = useState<'22p' | '13s'>(mode ?? '22p');
   useEffect(() => { if (page) setActivePage(page); if (mode) setDocMode(mode); }, [page, mode]);
-
-  const activeUrl = docMode === '22p' ? `${PDF_22P_URL}#page=${activePage}&view=FitH` : `${DECK_13S_URL}#page=${activePage}&view=FitH`;
 
   return (
     <div className="space-y-5">
@@ -157,30 +250,14 @@ export function SauceThesisReader({ onAskCopilot, page, mode }: { onAskCopilot?:
           </div>
         </aside>
 
-        {/* Live Embedded PDF Viewer */}
-        <div className="rounded-2xl border border-[#E5E2DC] bg-[#231B20] overflow-hidden shadow-sm">
-          <div className="flex items-center justify-between px-4 py-2.5 bg-[#1B1519] text-white/80 text-xs font-mono border-b border-white/10">
-            <span>
-              {docMode === '22p'
-                ? `Sauce_VC_India_Toys_Investment_Thesis_22p.pdf — Page ${activePage} of 22`
-                : `Sauce_VC_Toy_Brief_Final_13Slide.pdf — Slide ${activePage} of 13`}
-            </span>
-            <a
-              href={docMode === '22p' ? PDF_22P_URL : DECK_13S_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[#E0A526] hover:underline"
-            >
-              Open in new tab ↗
-            </a>
-          </div>
-          <iframe
-            key={activeUrl}
-            src={activeUrl}
-            title={docMode === '22p' ? '22-Page India Toys Investment Thesis' : '13-Slide IC Presentation'}
-            className="w-full h-[740px] bg-white"
-          />
-        </div>
+        {/* Page viewer: pages are pre-rendered images, so it works in every browser (no PDF plug-in needed) */}
+        <PageViewer
+          mode={docMode}
+          page={activePage}
+          total={docMode === '22p' ? 22 : 13}
+          onPage={setActivePage}
+          pdfUrl={docMode === '22p' ? PDF_22P_URL : DECK_13S_URL}
+        />
       </div>
     </div>
   );
