@@ -10,9 +10,16 @@ export const SPORTS_TABS = [
   { group: 'Workspace', items: [['home', 'Command center'], ['copilot', 'Ask and find']] },
   { group: 'Thesis', items: [['sp-overview', 'Overview'], ['sp-tailwinds', 'Tailwind ranking'], ['sp-back', 'What to back']] },
   { group: 'Evidence', items: [['sp-landscape', 'Landscape'], ['sp-consumer', 'Consumer insight'], ['sp-companies', 'Companies']] },
+  { group: 'Deep dives', items: [['sp-d-recovery', 'Recovery and sleep'], ['sp-d-participation', 'Running and participation']] },
   { group: 'Method', items: [['sp-method', 'How this was built']] },
 ] as const;
 export const SPORTS_TAB_IDS: string[] = SPORTS_TABS.flatMap((g) => g.items.map((i) => i[0] as string));
+
+/** One research run per sub-sector (same engine, same verification), each on its own brief. */
+export const SPORTS_DEEP: Record<string, { name: string; load: () => Promise<SectorBrief> }> = {
+  recovery: { name: 'Recovery and sleep products', load: async () => (await import('./sportsDeep/recovery.json')).default as unknown as SectorBrief },
+  participation: { name: 'Running, HYROX and participation gear', load: async () => (await import('./sportsDeep/participation.json')).default as unknown as SectorBrief },
+};
 
 export async function loadSportsBrief(): Promise<SectorBrief> {
   return (await import('./sportsBrief.json')).default as unknown as SectorBrief;

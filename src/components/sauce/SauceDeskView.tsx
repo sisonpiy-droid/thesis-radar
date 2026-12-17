@@ -507,7 +507,7 @@ export function SauceDeskView({
       )}
 
       <div className="sauce-desk-grid grid gap-6 lg:grid-cols-[14rem_1fr] pb-24">
-        <nav aria-label="Thesis sections" className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-4 lg:sticky lg:top-20 self-start">
+        <nav aria-label="Thesis sections" className="rounded-xl bg-white border border-[#E6E4DE] p-3.5 space-y-4 lg:sticky lg:top-20 self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto overscroll-contain">
           {tabs.map((g) => (
             <div key={g.group}>
               <div className="px-2 text-[10px] font-mono font-semibold uppercase tracking-[0.12em] text-[#71717A] mb-1.5">

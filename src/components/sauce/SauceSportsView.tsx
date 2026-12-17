@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import type { EvidenceItem, HypothesisResult, SectorBrief } from '@/lib/radar/sectorBrief';
-import { DIMS, SPORTS_BACK, SPORTS_DONT, dimLabel, fmtSize, loadSportsBrief, ranked, srcLink } from '@/lib/radar/sauce/sportsCase';
+import { DIMS, SPORTS_DEEP, SPORTS_BACK, SPORTS_DONT, dimLabel, fmtSize, loadSportsBrief, ranked, srcLink } from '@/lib/radar/sauce/sportsCase';
 import { card, h2, muted } from './SauceTools';
 import { GOLD, GREEN, HBars, Kpi, ORANGE, PLUM, Tile } from './SauceDashKit';
 
@@ -332,6 +332,43 @@ function Method({ b }: { b: SectorBrief }) {
   );
 }
 
+/** A full sub-sector research run, shown in depth: tailwinds with evidence, landscape, consumer signals, companies and every source. */
+function DeepDive({ b, name }: { b: SectorBrief; name: string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? b.sources : b.sources.slice(0, 25);
+  return (
+    <div className="space-y-5">
+      <section className={card}>
+        <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#5F1138] font-semibold">Deep dive · its own research run</div>
+        <h2 className={`${h2} mt-1`}>{name}</h2>
+        <div className="mt-3 grid gap-3 grid-cols-2 md:grid-cols-4">
+          <Kpi value={String(b.stats.queries)} label="web searches" />
+          <Kpi value={String(b.stats.sources)} label="sources read" />
+          <Kpi value={String(b.stats.verifiedFacts)} label="verified facts" sub={`${b.stats.rejectedFacts} rejected`} />
+          <Kpi value={String(b.companies.filter((c) => c.class !== 'excluded').length)} label="companies found" />
+        </div>
+        <p className="mt-3 text-xs text-[#52525B]">Every figure and quote below was checked against its source in code. Run {new Date(b.generatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}.</p>
+      </section>
+      <Tailwinds b={b} />
+      <Landscape b={b} />
+      <Consumer b={b} />
+      <Companies b={b} />
+      <section className={card}>
+        <h2 className={h2}>Every source read ({b.sources.length})</h2>
+        <ul className="mt-2 grid gap-1 sm:grid-cols-2 text-xs">{shown.map((s) => <li key={s.id} className="truncate"><a href={s.url} target="_blank" rel="noreferrer noopener" className="text-[#233E39] hover:underline"><span className="font-mono text-[10.5px] mr-1.5">{s.id}</span>{s.title || s.host}</a></li>)}</ul>
+        {b.sources.length > 25 && <button type="button" onClick={() => setAll((v) => !v)} className="mt-3 rounded-lg border border-[#D8D3C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#233E39] hover:bg-[#F3F1EB]">{all ? 'Show fewer' : `Show all ${b.sources.length}`}</button>}
+      </section>
+    </div>
+  );
+}
+
+function DeepLoader({ id }: { id: string }) {
+  const [b, setB] = useState<SectorBrief | null>(null);
+  useEffect(() => { let live = true; setB(null); void SPORTS_DEEP[id]?.load().then((x) => { if (live) setB(x); }); return () => { live = false; }; }, [id]);
+  if (!b) return <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading the research…</div>;
+  return <DeepDive b={b} name={SPORTS_DEEP[id].name} />;
+}
+
 export function SauceSportsView({ tab, onExplain, go }: { tab: string; onExplain: (id: string) => void; go: (tab: string) => void }) {
   const [b, setB] = useState<SectorBrief | null>(null);
   useEffect(() => { let live = true; void loadSportsBrief().then((x) => { if (live) setB(x); }); return () => { live = false; }; }, []);
@@ -348,6 +385,7 @@ export function SauceSportsView({ tab, onExplain, go }: { tab: string; onExplain
       default: return null;
     }
   }, [b, tab, onExplain, go]);
+  if (tab.startsWith('sp-d-') && SPORTS_DEEP[tab.slice(5)]) return <DeepLoader id={tab.slice(5)} />;
   if (!b) return <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading the research…</div>;
   return body;
 }
