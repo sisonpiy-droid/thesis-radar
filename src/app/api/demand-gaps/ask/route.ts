@@ -14,16 +14,22 @@ let corpus: EvidenceRef[] | null = null;
 async function getCorpus() { return (corpus ??= buildCorpus(await loadAllSnapshots())); }
 
 async function handlePOST(req: NextRequest) {
-  let b: { question?: unknown; vertical?: unknown; history?: unknown };
+  let b: { question?: unknown; vertical?: unknown; history?: unknown; extra?: unknown };
   try { b = (await req.json()) as typeof b; } catch { return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 }); }
   const question = typeof b.question === 'string' ? b.question.trim().slice(0, 500) : '';
   if (question.length < 4) return NextResponse.json({ error: 'Ask a question of a few words.' }, { status: 400 });
-  const vertical = typeof b.vertical === 'string' && ['consumer-brands', 'consumer-mobile', 'smb-ai'].includes(b.vertical) ? b.vertical : null;
+  const vertical = typeof b.vertical === 'string' && ['consumer-brands', 'consumer-mobile', 'smb-ai', 'custom'].includes(b.vertical) ? b.vertical : null;
   const history = Array.isArray(b.history)
     ? b.history.slice(-4).map((m) => (m && typeof m === 'object' ? `${(m as { role?: string }).role === 'user' ? 'Student' : 'Buddy'}: ${String((m as { content?: unknown }).content ?? '').slice(0, 400)}` : '')).filter(Boolean).join('\n')
     : '';
 
-  const items = retrieve(await getCorpus(), question, vertical, 8);
+  // The user's own research runs live in their browser; the client sends only its few best-matching items.
+  const t = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const extra: EvidenceRef[] = (Array.isArray(b.extra) ? b.extra : []).slice(0, 8).map((e, i) => {
+    const x = e as Record<string, unknown>;
+    return { n: 100000 + i, kind: 'evidence', vertical: 'custom', pocket: t(x.pocket, 160), stance: t(x.stance, 12) || undefined, summary: t(x.summary, 300), quote: t(x.quote, 400), url: /^https?:\/\//.test(t(x.url, 400)) ? t(x.url, 400) : '', host: t(x.host, 80), run: 'my research', date: t(x.date, 10) } as EvidenceRef;
+  }).filter((e) => e.quote && e.url);
+  const items = vertical === 'custom' ? retrieve(extra, question, null, 8) : retrieve([...(await getCorpus()), ...extra], question, vertical, 8);
   if (!items.length) {
     return NextResponse.json({ answered: false, answer: 'The verified research does not cover this yet, so I will not guess. Try naming a product type, user group or business workflow, or run a fresh research pass on the vertical.', sources: [] });
   }

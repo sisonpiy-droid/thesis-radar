@@ -25,3 +25,13 @@ test('buddy retrieval abstains on off-topic questions and citations must be real
   assert.equal(checkCitations('Owners do it by hand [9].', 3), null); // invented source
   assert.equal(checkCitations('No citation at all.', 3), null);
 });
+
+test('forecast only compounds sourced figures and never invents a growth rate', async () => {
+  const { marketRows } = await import('../src/lib/radar/demand/forecast.ts');
+  const seg = (name, sizeUsdM, growthPct, growthN) => ({ name, sizeInrCr: null, sizeUsdM, growthPct, growthN, sourcesDisagree: false, figures: [] });
+  const rows = marketRows({ segments: [seg('A', 100, 10, 2), seg('B', 50, null, 0), seg('C', null, 20, 1)] });
+  assert.equal(rows.length, 2); // C has no sourced size, so no row
+  const a = rows.find((r) => r.segment === 'A'); const b = rows.find((r) => r.segment === 'B');
+  assert.equal(a.in3y, 133.1); assert.equal(a.in5y, 161.1);
+  assert.equal(b.in3y, null); assert.equal(b.in5y, null); // no sourced growth, no forecast
+});

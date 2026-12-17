@@ -40,7 +40,7 @@ export function retrieve(corpus: EvidenceRef[], question: string, vertical: stri
   const N = docs.length || 1;
   const avg = docs.reduce((a, x) => a + x.t.length, 0) / N || 1;
   const terms = [...new Set(q)];
-  const need = terms.length < 2 ? 1 : Math.max(2, Math.ceil(terms.length * 0.34)); // a lone shared word is not relevance
+  const need = terms.length < 2 ? 1 : Math.max(2, Math.ceil(terms.length * 0.25)); // a lone shared word is not relevance
   const scored = docs.map(({ d, t }) => {
     let s = 0; const tf = new Map<string, number>(); let hit = 0;
     for (const w of t) tf.set(w, (tf.get(w) ?? 0) + 1);
@@ -52,7 +52,7 @@ export function retrieve(corpus: EvidenceRef[], question: string, vertical: stri
     }
     return { d, s: hit >= need ? s : 0 };
   }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s);
-  const floor = Math.max(1.5, (scored[0]?.s ?? 0) * 0.35);
+  const floor = Math.max(0.3, (scored[0]?.s ?? 0) * 0.35);
   return scored.filter((x) => x.s >= floor).slice(0, k).map((x) => x.d);
 }
 

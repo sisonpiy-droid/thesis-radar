@@ -12,7 +12,7 @@ import type { SupplyItem, SupplyMap } from './demand/supply';
 export const DEMAND_BAR = 65;
 export const SUPPLY_BAR = 3;
 
-export type VerticalId = 'consumer-brands' | 'consumer-mobile' | 'smb-ai';
+export type VerticalId = 'consumer-brands' | 'consumer-mobile' | 'smb-ai' | 'custom';
 
 export interface DemandRun { id: string; label: string; industry: string; brief: string }
 export interface Vertical {

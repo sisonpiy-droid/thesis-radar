@@ -6,12 +6,16 @@ import { askJson, hostOf, norm, pool, quoteOk, tavily } from '../sectorBrief';
 export interface SupplyItem { name: string; makes: string; quote: string; url: string; host: string; title: string }
 export type SupplyMap = Record<string, SupplyItem[]>; // hypothesis id -> verified serving products
 
-export async function scanSupply(pockets: Array<{ id: string; title: string; statement: string }>): Promise<SupplyMap> {
+export async function scanSupply(pockets: Array<{ id: string; title: string; statement: string }>, context = ''): Promise<SupplyMap> {
   const out: SupplyMap = {};
   await pool(pockets, 3, async (p) => {
+    // Pocket titles read like hypotheses, so also ask for queries that name the user need itself.
+    const w = await askJson(`Topic: ${context || 'general'}. Unmet need: "${p.title}" (${p.statement}). Write 2 short web search queries (max 9 words each) that would find existing apps, tools or products people in India use for this need. Name the need, not the hypothesis. Return JSON {"queries":["",""]}.`, 'fast', 200, 15000);
+    const wq = (Array.isArray(w?.queries) ? (w!.queries as unknown[]) : []).map((x) => String(x).trim().slice(0, 100)).filter((x) => x.length > 5).slice(0, 2);
     const hits = (await Promise.all([
       tavily(`${p.title} India existing apps tools startups already offering`),
       tavily(`best alternatives for ${p.title} in India`),
+      ...wq.map((q) => tavily(q)),
     ])).flat();
     const seen = new Set<string>(); const srcs: Array<{ id: string; title: string; url: string; text: string; raw: string }> = [];
     for (const r of hits) {

@@ -3,22 +3,28 @@
 // Demand Gaps: a research workspace for students and mentors. Explore ranked pockets of underserved demand,
 // open a dossier with sourced evidence, ask a buddy that answers only from verified quotes, and keep a shortlist.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookmarkCheck, Download, ExternalLink, Loader2, Send } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Download, ExternalLink, Loader2, Search, Send, Trash2 } from 'lucide-react';
 import { DEMAND_BAR, SUPPLY_BAR, VERTICALS, pocketsFromBrief, rankPockets, type Pocket, type VerticalId } from '@/lib/radar/demandGaps';
 import { loadAllSnapshots } from '@/lib/radar/demand/snapshots';
+import { buildCorpus, retrieve } from '@/lib/radar/demand/ask';
+import { marketRows } from '@/lib/radar/demand/forecast';
+import type { SectorBrief } from '@/lib/radar/sectorBrief';
+import type { SupplyMap } from '@/lib/radar/demand/supply';
 import { srcLink } from '@/lib/radar/sauce/sportsCase';
 import { Kpi } from './sauce/SauceDashKit';
 
-type Tab = 'explore' | 'ask' | 'shortlist' | 'method';
+type Tab = 'research' | 'explore' | 'ask' | 'shortlist' | 'method';
+interface MyRun { id: string; topic: string; vertical: string; geography: string; createdAt: string; brief: SectorBrief; supply: SupplyMap; warning?: string }
 type Snap = Awaited<ReturnType<typeof loadAllSnapshots>>[number];
 interface Src { n: number; pocket: string; stance: string | null; summary: string; quote: string; url: string; host: string; date: string }
 interface Msg { role: 'user' | 'buddy'; text: string; sources?: Src[]; cited?: number[]; mode?: string }
 
 const SAVED = 'demand-gaps:shortlist';
+const RUNS = 'demand-gaps:runs';
 const PLUM = '#2B0D2C';
 const card = 'rounded-2xl border border-[#E5E2DC] bg-white p-4 sm:p-5';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-[#D8D3C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#233E39] hover:bg-[#F3F1EB] disabled:opacity-50';
-const vname = (id: string) => VERTICALS.find((v) => v.id === id)?.name ?? id;
+const vname = (id: string) => (id === 'custom' ? 'My research' : VERTICALS.find((v) => v.id === id)?.name ?? id);
 
 function Matrix({ pockets, selected, onSelect }: { pockets: Pocket[]; selected: string | null; onSelect: (id: string) => void }) {
   const W = 560, H = 280, L = 44, B = 34, T = 10, R = 12;
@@ -46,21 +52,46 @@ function Matrix({ pockets, selected, onSelect }: { pockets: Pocket[]; selected: 
   );
 }
 
-function briefMd(p: Pocket): string {
-  const v = VERTICALS.find((x) => x.id === p.vertical)!;
+function briefMd(p: Pocket, plan?: string): string {
+  const v = VERTICALS.find((x) => x.id === p.vertical) ?? null;
   const ev = p.hypothesis.evidence.filter((e) => e.stance === 'supports').slice(0, 5);
-  return [`# Project brief: ${p.title}`, '', `Vertical: ${v.name} · Demand ${p.demand ?? 'n/a'} · ${p.supply} already serving · ${p.sources} sources · ${p.confidence} confidence`, '', p.statement, '', '## Evidence (verified quotes)',
+  return [`# Project brief: ${p.title}`, '', `Vertical: ${vname(p.vertical)} · Demand ${p.demand ?? 'n/a'} · ${p.supply} already serving · ${p.sources} sources · ${p.confidence} confidence`, '', p.statement, '', '## Evidence (verified quotes)',
     ...ev.map((e) => `- ${e.summary}\n  > "${e.quote}" (${srcLink(p.brief, e.sourceId)?.url ?? e.sourceId})`), '', p.supplyNames.length ? `## Already serving\n${p.supplyNames.join(', ')}` : '', '',
-    '## How a student team could start (guidance, not sourced)', `- Skills: ${v.build.skills}`, `- First version: ${v.build.firstVersion}`, `- First users: ${v.build.firstUsers}`].join('\n');
+    ...(plan ? ['', '## Suggested plan (AI-written from the evidence above; check before relying on it)', plan] : []),
+    ...(v ? ['## How a student team could start (guidance, not sourced)', `- Skills: ${v.build.skills}`, `- First version: ${v.build.firstVersion}`, `- First users: ${v.build.firstUsers}`] : [])].join('\n');
 }
 
 function download(name: string, text: string, type: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
 
+function runReport(r: MyRun): string {
+  const ps = rankPockets(pocketsFromBrief(r.brief, 'custom', r.topic, r.supply));
+  const m = marketRows(r.brief);
+  return [`# Demand Gaps report: ${r.topic}`, '', `Researched ${r.createdAt.slice(0, 10)} · ${r.brief.stats.queries} searches · ${r.brief.stats.sources} sources · ${r.brief.stats.verifiedFacts} verified facts (${r.brief.stats.rejectedFacts} rejected)`,
+    'Every claim below has a quote checked against its source page. Scores are computed in code. A pocket is underserved when demand is at least 65, at most 3 products serve it, and confidence is not low.', '',
+    r.warning ? `Note: ${r.warning}\n` : '', `## Summary\n${ps.filter((p) => p.underserved).length} underserved of ${ps.length} pockets.`, '',
+    ...(m.length ? ['## Market size and forecast (sourced figures only)', ...m.map((x) => `- ${x.segment}: ${x.size} ${x.unit}${x.growthPct != null ? `, ${x.growthPct}% a year; compounded ${x.in3y} in 3 years, ${x.in5y} in 5 years` : ', no sourced growth rate so no forecast'}`), ''] : []),
+    ...ps.map((p) => briefMd(p)), ''].join('\n');
+}
+
 function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSave: () => void; onAsk: () => void }) {
   const [all, setAll] = useState(false);
-  const v = VERTICALS.find((x) => x.id === p.vertical)!;
+  const [plan, setPlan] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planErr, setPlanErr] = useState('');
+  const v = VERTICALS.find((x) => x.id === p.vertical) ?? null;
+  const market = useMemo(() => marketRows(p.brief), [p.brief]);
+  useEffect(() => { setPlan(''); setPlanErr(''); }, [p.id]);
+  const makePlan = async () => {
+    setPlanBusy(true); setPlanErr('');
+    try {
+      const res = await fetch('/api/demand-gaps/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: p.title, statement: p.statement, vertical: p.vertical, evidence: p.hypothesis.evidence.slice(0, 8), serving: p.supplyNames }) });
+      const j = (await res.json().catch(() => ({}))) as { plan?: string; error?: string };
+      if (!res.ok || !j.plan) throw new Error(j.error || `Failed (${res.status}).`);
+      setPlan(j.plan);
+    } catch (e) { setPlanErr(e instanceof Error ? e.message : 'Failed.'); } finally { setPlanBusy(false); }
+  };
   const ev = [...p.hypothesis.evidence].sort((a, b) => Number(b.stance === 'supports') - Number(a.stance === 'supports'));
   const shown = all ? ev : ev.slice(0, 6);
   return (
@@ -77,7 +108,8 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={btn} onClick={onSave}>{saved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}{saved ? 'In shortlist' : 'Add to shortlist'}</button>
         <button type="button" className={btn} onClick={onAsk}>Ask the buddy about this</button>
-        <button type="button" className={btn} onClick={() => download(`project-brief-${p.hypothesis.id}.md`, briefMd(p), 'text/markdown')}><Download className="h-3.5 w-3.5" />Project brief (.md)</button>
+        <button type="button" className={btn} disabled={planBusy} onClick={() => void makePlan()}>{planBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}Make a 6-week plan</button>
+        <button type="button" className={btn} onClick={() => download(`project-brief-${p.hypothesis.id}.md`, briefMd(p, plan), 'text/markdown')}><Download className="h-3.5 w-3.5" />Project brief (.md)</button>
       </div>
       <div className="mt-3 grid gap-3 grid-cols-2 sm:grid-cols-4">
         <Kpi value={String(p.supports)} label="evidence for" /><Kpi value={String(p.contradicts)} label="evidence against" />
@@ -89,11 +121,21 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
           <ul className="mt-1.5 grid gap-1.5 sm:grid-cols-2">{p.supplyItems.map((i) => (
             <li key={i.name} className="rounded-lg border border-[#E5E2DC] p-2 text-xs"><b className="text-[#111318]">{i.name}</b> <span className="text-[#52525B]">{i.makes}</span>
               <a href={i.url} target="_blank" rel="noreferrer noopener" title={i.quote} className="ml-1 inline-flex items-center gap-0.5 font-mono text-[10px] text-[#233E39] hover:underline">{i.host}<ExternalLink className="h-2.5 w-2.5" /></a></li>))}</ul>
-        ) : p.supplyNames.length > 0 ? <p className="mt-1 text-xs text-[#52525B]">{p.supplyNames.join(', ')}</p> : <p className="mt-1 text-xs text-[#52525B]">No product found serving this in the sources searched.</p>}
+        ) : p.supplyNames.length > 0 ? <p className="mt-1 text-xs text-[#52525B]">{p.supplyNames.join(', ')}</p> : <p className="mt-1 text-xs text-[#8A5A00]">No product found serving this in the sources searched. That can mean a real gap or a missed search, so look for competitors yourself before you trust it.</p>}
       </div>
-      <div className="mt-3 rounded-lg bg-[#F5F2EB] p-3 text-xs text-[#3F3F46]">
-        <b>If you build here</b> (guidance, not sourced): skills {v.build.skills}. First version: {v.build.firstVersion}. First users: {v.build.firstUsers}.
-      </div>
+      {planErr && <p role="alert" className="mt-3 text-xs text-[#A32D12]">{planErr}</p>}
+      {plan && <div className="mt-3 rounded-lg border border-[#233E39] p-3"><div className="font-mono text-[10px] uppercase tracking-wider text-[#233E39] font-semibold">Suggested plan · written from the evidence below, check before relying on it</div><p className="mt-1.5 whitespace-pre-wrap text-sm text-[#14171A]">{plan.replace(/\*\*/g, '')}</p></div>}
+      {v && <div className="mt-3 rounded-lg bg-[#F5F2EB] p-3 text-xs text-[#3F3F46]"><b>If you build here</b> (guidance, not sourced): skills {v.build.skills}. First version: {v.build.firstVersion}. First users: {v.build.firstUsers}.</div>}
+      {market.length > 0 && (
+        <div className="mt-3 rounded-lg border border-[#E5E2DC] p-3">
+          <div className="text-xs font-semibold text-[#111318]">Market size and forecast (only figures a source states)</div>
+          <div className="mt-1.5 overflow-x-auto"><table className="w-full text-left text-xs">
+            <thead><tr className="font-mono text-[10px] uppercase text-[#71717A]"><th className="py-1 pr-3">Segment</th><th className="pr-3">Size now</th><th className="pr-3">Sourced growth</th><th className="pr-3">In 3 years</th><th>In 5 years</th></tr></thead>
+            <tbody>{market.map((m) => (<tr key={m.segment} className="border-t border-[#EFECE6]"><td className="py-1.5 pr-3 font-semibold text-[#111318]">{m.segment}{m.disagree ? ' *' : ''}</td><td className="pr-3">{m.size.toLocaleString('en-IN')} {m.unit}</td><td className="pr-3">{m.growthPct != null ? `${m.growthPct}% a year (${m.growthN} source${m.growthN === 1 ? '' : 's'})` : 'none found'}</td><td className="pr-3">{m.in3y != null ? m.in3y.toLocaleString('en-IN') : 'no forecast'}</td><td>{m.in5y != null ? m.in5y.toLocaleString('en-IN') : 'no forecast'}</td></tr>))}</tbody>
+          </table></div>
+          <p className="mt-1.5 text-[11px] text-[#52525B]">Projection = sourced size compounded at the sourced growth rate, not a model. A segment with no sourced growth rate gets no forecast. * sources disagree on size. Size and growth are for the whole segment, not for this one pocket.</p>
+        </div>
+      )}
       <ul className="mt-3 space-y-2">
         {shown.map((e, i) => {
           const l = srcLink(p.brief, e.sourceId);
@@ -112,17 +154,22 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
   );
 }
 
-function Ask({ seed, vertical, onSeedUsed }: { seed: string; vertical: VerticalId | 'all'; onSeedUsed: () => void }) {
+function Ask({ seed, vertical, onSeedUsed, runs }: { seed: string; vertical: VerticalId | 'all'; onSeedUsed: () => void; runs: MyRun[] }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const extraFor = (question: string) => {
+    if (!runs.length) return [];
+    const hits = retrieve(buildCorpus(runs.map((r) => ({ vertical: 'custom', run: r.topic, brief: r.brief, supply: r.supply }))), question, null, 6);
+    return hits.map((h) => ({ pocket: h.pocket, stance: h.stance, summary: h.summary, quote: h.quote, url: h.url, host: h.host, date: h.date }));
+  };
   const ask = async (text: string) => {
     const question = text.trim(); if (!question || busy) return;
     const history = msgs.map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
     setMsgs((m) => [...m, { role: 'user', text: question }]); setQ(''); setBusy(true);
     try {
-      const res = await fetch('/api/demand-gaps/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, vertical: vertical === 'all' ? undefined : vertical, history }) });
+      const res = await fetch('/api/demand-gaps/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, vertical: vertical === 'all' ? undefined : vertical, history, extra: extraFor(question) }) });
       const j = (await res.json().catch(() => ({}))) as { answer?: string; error?: string; sources?: Src[]; cited?: number[]; mode?: string };
       setMsgs((m) => [...m, { role: 'buddy', text: j.answer || j.error || `Something went wrong (${res.status}).`, sources: j.sources, cited: j.cited, mode: j.mode }]);
     } catch { setMsgs((m) => [...m, { role: 'buddy', text: 'Could not reach the server. Try again.' }]); }
@@ -168,7 +215,14 @@ function Ask({ seed, vertical, onSeedUsed }: { seed: string; vertical: VerticalI
 }
 
 export function DemandGapsView() {
-  const [tab, setTab] = useState<Tab>('explore');
+  const [tab, setTab] = useState<Tab>('research');
+  const [runs, setRuns] = useState<MyRun[]>([]);
+  const [topic, setTopic] = useState('');
+  const [rvert, setRvert] = useState<VerticalId>('custom');
+  const [rbusy, setRbusy] = useState(false);
+  const [rerr, setRerr] = useState('');
+  const [note, setNote] = useState('');
+  const [secs, setSecs] = useState(0);
   const [snaps, setSnaps] = useState<Snap[] | null>(null);
   const [vf, setVf] = useState<VerticalId | 'all'>('all');
   const [only, setOnly] = useState(false);
@@ -180,10 +234,35 @@ export function DemandGapsView() {
   useEffect(() => {
     void loadAllSnapshots().then(setSnaps);
     try { setSaved(JSON.parse(window.localStorage.getItem(SAVED) || '[]') as string[]); } catch { /* ignore corrupt */ }
+    try { setRuns(JSON.parse(window.localStorage.getItem(RUNS) || '[]') as MyRun[]); } catch { /* ignore corrupt */ }
   }, []);
+  const saveRuns = (next: MyRun[]) => {
+    let keep = next.slice(0, 8);
+    for (;;) { try { window.localStorage.setItem(RUNS, JSON.stringify(keep)); break; } catch { if (keep.length <= 1) break; keep = keep.slice(0, -1); } }
+    setRuns(keep);
+  };
+  useEffect(() => { if (!rbusy) return; setSecs(0); const t = window.setInterval(() => setSecs((x) => x + 1), 1000); return () => window.clearInterval(t); }, [rbusy]);
+  const research = async (t: string, force = false) => {
+    const q = t.trim(); if (q.length < 3 || rbusy) return;
+    const have = runs.find((r) => r.topic.toLowerCase() === q.toLowerCase());
+    if (have && !force) { setTopic(''); setVf('custom'); setSel(null); setNote(`You already researched “${have.topic}” on ${have.createdAt.slice(0, 10)}. Opening it. Use Run again to refresh it.`); setTab('explore'); return; }
+    setRbusy(true); setRerr(''); setNote('');
+    const ctl = new AbortController(); const timer = window.setTimeout(() => ctl.abort(), 290_000);
+    try {
+      const res = await fetch('/api/demand-gaps/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: q, vertical: rvert }), signal: ctl.signal });
+      const j = (await res.json().catch(() => ({}))) as { brief?: SectorBrief; supply?: SupplyMap; topic?: string; vertical?: string; geography?: string; createdAt?: string; warning?: string; error?: string };
+      if (res.status === 429) throw new Error('You have used the research limit for now. Wait a few minutes and try again.');
+      if (res.status === 401 || res.status === 403) throw new Error('Your session expired. Reload the page and try again.');
+      if (!res.ok || !j.brief) throw new Error(j.error || `The research failed (${res.status}). Please try again.`);
+      const run: MyRun = { id: `run-${Date.now()}`, topic: j.topic || q, vertical: j.vertical || rvert, geography: j.geography || 'India', createdAt: j.createdAt || new Date().toISOString(), brief: j.brief, supply: j.supply ?? {}, warning: j.warning || undefined };
+      saveRuns([run, ...runs.filter((r) => r.topic.toLowerCase() !== run.topic.toLowerCase())]);
+      setTopic(''); setVf('custom'); setSel(null); setNote(j.warning || ''); setTab('explore');
+    } catch (e) { setRerr(e instanceof DOMException && e.name === 'AbortError' ? 'This took too long and was stopped. Try a narrower topic.' : e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e instanceof Error ? e.message : 'The research failed.'); }
+    finally { window.clearTimeout(timer); setRbusy(false); }
+  };
   const persist = (ids: string[]) => { setSaved(ids); window.localStorage.setItem(SAVED, JSON.stringify(ids)); };
 
-  const all = useMemo(() => rankPockets((snaps ?? []).flatMap((s) => pocketsFromBrief(s.brief, s.vertical as VerticalId, s.run, s.supply))), [snaps]);
+  const all = useMemo(() => rankPockets([...(snaps ?? []).flatMap((s) => pocketsFromBrief(s.brief, s.vertical as VerticalId, s.run, s.supply)), ...runs.flatMap((r) => pocketsFromBrief(r.brief, 'custom', r.topic, r.supply).map((p) => ({ ...p, id: `${r.id}:${p.id}` })))]), [snaps, runs]);
   const list = useMemo(() => {
     const t = text.trim().toLowerCase();
     return all.filter((p) => (vf === 'all' || p.vertical === vf) && (!only || p.underserved) && (!t || `${p.title} ${p.statement}`.toLowerCase().includes(t)));
@@ -191,7 +270,7 @@ export function DemandGapsView() {
   const selected = all.find((p) => p.id === sel) ?? list[0] ?? null;
   const mine = all.filter((p) => saved.includes(p.id));
   const toggle = (id: string) => persist(saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id]);
-  const tabs: Array<[Tab, string]> = [['explore', 'Explore pockets'], ['ask', 'Ask the buddy'], ['shortlist', `My shortlist (${saved.length})`], ['method', 'Method and sources']];
+  const tabs: Array<[Tab, string]> = [['research', 'Research a topic'], ['explore', 'Explore pockets'], ['ask', 'Ask the buddy'], ['shortlist', `My shortlist (${saved.length})`], ['method', 'Method and sources']];
 
   return (
     <div className="space-y-5">
@@ -207,8 +286,37 @@ export function DemandGapsView() {
 
       {!snaps ? <div className="flex items-center gap-2 text-xs text-[#3F4542]"><Loader2 className="h-4 w-4 animate-spin" /> Loading the research…</div> : (
         <>
+          {tab === 'research' && (
+            <section className={card}>
+              <h2 className="font-display text-lg font-semibold text-[#111318]">Research anything</h2>
+              <p className="mt-1 text-sm text-[#3F3F46]">Type a product, an app, a market or an idea, like “Tinder”, “dating apps for tier-2 cities” or “AI tools for tutors”. The platform searches the web, keeps only claims it can quote from a source, finds where demand is unmet and who already serves it, and adds market size and forecast where sources give them. It takes about a minute.</p>
+              <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void research(topic); }}>
+                <input value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} disabled={rbusy} placeholder="What do you want to research?" aria-label="Topic to research" className="min-w-0 flex-1 rounded-lg border border-[#D8D3C8] bg-white px-3 py-2.5 text-sm" />
+                <select value={rvert} onChange={(e) => setRvert(e.target.value as VerticalId)} disabled={rbusy} aria-label="Area" className="rounded-lg border border-[#D8D3C8] bg-white px-3 py-2.5 text-sm">
+                  <option value="custom">Any area</option>{VERTICALS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+                <button type="submit" disabled={rbusy || topic.trim().length < 3} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#233E39] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#192E2A] disabled:opacity-50">{rbusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}{rbusy ? 'Researching…' : 'Research'}</button>
+              </form>
+              {rbusy && <p className="mt-2 text-xs text-[#52525B]" aria-live="polite">Searching, reading sources and checking quotes… {secs}s. Please keep this tab open.</p>}
+              {rerr && <p role="alert" className="mt-2 rounded-lg border border-[#F0C2B8] bg-[#FBEAE5] p-2.5 text-sm text-[#7A2410]">{rerr}</p>}
+              {!rbusy && <div className="mt-3 flex flex-wrap gap-2">{['Tinder and dating apps', 'Pickleball gear', 'Tools for private tutors', 'Meal prep for hostel students', 'AI for local clinics'].map((c) => <button key={c} type="button" className={btn} onClick={() => { setTopic(c); void research(c); }}>{c}</button>)}</div>}
+              {runs.length > 0 && (
+                <div className="mt-5">
+                  <div className="text-xs font-semibold text-[#111318]">Your research (saved in this browser)</div>
+                  <ul className="mt-2 space-y-2">{runs.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E2DC] p-3">
+                      <div><div className="text-sm font-semibold text-[#111318]">{r.topic}</div><div className="font-mono text-[10.5px] text-[#52525B]">{r.createdAt.slice(0, 10)} · {r.brief.stats.sources} sources · {r.brief.hypotheses.length} pockets</div></div>
+                      <div className="flex flex-wrap gap-2"><button type="button" className={btn} onClick={() => { setVf('custom'); setSel(null); setTab('explore'); }}>Open</button><button type="button" className={btn} onClick={() => download(`demand-gaps-${r.topic.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.md`, runReport(r), 'text/markdown')}><Download className="h-3.5 w-3.5" />Report</button><button type="button" className={btn} disabled={rbusy} onClick={() => void research(r.topic, true)}>Run again</button><button type="button" className={btn} aria-label={`Delete ${r.topic}`} onClick={() => saveRuns(runs.filter((x) => x.id !== r.id))}><Trash2 className="h-3.5 w-3.5" /></button></div>
+                    </li>))}</ul>
+                </div>
+              )}
+              <p className="mt-4 text-xs text-[#52525B]">Or browse the {all.filter((p) => p.vertical !== 'custom').length} pockets already researched in Explore.</p>
+            </section>
+          )}
+
           {tab === 'explore' && (
             <>
+              {note && <div role="status" className="rounded-xl border border-[#E8D9A8] bg-[#FBF5DF] p-3 text-sm text-[#5C4600]">{note}</div>}
               <div className="grid gap-3 sm:grid-cols-3">
                 {VERTICALS.map((v) => { const ps = all.filter((p) => p.vertical === v.id); return (
                   <button key={v.id} type="button" onClick={() => { setVf(vf === v.id ? 'all' : v.id); setSel(null); }} aria-pressed={vf === v.id}
@@ -217,6 +325,12 @@ export function DemandGapsView() {
                     <div className={`mt-0.5 text-xs ${vf === v.id ? 'text-white/70' : 'text-[#52525B]'}`}>{v.who}</div>
                     <div className="mt-3 font-mono text-[11px] font-semibold">{ps.filter((p) => p.underserved).length} underserved of {ps.length} pockets</div>
                   </button>); })}
+                {runs.length > 0 && (
+                  <button type="button" onClick={() => { setVf(vf === 'custom' ? 'all' : 'custom'); setSel(null); }} aria-pressed={vf === 'custom'} className={`rounded-2xl border p-4 text-left transition sm:col-span-3 ${vf === 'custom' ? 'border-[#2B0D2C] bg-[#2B0D2C] text-white' : 'border-[#E5E2DC] bg-white hover:border-[#C9C2B3]'}`}>
+                    <div className="font-display text-base font-semibold">My research</div>
+                    <div className="mt-1 font-mono text-[11px] font-semibold">{all.filter((p) => p.vertical === 'custom' && p.underserved).length} underserved of {all.filter((p) => p.vertical === 'custom').length} pockets from {runs.length} topic{runs.length === 1 ? '' : 's'}</div>
+                  </button>
+                )}
               </div>
               <section className={card}>
                 <div className="flex flex-wrap items-center gap-3">
@@ -246,13 +360,13 @@ export function DemandGapsView() {
             </>
           )}
 
-          {tab === 'ask' && <Ask seed={seed} vertical={vf} onSeedUsed={() => setSeed('')} />}
+          {tab === 'ask' && <Ask seed={seed} vertical={vf} onSeedUsed={() => setSeed('')} runs={runs} />}
 
           {tab === 'shortlist' && (
             <section className={card}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-[#111318]">My shortlist</h2>
-                {mine.length > 0 && <button type="button" className={btn} onClick={() => download('demand-gaps-shortlist.md', mine.map(briefMd).join('\n\n---\n\n'), 'text/markdown')}><Download className="h-3.5 w-3.5" />Download all briefs (.md)</button>}
+                {mine.length > 0 && <button type="button" className={btn} onClick={() => download('demand-gaps-shortlist.md', mine.map((p) => briefMd(p)).join('\n\n---\n\n'), 'text/markdown')}><Download className="h-3.5 w-3.5" />Download all briefs (.md)</button>}
               </div>
               <p className="mt-1 text-xs text-[#52525B]">Saved in this browser only. Nothing is sent anywhere.</p>
               {mine.length === 0 ? <p className="mt-3 text-sm text-[#3F3F46]">Nothing saved yet. Open a pocket in Explore and choose Add to shortlist.</p> : (
@@ -274,7 +388,7 @@ export function DemandGapsView() {
                   <li><b>Demand</b> is a 0 to 100 score computed in code from verified evidence on strength, size, durability and breadth. {DEMAND_BAR} is the bar for “supported”.</li>
                   <li><b>Supply</b> is the number of distinct named products or companies found serving the pocket.</li>
                   <li>A pocket is <b>underserved</b> when demand ≥ {DEMAND_BAR}, supply ≤ {SUPPLY_BAR} and confidence is not low. The same rule applies to every vertical.</li>
-                  <li>Supply comes from a separate search per pocket, so apps and AI tools are counted too: a product counts only if a source names it as serving that need, with a quote checked against the page. Open field is 3 or fewer, contested 4 to 7, crowded 8 or more.</li>
+                  <li>Supply comes from separate searches per pocket (worded around the user need), so apps and AI tools are counted too: a product counts only if a source names it as serving that need, with a quote checked against the page. Open field is 3 or fewer, contested 4 to 7, crowded 8 or more.</li>
                   <li>The buddy retrieves the most relevant verified quotes, may only rephrase them, and its answer is rejected unless every citation points at a quote it was given.</li>
                 </ol>
                 <p className="mt-3 text-xs text-[#52525B]">Limits: supply counts only companies the search surfaced, so it can undercount, mostly for software products. Evidence is public web content as of each run date, not surveys or interviews. The build guidance on each pocket is the team’s own suggestion, not sourced. Treat a flagged pocket as a strong lead to validate by talking to ten real users, not as proof.</p>
@@ -285,7 +399,7 @@ export function DemandGapsView() {
                   <thead><tr className="font-mono text-[10px] uppercase text-[#71717A]"><th className="py-1 pr-3">Run</th><th className="pr-3">Vertical</th><th className="pr-3">Date</th><th className="pr-3">Searches</th><th className="pr-3">Sources</th><th className="pr-3">Verified</th><th>Rejected</th></tr></thead>
                   <tbody>{snaps.map((s) => (<tr key={`${s.vertical}:${s.run}`} className="border-t border-[#EFECE6]"><td className="py-1.5 pr-3 font-semibold text-[#111318]">{s.run}</td><td className="pr-3">{vname(s.vertical)}</td><td className="pr-3">{s.brief.generatedAt.slice(0, 10)}</td><td className="pr-3">{s.brief.stats.queries}</td><td className="pr-3">{s.brief.stats.sources}</td><td className="pr-3">{s.brief.stats.verifiedFacts}</td><td>{s.brief.stats.rejectedFacts}</td></tr>))}</tbody>
                 </table></div>
-                <p className="mt-3 text-xs text-[#52525B]">A new run is started by the platform team with the research script, which keeps results the same for every student until the next dated refresh.</p>
+                <p className="mt-3 text-xs text-[#52525B]">These are the ready-made runs. Anything you research yourself in Research a topic is saved in your browser and works the same way, with its own date and sources.</p>
               </section>
             </div>
           )}
