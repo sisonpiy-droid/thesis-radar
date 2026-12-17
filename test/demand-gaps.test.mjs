@@ -35,3 +35,19 @@ test('forecast only compounds sourced figures and never invents a growth rate', 
   assert.equal(a.in3y, 133.1); assert.equal(a.in5y, 161.1);
   assert.equal(b.in3y, null); assert.equal(b.in5y, null); // no sourced growth, no forecast
 });
+
+test('trend series needs two dated sourced years and never mixes currencies', async () => {
+  const { marketSeries } = await import('../src/lib/radar/demand/forecast.ts');
+  const fig = (year, normalised, basis = 'current', currency = 'USD') => ({ metric: 'size', year, normalised, basis, currency, sourceId: 'S1' });
+  const seg = (name, figures, inr = false) => ({ name, sizeInrCr: inr ? 1 : null, sizeUsdM: inr ? null : 1, growthPct: null, growthN: 0, sourcesDisagree: false, figures });
+  const out = marketSeries({ segments: [seg('two', [fig(2024, 10), fig(2030, 30, 'forecast')]), seg('one', [fig(2024, 10)]), seg('mixed', [fig(2024, 10), fig(2030, 5, 'current', 'INR')]), seg('cagr', [fig(2024, 10), fig(2030, 99, 'cagr')])] });
+  assert.deepEqual(out.map((s) => s.segment), ['two']);
+});
+
+test('related words help retrieval but never lower the bar for off-topic questions', async () => {
+  const filler = Array.from({ length: 30 }, (_, i) => ({ ...h(`f${i}`, 50, 'high'), evidence: [{ stance: 'supports', summary: `Parents buy ${['crayons', 'prams', 'diapers', 'toys', 'books'][i % 5]} model ${i}`, quote: `parents buy product number ${i} for children`, sourceId: 'S1', hypothesisId: `f${i}`, dimension: 'strength' }] }));
+  const corpus = buildCorpus([{ vertical: 'smb-ai', run: 'r', brief: { ...brief, hypotheses: [...brief.hypotheses, ...filler] } }]);
+  assert.equal(retrieve(corpus, 'shop owners reconcile paperwork', null, 8, 'GST invoices').length > 0, true);
+  assert.equal(retrieve(corpus, 'population of Mars', null, 8, 'GST invoices hand reconcile').length, 0); // related words alone never make evidence relevant
+  assert.equal(retrieve(corpus, 'population of Mars', null, 8, 'planet space red martian').length, 0);
+});

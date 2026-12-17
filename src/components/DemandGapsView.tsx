@@ -7,7 +7,7 @@ import { Bookmark, BookmarkCheck, Download, ExternalLink, Loader2, Search, Send,
 import { DEMAND_BAR, SUPPLY_BAR, VERTICALS, pocketsFromBrief, rankPockets, type Pocket, type VerticalId } from '@/lib/radar/demandGaps';
 import { loadAllSnapshots } from '@/lib/radar/demand/snapshots';
 import { buildCorpus, retrieve } from '@/lib/radar/demand/ask';
-import { marketRows } from '@/lib/radar/demand/forecast';
+import { marketRows, marketSeries, type MarketSeries } from '@/lib/radar/demand/forecast';
 import type { SectorBrief } from '@/lib/radar/sectorBrief';
 import type { SupplyMap } from '@/lib/radar/demand/supply';
 import { srcLink } from '@/lib/radar/sauce/sportsCase';
@@ -75,6 +75,43 @@ function runReport(r: MyRun): string {
     ...ps.map((p) => briefMd(p)), ''].join('\n');
 }
 
+/** Dated size figures, each a dot with its source. Sources define a market differently, so dots are never joined into one line. */
+function TrendDots({ series, brief }: { series: MarketSeries; brief: SectorBrief }) {
+  const W = 360, H = 96, L = 8, R = 8, T = 8, B = 20;
+  const ys = series.points.map((p) => p.year); const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const vs = series.points.map((p) => Math.log10(Math.max(p.value, 0.01))); const v0 = Math.min(...vs), v1 = Math.max(...vs);
+  const x = (y: number) => L + ((y - y0) / Math.max(1, y1 - y0)) * (W - L - R);
+  const yy = (v: number) => T + (1 - (Math.log10(Math.max(v, 0.01)) - v0) / Math.max(0.3, v1 - v0)) * (H - T - B);
+  return (
+    <div className="rounded-lg border border-[#EFECE6] p-2">
+      <div className="text-xs font-semibold text-[#111318]">{series.segment} <span className="font-normal text-[#52525B]">({series.unit}, log scale)</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 w-full h-auto" role="img" aria-label={`Dated size figures for ${series.segment}`}>
+        <line x1={L} y1={H - B} x2={W - R} y2={H - B} stroke="#A1A1AA" />
+        {[y0, y1].map((y) => <text key={y} x={x(y)} y={H - 6} fontSize="9" textAnchor={y === y0 ? 'start' : 'end'} fill="#52525B">{y}</text>)}
+        {series.points.map((p) => <circle key={`${p.year}-${p.sourceId}`} cx={x(p.year)} cy={yy(p.value)} r={5} fill={p.kind === 'current' ? '#233E39' : '#fff'} stroke="#233E39" strokeWidth={2}><title>{`${p.year}: ${Math.round(p.value).toLocaleString('en-IN')} ${series.unit} (${p.kind}, ${brief.sources.find((s) => s.id === p.sourceId)?.host ?? p.sourceId})`}</title></circle>)}
+      </svg>
+    </div>
+  );
+}
+
+const DIM_LABEL: Record<string, string> = { strength: 'Strength of need', size: 'Market size', durability: 'Durability', breadth: 'Breadth of evidence' };
+function ScoreBars({ p }: { p: Pocket }) {
+  return (
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {(['strength', 'size', 'durability', 'breadth'] as const).map((d) => {
+        const sc = p.hypothesis.scores[d];
+        return (
+          <div key={d} className="rounded-lg border border-[#EFECE6] p-2">
+            <div className="flex justify-between text-xs"><span className="font-semibold text-[#111318]">{DIM_LABEL[d]}</span><span className="font-mono text-[#52525B]">{sc.score ?? 'n/a'}</span></div>
+            <div className="mt-1 h-1.5 rounded bg-[#ECEAE3]" role="img" aria-label={`${DIM_LABEL[d]} ${sc.score ?? 'no score'} out of 100`}><div className="h-1.5 rounded bg-[#233E39]" style={{ width: `${sc.score ?? 0}%` }} /></div>
+            <div className="mt-1 font-mono text-[10px] text-[#71717A]">{sc.supports} for · {sc.contradicts} against</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSave: () => void; onAsk: () => void }) {
   const [all, setAll] = useState(false);
   const [plan, setPlan] = useState('');
@@ -82,6 +119,7 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
   const [planErr, setPlanErr] = useState('');
   const v = VERTICALS.find((x) => x.id === p.vertical) ?? null;
   const market = useMemo(() => marketRows(p.brief), [p.brief]);
+  const series = useMemo(() => marketSeries(p.brief), [p.brief]);
   useEffect(() => { setPlan(''); setPlanErr(''); }, [p.id]);
   const makePlan = async () => {
     setPlanBusy(true); setPlanErr('');
@@ -115,6 +153,7 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
         <Kpi value={String(p.supports)} label="evidence for" /><Kpi value={String(p.contradicts)} label="evidence against" />
         <Kpi value={String(p.sources)} label="distinct sources" sub={`${p.confidence} confidence`} /><Kpi value={String(p.supply)} label="already serving" />
       </div>
+      <ScoreBars p={p} />
       <div className="mt-3">
         <div className="text-xs font-semibold text-[#111318]">Already serving this need ({p.supply}): <span className={p.crowding === 'open' ? 'text-[#0E6B3A]' : p.crowding === 'crowded' ? 'text-[#A32D12]' : 'text-[#8A5A00]'}>{p.crowding === 'open' ? 'open field' : p.crowding === 'crowded' ? 'crowded' : 'contested'}</span></div>
         {p.supplyItems.length > 0 ? (
@@ -133,6 +172,13 @@ function Dossier({ p, saved, onSave, onAsk }: { p: Pocket; saved: boolean; onSav
             <thead><tr className="font-mono text-[10px] uppercase text-[#71717A]"><th className="py-1 pr-3">Segment</th><th className="pr-3">Size now</th><th className="pr-3">Sourced growth</th><th className="pr-3">In 3 years</th><th>In 5 years</th></tr></thead>
             <tbody>{market.map((m) => (<tr key={m.segment} className="border-t border-[#EFECE6]"><td className="py-1.5 pr-3 font-semibold text-[#111318]">{m.segment}{m.disagree ? ' *' : ''}</td><td className="pr-3">{m.size.toLocaleString('en-IN')} {m.unit}</td><td className="pr-3">{m.growthPct != null ? `${m.growthPct}% a year (${m.growthN} source${m.growthN === 1 ? '' : 's'})` : 'none found'}</td><td className="pr-3">{m.in3y != null ? m.in3y.toLocaleString('en-IN') : 'no forecast'}</td><td>{m.in5y != null ? m.in5y.toLocaleString('en-IN') : 'no forecast'}</td></tr>))}</tbody>
           </table></div>
+          {series.length > 0 && (
+            <div className="mt-3">
+              <div className="text-xs font-semibold text-[#111318]">Dated figures from sources (hover a dot for the source)</div>
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-2">{series.map((x) => <TrendDots key={x.segment} series={x} brief={p.brief} />)}</div>
+              <p className="mt-1 text-[11px] text-[#52525B]">Solid dot: a figure for a year that has happened. Hollow dot: a source’s forecast. Sources define markets differently, so figures for the same year can disagree and are not joined into a line.</p>
+            </div>
+          )}
           <p className="mt-1.5 text-[11px] text-[#52525B]">Projection = sourced size compounded at the sourced growth rate, not a model. A segment with no sourced growth rate gets no forecast. * sources disagree on size. Size and growth are for the whole segment, not for this one pocket.</p>
         </div>
       )}
@@ -227,6 +273,7 @@ export function DemandGapsView() {
   const [vf, setVf] = useState<VerticalId | 'all'>('all');
   const [only, setOnly] = useState(false);
   const [text, setText] = useState('');
+  const [sort, setSort] = useState<'best' | 'demand' | 'supply' | 'evidence'>('best');
   const [sel, setSel] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const [seed, setSeed] = useState('');
@@ -265,8 +312,12 @@ export function DemandGapsView() {
   const all = useMemo(() => rankPockets([...(snaps ?? []).flatMap((s) => pocketsFromBrief(s.brief, s.vertical as VerticalId, s.run, s.supply)), ...runs.flatMap((r) => pocketsFromBrief(r.brief, 'custom', r.topic, r.supply).map((p) => ({ ...p, id: `${r.id}:${p.id}` })))]), [snaps, runs]);
   const list = useMemo(() => {
     const t = text.trim().toLowerCase();
-    return all.filter((p) => (vf === 'all' || p.vertical === vf) && (!only || p.underserved) && (!t || `${p.title} ${p.statement}`.toLowerCase().includes(t)));
-  }, [all, vf, only, text]);
+    const f = all.filter((p) => (vf === 'all' || p.vertical === vf) && (!only || p.underserved) && (!t || `${p.title} ${p.statement}`.toLowerCase().includes(t)));
+    if (sort === 'demand') return [...f].sort((a, b) => (b.demand ?? -1) - (a.demand ?? -1));
+    if (sort === 'supply') return [...f].sort((a, b) => a.supply - b.supply || (b.demand ?? -1) - (a.demand ?? -1));
+    if (sort === 'evidence') return [...f].sort((a, b) => b.sources - a.sources);
+    return f;
+  }, [all, vf, only, text, sort]);
   const selected = all.find((p) => p.id === sel) ?? list[0] ?? null;
   const mine = all.filter((p) => saved.includes(p.id));
   const toggle = (id: string) => persist(saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id]);
@@ -297,6 +348,7 @@ export function DemandGapsView() {
                 </select>
                 <button type="submit" disabled={rbusy || topic.trim().length < 3} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#233E39] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#192E2A] disabled:opacity-50">{rbusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}{rbusy ? 'Researching…' : 'Research'}</button>
               </form>
+              <ol className="mt-3 grid gap-2 sm:grid-cols-3 text-xs text-[#3F3F46]">{[['1. Type a topic', 'A product, an app, a market or an idea.'], ['2. We check the web', 'Only quotes found on real pages are kept, with links and dates.'], ['3. You get a map', 'Where demand is strong, who already serves it, and a plan to start.']].map(([t, d]) => <li key={t} className="rounded-lg bg-[#F5F2EB] p-3"><b className="text-[#111318]">{t}</b><br />{d}</li>)}</ol>
               {rbusy && <p className="mt-2 text-xs text-[#52525B]" aria-live="polite">Searching, reading sources and checking quotes… {secs}s. Please keep this tab open.</p>}
               {rerr && <p role="alert" className="mt-2 rounded-lg border border-[#F0C2B8] bg-[#FBEAE5] p-2.5 text-sm text-[#7A2410]">{rerr}</p>}
               {!rbusy && <div className="mt-3 flex flex-wrap gap-2">{['Tinder and dating apps', 'Pickleball gear', 'Tools for private tutors', 'Meal prep for hostel students', 'AI for local clinics'].map((c) => <button key={c} type="button" className={btn} onClick={() => { setTopic(c); void research(c); }}>{c}</button>)}</div>}
@@ -335,6 +387,7 @@ export function DemandGapsView() {
               <section className={card}>
                 <div className="flex flex-wrap items-center gap-3">
                   <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter pockets by keyword" aria-label="Filter pockets" className="min-w-[12rem] flex-1 rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm" />
+                  <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort pockets" className="rounded-lg border border-[#D8D3C8] bg-white px-2.5 py-2 text-sm"><option value="best">Best opportunity first</option><option value="demand">Highest demand</option><option value="supply">Fewest already serving</option><option value="evidence">Most sources</option></select>
                   <label className="flex items-center gap-2 text-sm text-[#3F3F46]"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Underserved only</label>
                   <span className="font-mono text-xs text-[#52525B]">{list.length} shown</span>
                 </div>
@@ -349,7 +402,8 @@ export function DemandGapsView() {
                             <span className="font-semibold text-[#111318] leading-snug">{p.title}</span>
                             <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${p.underserved ? 'bg-[#E3F1E8] text-[#0E6B3A]' : 'bg-[#ECEAE3] text-[#52525B]'}`}>{p.underserved ? 'UNDERSERVED' : 'no'}</span>
                           </div>
-                          <div className="mt-0.5 font-mono text-[10.5px] text-[#52525B]">{vname(p.vertical)} · demand {p.demand ?? 'n/a'} · {p.supply} serving · {p.sources} sources</div>
+                          <div className="mt-1 h-1 rounded bg-[#ECEAE3]"><div className="h-1 rounded" style={{ width: `${p.demand ?? 0}%`, background: p.underserved ? '#233E39' : '#A1A1AA' }} /></div>
+                          <div className="mt-1 font-mono text-[10.5px] text-[#52525B]">{vname(p.vertical)} · demand {p.demand ?? 'n/a'} · {p.supply} serving · {p.sources} sources</div>
                         </button>
                       </li>
                     ))}

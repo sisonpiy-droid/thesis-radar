@@ -31,8 +31,10 @@ export function buildCorpus(runs: Array<{ vertical: string; run: string; brief: 
 }
 
 /** BM25-lite over summary + quote + pocket; returns the best items above a relevance floor. */
-export function retrieve(corpus: EvidenceRef[], question: string, vertical: string | null, k = 10): EvidenceRef[] {
-  const q = tok(question);
+/** `related` holds synonyms from a model: they help rank evidence that words an idea differently, but only the question's own words decide whether anything is relevant at all. */
+export function retrieve(corpus: EvidenceRef[], question: string, vertical: string | null, k = 10, related = ''): EvidenceRef[] {
+  const own = tok(question);
+  const q = [...own, ...tok(related)];
   if (!q.length) return [];
   const docs = corpus.filter((d) => !vertical || d.vertical === vertical).map((d) => ({ d, t: tok(`${d.pocket} ${d.summary} ${d.quote}`) }));
   const df = new Map<string, number>();
@@ -40,13 +42,15 @@ export function retrieve(corpus: EvidenceRef[], question: string, vertical: stri
   const N = docs.length || 1;
   const avg = docs.reduce((a, x) => a + x.t.length, 0) / N || 1;
   const terms = [...new Set(q)];
-  const need = terms.length < 2 ? 1 : Math.max(2, Math.ceil(terms.length * 0.25)); // a lone shared word is not relevance
+  const ownSet = new Set(own);
+  const ownN = ownSet.size;
+  const need = ownN < 2 ? 1 : Math.max(2, Math.ceil(ownN * 0.25)); // a lone shared word is not relevance
   const scored = docs.map(({ d, t }) => {
     let s = 0; const tf = new Map<string, number>(); let hit = 0;
     for (const w of t) tf.set(w, (tf.get(w) ?? 0) + 1);
     for (const w of new Set(q)) {
       const f = tf.get(w); if (!f) continue;
-      hit++;
+      if (ownSet.has(w)) hit++;
       const idf = Math.log(1 + (N - (df.get(w) ?? 0) + 0.5) / ((df.get(w) ?? 0) + 0.5));
       s += idf * ((f * 2.2) / (f + 1.2 * (0.25 + 0.75 * (t.length / avg))));
     }

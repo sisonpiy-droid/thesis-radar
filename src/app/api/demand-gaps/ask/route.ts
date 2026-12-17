@@ -13,6 +13,14 @@ export const maxDuration = 60;
 let corpus: EvidenceRef[] | null = null;
 async function getCorpus() { return (corpus ??= buildCorpus(await loadAllSnapshots())); }
 
+/** Synonyms for the question's key ideas, so "tired of apps" can find evidence that says "fatigue". Best effort: no model, no expansion. */
+async function expand(question: string): Promise<string> {
+  try {
+    const r = await callGeminiDirect({ tier: 'fast', userPrompt: `List 10 single words (synonyms and closely related terms) for the key ideas in this question, comma separated, nothing else.\nQuestion: ${question}`, temperature: 0.1, maxTokens: 80, timeoutMs: 6000 });
+    return r.ok && r.text ? r.text.replace(/[^a-zA-Z, ]/g, ' ').slice(0, 200) : '';
+  } catch { return ''; }
+}
+
 async function handlePOST(req: NextRequest) {
   let b: { question?: unknown; vertical?: unknown; history?: unknown; extra?: unknown };
   try { b = (await req.json()) as typeof b; } catch { return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 }); }
@@ -29,7 +37,8 @@ async function handlePOST(req: NextRequest) {
     const x = e as Record<string, unknown>;
     return { n: 100000 + i, kind: 'evidence', vertical: 'custom', pocket: t(x.pocket, 160), stance: t(x.stance, 12) || undefined, summary: t(x.summary, 300), quote: t(x.quote, 400), url: /^https?:\/\//.test(t(x.url, 400)) ? t(x.url, 400) : '', host: t(x.host, 80), run: 'my research', date: t(x.date, 10) } as EvidenceRef;
   }).filter((e) => e.quote && e.url);
-  const items = vertical === 'custom' ? retrieve(extra, question, null, 8) : retrieve([...(await getCorpus()), ...extra], question, vertical, 8);
+  const related = await expand(question);
+  const items = vertical === 'custom' ? retrieve(extra, question, null, 8, related) : retrieve([...(await getCorpus()), ...extra], question, vertical, 8, related);
   if (!items.length) {
     return NextResponse.json({ answered: false, answer: 'The verified research does not cover this yet, so I will not guess. Try naming a product type, user group or business workflow, or run a fresh research pass on the vertical.', sources: [] });
   }

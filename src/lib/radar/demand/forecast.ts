@@ -25,3 +25,24 @@ export function marketRows(b: SectorBrief): MarketRow[] {
   }
   return rows.sort((a, b) => b.size - a.size).slice(0, 8);
 }
+
+export interface SeriesPoint { year: number; value: number; kind: 'current' | 'forecast'; sourceId: string }
+export interface MarketSeries { segment: string; unit: string; points: SeriesPoint[]; cagr: number | null }
+
+/** Dated size figures a source states, per segment, for a trend chart. Needs two or more different years. */
+export function marketSeries(b: SectorBrief): MarketSeries[] {
+  const out: MarketSeries[] = [];
+  for (const s of b.segments) {
+    const inr = s.sizeInrCr != null;
+    const byYear = new Map<number, SeriesPoint>();
+    for (const f of s.figures) {
+      if (f.metric !== 'size' || f.year == null || f.normalised == null || f.basis === 'cagr') continue;
+      if ((f.currency === 'INR') !== inr && f.currency !== 'N/A') continue;
+      const cur = byYear.get(f.year);
+      if (!cur || f.basis === 'current') byYear.set(f.year, { year: f.year, value: f.normalised, kind: f.basis === 'forecast' ? 'forecast' : 'current', sourceId: f.sourceId });
+    }
+    const points = [...byYear.values()].sort((a, c) => a.year - c.year);
+    if (points.length >= 2) out.push({ segment: s.name, unit: inr ? 'INR crore' : 'USD million', points, cagr: s.growthPct });
+  }
+  return out.slice(0, 4);
+}
