@@ -23,6 +23,7 @@ import {
   Library,
   ListChecks,
   PanelLeftOpen,
+  Crosshair,
   Plug,
   Plus,
   Radar,
@@ -131,6 +132,7 @@ export function AppSidebar({
           badge: 'HERO',
           heroProduct: true,
         },
+        { id: 'demand-gaps', view: 'demand-gaps', label: 'Demand Gaps', icon: Crosshair },
         { id: 'overview', view: 'home', label: 'Overview', icon: Home },
         {
           id: 'library',

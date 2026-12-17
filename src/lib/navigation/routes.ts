@@ -40,6 +40,12 @@ export const VIEW_ROUTE_META: Record<ActiveView, RouteMeta> = {
     section: 'Workspace',
     subtitle: 'Dedicated Sauce Ventures India consumer brands workspace',
   },
+  'demand-gaps': {
+    path: '/demand-gaps',
+    title: 'Demand Gaps',
+    section: 'Workspace',
+    subtitle: 'Pockets of underserved demand across consumer brands, mobile and SMB AI',
+  },
   industries: {
     path: '/industries',
     title: 'Industries',
@@ -268,6 +274,9 @@ export function parseAppRoute(
   }
   if (cleanPath === '/sauce') {
     return { ...base, view: 'sauce' };
+  }
+  if (cleanPath === '/demand-gaps') {
+    return { ...base, view: 'demand-gaps' };
   }
   if (cleanPath === '/commercial-signals') {
     return { ...base, view: 'commercial-signals' };

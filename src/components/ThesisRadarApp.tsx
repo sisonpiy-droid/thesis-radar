@@ -90,6 +90,7 @@ import { RubricStudioView } from './RubricStudioView';
 import { BacktestLabView } from './BacktestLabView';
 import { SourceConnectionCenterView } from './SourceConnectionCenterView';
 import { FundDnaStudioView } from './FundDnaStudioView';
+import { DemandGapsView } from './DemandGapsView';
 import { LiveResearchWorkspaceView } from './LiveResearchWorkspaceView';
 import { ThesisTrackerView } from './ThesisTrackerView';
 import { SauceDeskView } from './sauce/SauceDeskView';
@@ -2385,6 +2386,8 @@ export function ThesisRadarApp({
           )}
 
           {activeView === 'fund-dna' && <FundDnaStudioView />}
+
+          {activeView === 'demand-gaps' && <DemandGapsView />}
 
           {activeView === 'providers' && <ProviderCenterV4View />}
 

@@ -90,16 +90,16 @@ export interface SectorBrief {
 /* ------------------------------ helpers --------------------------------- */
 
 const FX_INR_PER_USD_FOR_BANDING = 85; // banding only; never used to restate a sourced figure
-const norm = (t: string) => t.toLowerCase().replace(/[\s ]+/g, ' ').trim();
+export const norm = (t: string) => t.toLowerCase().replace(/[\s ]+/g, ' ').trim();
 const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[,~\s]/g, '')) : NaN;
   return Number.isFinite(n) ? n : null;
 };
-const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'web'; } };
+export const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'web'; } };
 
-async function pool<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
@@ -116,7 +116,7 @@ function parseJson(text: string): unknown {
   return null;
 }
 
-async function askJson(prompt: string, tier: 'fast' | 'default', maxTokens: number, timeoutMs = 55_000): Promise<Record<string, unknown> | null> {
+export async function askJson(prompt: string, tier: 'fast' | 'default', maxTokens: number, timeoutMs = 55_000): Promise<Record<string, unknown> | null> {
   // One retry: a single malformed or empty reply should not sink a whole research run.
   for (let attempt = 0; attempt < 2; attempt++) {
     const r = await callGeminiDirect({ tier, userPrompt: prompt, jsonMode: true, temperature: attempt ? 0.3 : 0.1, maxTokens, timeoutMs });
@@ -127,7 +127,7 @@ async function askJson(prompt: string, tier: 'fast' | 'default', maxTokens: numb
   return null;
 }
 
-async function tavily(query: string): Promise<Array<{ title: string; url: string; content: string }>> {
+export async function tavily(query: string): Promise<Array<{ title: string; url: string; content: string }>> {
   const key = process.env.TAVILY_API_KEY;
   if (!key) return [];
   try {
@@ -144,7 +144,7 @@ async function tavily(query: string): Promise<Array<{ title: string; url: string
 }
 
 /** A quote counts only when it is a verbatim passage of the source and long enough to mean something. */
-function quoteOk(src: { text: string } | undefined, quote: string): boolean {
+export function quoteOk(src: { text: string } | undefined, quote: string): boolean {
   if (!src) return false;
   const q = norm(quote);
   return q.length >= 12 && src.text.includes(q);

@@ -41,6 +41,7 @@ export type ActiveView =
   | 'research-workspace'
   | 'tracker'
   | 'sauce'
+  | 'demand-gaps'
   | 'commercial-signals'
   | 'deal-intelligence'
   | 'financial-modelling'
