@@ -51,3 +51,16 @@ test('related words help retrieval but never lower the bar for off-topic questio
   assert.equal(retrieve(corpus, 'population of Mars', null, 8, 'GST invoices hand reconcile').length, 0); // related words alone never make evidence relevant
   assert.equal(retrieve(corpus, 'population of Mars', null, 8, 'planet space red martian').length, 0);
 });
+
+test('match me: crowded pockets and missing skills both lower the ranking, and it is deterministic', async () => {
+  const { matchPockets, kindOf } = await import('../src/lib/radar/demand/match.ts');
+  const mk = (id, vertical, crowding, demand = 80, confidence = 'high', title = 't') => ({ id, vertical, crowding, demand, confidence, title, statement: '' });
+  const pockets = [mk('open', 'smb-ai', 'open'), mk('crowded', 'smb-ai', 'crowded'), mk('app', 'consumer-mobile', 'open')];
+  const aiTeam = { skills: ['AI and LLM tools', 'Web development', 'Sales and marketing'], weeks: 6, teamSize: 2 };
+  const r = matchPockets(pockets, aiTeam);
+  assert.equal(r[0].p.id, 'open'); // right skills, open field
+  assert.ok(r.find((x) => x.p.id === 'crowded').total < r[0].total);
+  assert.ok(r.find((x) => x.p.id === 'app').f.score < r[0].f.score); // an app needs skills this team lacks
+  assert.deepEqual(matchPockets(pockets, aiTeam), r);
+  assert.equal(kindOf({ vertical: 'custom', title: 'Dating app fatigue', statement: '' }), 'mobile');
+});

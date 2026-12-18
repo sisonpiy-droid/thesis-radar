@@ -12,8 +12,9 @@ import type { SectorBrief } from '@/lib/radar/sectorBrief';
 import type { SupplyMap } from '@/lib/radar/demand/supply';
 import { srcLink } from '@/lib/radar/sauce/sportsCase';
 import { Kpi } from './sauce/SauceDashKit';
+import { CompareTable, MatchMe, STEPS, Tracker, emptyProgress, type Progress } from './DemandGapsTools';
 
-type Tab = 'research' | 'explore' | 'ask' | 'shortlist' | 'method';
+type Tab = 'research' | 'explore' | 'match' | 'ask' | 'shortlist' | 'method';
 interface MyRun { id: string; topic: string; vertical: string; geography: string; createdAt: string; brief: SectorBrief; supply: SupplyMap; warning?: string }
 type Snap = Awaited<ReturnType<typeof loadAllSnapshots>>[number];
 interface Src { n: number; pocket: string; stance: string | null; summary: string; quote: string; url: string; host: string; date: string }
@@ -21,6 +22,7 @@ interface Msg { role: 'user' | 'buddy'; text: string; sources?: Src[]; cited?: n
 
 const SAVED = 'demand-gaps:shortlist';
 const RUNS = 'demand-gaps:runs';
+const PROG = 'demand-gaps:progress';
 const PLUM = '#2B0D2C';
 const card = 'rounded-2xl border border-[#E5E2DC] bg-white p-4 sm:p-5';
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-[#D8D3C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#233E39] hover:bg-[#F3F1EB] disabled:opacity-50';
@@ -277,11 +279,14 @@ export function DemandGapsView() {
   const [sel, setSel] = useState<string | null>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const [seed, setSeed] = useState('');
+  const [cmp, setCmp] = useState<string[]>([]);
+  const [prog, setProg] = useState<Record<string, Progress>>({});
 
   useEffect(() => {
     void loadAllSnapshots().then(setSnaps);
     try { setSaved(JSON.parse(window.localStorage.getItem(SAVED) || '[]') as string[]); } catch { /* ignore corrupt */ }
     try { setRuns(JSON.parse(window.localStorage.getItem(RUNS) || '[]') as MyRun[]); } catch { /* ignore corrupt */ }
+    try { setProg(JSON.parse(window.localStorage.getItem(PROG) || '{}') as Record<string, Progress>); } catch { /* ignore corrupt */ }
   }, []);
   const saveRuns = (next: MyRun[]) => {
     let keep = next.slice(0, 8);
@@ -307,6 +312,7 @@ export function DemandGapsView() {
     } catch (e) { setRerr(e instanceof DOMException && e.name === 'AbortError' ? 'This took too long and was stopped. Try a narrower topic.' : e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e instanceof Error ? e.message : 'The research failed.'); }
     finally { window.clearTimeout(timer); setRbusy(false); }
   };
+  const setProgress = (id: string, p: Progress) => { const next = { ...prog, [id]: p }; setProg(next); try { window.localStorage.setItem(PROG, JSON.stringify(next)); } catch { /* storage full: keep in memory */ } };
   const persist = (ids: string[]) => { setSaved(ids); window.localStorage.setItem(SAVED, JSON.stringify(ids)); };
 
   const all = useMemo(() => rankPockets([...(snaps ?? []).flatMap((s) => pocketsFromBrief(s.brief, s.vertical as VerticalId, s.run, s.supply)), ...runs.flatMap((r) => pocketsFromBrief(r.brief, 'custom', r.topic, r.supply).map((p) => ({ ...p, id: `${r.id}:${p.id}` })))]), [snaps, runs]);
@@ -321,7 +327,7 @@ export function DemandGapsView() {
   const selected = all.find((p) => p.id === sel) ?? list[0] ?? null;
   const mine = all.filter((p) => saved.includes(p.id));
   const toggle = (id: string) => persist(saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id]);
-  const tabs: Array<[Tab, string]> = [['research', 'Research a topic'], ['explore', 'Explore pockets'], ['ask', 'Ask the buddy'], ['shortlist', `My shortlist (${saved.length})`], ['method', 'Method and sources']];
+  const tabs: Array<[Tab, string]> = [['research', 'Research a topic'], ['explore', 'Explore pockets'], ['match', 'Match me'], ['ask', 'Ask the buddy'], ['shortlist', `My shortlist (${saved.length})`], ['method', 'Method and sources']];
 
   return (
     <div className="space-y-5">
@@ -405,14 +411,18 @@ export function DemandGapsView() {
                           <div className="mt-1 h-1 rounded bg-[#ECEAE3]"><div className="h-1 rounded" style={{ width: `${p.demand ?? 0}%`, background: p.underserved ? '#233E39' : '#A1A1AA' }} /></div>
                           <div className="mt-1 font-mono text-[10.5px] text-[#52525B]">{vname(p.vertical)} · demand {p.demand ?? 'n/a'} · {p.supply} serving · {p.sources} sources</div>
                         </button>
+                        <label className="mt-1 flex items-center gap-1.5 px-1 text-[11px] text-[#52525B]"><input type="checkbox" checked={cmp.includes(p.id)} disabled={!cmp.includes(p.id) && cmp.length >= 3} onChange={(e) => setCmp((c) => (e.target.checked ? [...c, p.id] : c.filter((x) => x !== p.id)))} />Compare{cmp.length >= 3 && !cmp.includes(p.id) ? ' (max 3)' : ''}</label>
                       </li>
                     ))}
                   </ol>
                 </div>
               </section>
+              {cmp.length >= 2 && <CompareTable pockets={cmp.map((id) => all.find((p) => p.id === id)).filter((p): p is Pocket => !!p)} onRemove={(id) => setCmp((c) => c.filter((x) => x !== id))} />}
               {selected && <Dossier p={selected} saved={saved.includes(selected.id)} onSave={() => toggle(selected.id)} onAsk={() => { setSeed(`What does the evidence say about: ${selected.title}?`); setTab('ask'); }} />}
             </>
           )}
+
+          {tab === 'match' && <MatchMe pockets={all} onOpen={(id) => { setVf('all'); setOnly(false); setText(''); setSel(id); setTab('explore'); }} />}
 
           {tab === 'ask' && <Ask seed={seed} vertical={vf} onSeedUsed={() => setSeed('')} runs={runs} />}
 
@@ -420,7 +430,7 @@ export function DemandGapsView() {
             <section className={card}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-lg font-semibold text-[#111318]">My shortlist</h2>
-                {mine.length > 0 && <button type="button" className={btn} onClick={() => download('demand-gaps-shortlist.md', mine.map((p) => briefMd(p)).join('\n\n---\n\n'), 'text/markdown')}><Download className="h-3.5 w-3.5" />Download all briefs (.md)</button>}
+                {mine.length > 0 && <button type="button" className={btn} onClick={() => download('demand-gaps-shortlist.md', mine.map((p) => { const g = prog[p.id]; return `${briefMd(p)}${g ? `\n\n## Validation progress\n${STEPS.map((s, i) => `- [${g.steps[i] ? 'x' : ' '}] ${s}`).join('\n')}\nDecision: ${g.decision || 'undecided'}${g.notes ? `\nNotes: ${g.notes}` : ''}` : ''}`; }).join('\n\n---\n\n'), 'text/markdown')}><Download className="h-3.5 w-3.5" />Download all briefs (.md)</button>}
               </div>
               <p className="mt-1 text-xs text-[#52525B]">Saved in this browser only. Nothing is sent anywhere.</p>
               {mine.length === 0 ? <p className="mt-3 text-sm text-[#3F3F46]">Nothing saved yet. Open a pocket in Explore and choose Add to shortlist.</p> : (
@@ -428,6 +438,7 @@ export function DemandGapsView() {
                   <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E2DC] p-3">
                     <div><div className="font-semibold text-sm text-[#111318]">{p.title}</div><div className="font-mono text-[10.5px] text-[#52525B]">{vname(p.vertical)} · demand {p.demand ?? 'n/a'} · {p.supply} serving{p.underserved ? ' · underserved' : ''}</div></div>
                     <div className="flex gap-2"><button type="button" className={btn} onClick={() => { setSel(p.id); setTab('explore'); }}>Open</button><button type="button" className={btn} onClick={() => toggle(p.id)}>Remove</button></div>
+                    <div className="w-full"><Tracker value={prog[p.id] ?? emptyProgress()} onChange={(x) => setProgress(p.id, x)} /></div>
                   </li>))}</ul>
               )}
             </section>
